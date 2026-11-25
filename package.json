@@ -1,0 +1,42 @@
+{
+  "name": "blind-cam-poc",
+  "version": "0.1.0",
+  "description": "Local-LLM assistive vision POC (camera -> local vision LLM -> spoken narration)",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "blind-cam": "dist/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "demo": "tsx src/index.ts --demo",
+    "webcam": "tsx src/index.ts --source webcam",
+    "doctor": "tsx src/index.ts --doctor",
+    "devices": "tsx src/index.ts --list-devices",
+    "once": "tsx src/index.ts --once",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "serve": "node dist/index.js"
+  },
+  "keywords": [
+    "accessibility",
+    "vision",
+    "ollama",
+    "vlm",
+    "camera",
+    "assistive"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
