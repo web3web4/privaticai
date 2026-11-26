@@ -9,8 +9,8 @@
  * Mode keys are not listed here — they come from `MODE_BY_KEY`, which
  * `vision/prompts.ts` derives from the same table that builds the prompts.
  */
-import type { AssistMode, Engine, Speech } from '@blind-cam/core';
-import { MODE_BY_KEY, MODE_ORDER } from '@blind-cam/core';
+import type { AssistMode, Engine, Speech } from '@web3web4/privatic-core';
+import { MODE_BY_KEY, MODE_ORDER } from '@web3web4/privatic-core';
 
 export interface KeyboardOptions {
   engine: Engine;

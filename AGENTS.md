@@ -6,7 +6,7 @@ that keep it working, and where the deep docs live.
 
 ## What this is (30 seconds)
 
-`blind-cam` is a working POC of assistive vision for a blind person:
+**PrivaticEye** is a working POC of assistive vision for a blind person:
 
 ```
 camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one short sentence ──► speech
@@ -33,12 +33,12 @@ camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one s
 
 | Path | Name | Role |
 |---|---|---|
-| `packages/core` | `@blind-cam/core` | engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.** |
-| `packages/cli` | `blind-cam` | terminal host: flag parser, ANSI HUD, keyboard, TTS. `bin/blind-cam` → `dist/main.js`. |
-| `apps/web` | `@blind-cam/web` | Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`. |
+| `packages/core` | `@web3web4/privatic-core` | engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.** |
+| `packages/cli` | `privaticai` | terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`. |
+| `apps/web` | `@web3web4/privatic-web` | Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`. |
 
-Hosts import core through the published subpaths only: `@blind-cam/core`,
-`@blind-cam/core/modes`, `@blind-cam/core/types`. Core must never import a host.
+Hosts import core through the published subpaths only: `@web3web4/privatic-core`,
+`@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
 ## Commands that matter
 
@@ -52,7 +52,7 @@ pnpm demo                   # synthetic frames: no camera, no permissions
 pnpm start                  # live webcam (device 0), spoken narration
 pnpm once                   # one frame -> one sentence -> exit
 pnpm typecheck              # tsc --noEmit (strict + noUncheckedIndexedAccess) + next
-pnpm test                   # vitest across the three packages (290 tests)
+pnpm test                   # vitest across the three packages (292 tests)
 pnpm web                    # next dev for the web app
 pnpm clean                  # rm -rf dist/.next/.turbo (keeps node_modules)
 ```
@@ -80,7 +80,7 @@ node packages/cli/dist/main.js --source webcam --duration 20 --plain --mute
 Web, self-contained (no camera needed):
 
 ```bash
-pnpm --filter @blind-cam/web build && pnpm --filter @blind-cam/web start
+pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start
 curl -s localhost:3000/api/state | head -c 400
 curl -sN --max-time 6 localhost:3000/api/events | head
 curl -s 'localhost:3000/api/health?refresh=1'
@@ -104,7 +104,7 @@ Exit codes: `0` ok, `1` runtime failure (no frames / no output), `2` bad flags.
 | Ollama | 0.33.3 at `http://127.0.0.1:11434` |
 | Default model | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB) |
 | ffmpeg | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests | 290 (core 136 · cli 37 · web 117), vitest 4.1.12 |
+| Tests | 292 (core 136 · cli 38 · web 118), vitest 4.1.12 |
 
 ## Rules for agents working here
 
@@ -170,7 +170,7 @@ Exit codes: `0` ok, `1` runtime failure (no frames / no output), `2` bad flags.
 * Turbopack prints Edge-runtime warnings about `process.arch` / `process.exit`
   from the instrumentation graph. They are warnings; the build exits 0.
 * pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig`
-  filters it. `pnpm exec blind-cam` does not work (the bin is not linked at the
+  filters it. `pnpm exec privatic` does not work (the bin is not linked at the
   root) — use the root scripts or `node packages/cli/dist/main.js`.
 
 ## Documentation map
@@ -185,6 +185,6 @@ Exit codes: `0` ok, `1` runtime failure (no frames / no output), `2` bad flags.
 | [docs/BACKLOG.md](./docs/BACKLOG.md) | Suggested next work, ordered |
 | [docs/HANDOVER.md](./docs/HANDOVER.md) | Current state, open questions, gotchas that cost hours |
 | [docs/NAMING.md](./docs/NAMING.md) | Launch naming: rationale, availability evidence, brand vocabulary |
-| [task-plans/](./task-plans/) | Task-plan artifacts (`todo/` -> `doing/` -> `done/`), `todo/backlog.md`, `todo/scratch.md` |
+| [task-plans/](./task-plans/) | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md` |
 
-Documentation current as of 2026-11-26 (typecheck 4/4, build 3/3, 290 tests green).
+Documentation current as of 2026-11-26 (typecheck 4/4, build 3/3, 292 tests green).

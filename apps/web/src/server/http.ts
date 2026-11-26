@@ -6,8 +6,8 @@
  * JSON with an honest status code.
  */
 import { getSession } from './session';
-import type { AssistMode } from '@blind-cam/core/types';
-import { isAssistMode } from '@blind-cam/core/modes';
+import type { AssistMode } from '@web3web4/privatic-core/types';
+import { isAssistMode } from '@web3web4/privatic-core/modes';
 import type { ClientCommand } from '../shared/protocol';
 
 export function json(body: unknown, init?: ResponseInit): Response {

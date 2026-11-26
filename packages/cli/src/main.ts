@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * blind-cam CLI — the terminal host for @blind-cam/core.
+ * privatic CLI — the terminal host for @web3web4/privatic-core.
  *
  *   camera/frames  ->  FrameSource  ->  Engine  ->  Ollama VLM
  *                                              \-->  HUD + text-to-speech
@@ -26,7 +26,7 @@ import {
   type Binaries,
   type EngineOptions,
   type FrameSource,
-} from '@blind-cam/core';
+} from '@web3web4/privatic-core';
 import { loadConfig, helpText, type Config } from './config.js';
 import { installCliLogger } from './logger.js';
 import { directoryFrameSink } from './frames.js';
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   // --- start ---------------------------------------------------------------
   hud.banner([
     '',
-    `  ${paint('bold', 'blind-cam')}  assistive vision POC`,
+    `  ${paint('bold', 'PrivaticEye')}  private assistive vision`,
     `  source  ${source.id}`,
     `  model   ${cfg.model} @ ${cfg.ollamaUrl}`,
     `  voice   ${speech.available ? `${speech.engineName}${cfg.voice ? ` (${cfg.voice})` : ''}` : 'none'}`,

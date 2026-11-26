@@ -12,7 +12,7 @@ import {
   MODES,
   PREFERRED_MODEL,
   type AssistMode,
-} from '@blind-cam/core';
+} from '@web3web4/privatic-core';
 
 /** Output-token headroom for chain-of-thought, used when the model reasons. */
 const THINKING_RESERVE_DEFAULT = 512;
@@ -91,16 +91,16 @@ function baseDefaults(): Config {
     captureFps: 15,
     analyzeIntervalSec: 4,
     mode: 'guide',
-    question: process.env.BC_QUESTION ?? '',
+    question: process.env.PRIVATIC_QUESTION ?? '',
     hazardCheckEvery: 2,
     runSeconds: 0,
-    ollamaUrl: process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434',
-    model: process.env.VLM_MODEL ?? PREFERRED_MODEL,
+    ollamaUrl: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434',
+    model: process.env.OLLAMA_MODEL ?? PREFERRED_MODEL,
     llmTimeoutMs: 45_000,
-    thinkingReserve: int(process.env.VLM_THINKING_RESERVE ?? '', THINKING_RESERVE_DEFAULT),
-    thinkingBudget: int(process.env.VLM_THINKING_BUDGET ?? '', 0),
+    thinkingReserve: int(process.env.PRIVATIC_THINKING_RESERVE ?? '', THINKING_RESERVE_DEFAULT),
+    thinkingBudget: int(process.env.PRIVATIC_THINKING_BUDGET ?? '', 0),
     speak: true,
-    voice: process.env.TTS_VOICE ?? '',
+    voice: process.env.PRIVATIC_TTS_VOICE ?? '',
     speechRate: 185,
     dedup: true,
     dedupWindowMs: 20_000,
@@ -492,7 +492,7 @@ export function finishConfig(cfg: Config, explicit: Set<string> = new Set()): Co
   // smaller `num_predict` also means a slightly faster call). Only applied
   // when the user left it alone.
   const reserveWasSet =
-    explicit.has('thinkingReserve') || process.env.VLM_THINKING_RESERVE !== undefined;
+    explicit.has('thinkingReserve') || process.env.PRIVATIC_THINKING_RESERVE !== undefined;
   if (!reserveWasSet) cfg.thinkingReserve = isReasoningModel(cfg.model) ? THINKING_RESERVE_DEFAULT : 0;
 
   return cfg;
@@ -577,7 +577,7 @@ const EXAMPLES = [
 export function helpText(): string {
   const out: string[] = [
     '',
-    'blind-cam — local-LLM assistive vision POC',
+    'PrivaticEye — private, on-device assistive vision',
     '',
     'USAGE',
     '  pnpm start -- [options]',

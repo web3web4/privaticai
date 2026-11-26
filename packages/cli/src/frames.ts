@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { Frame, FrameSink } from '@blind-cam/core';
+import type { Frame, FrameSink } from '@web3web4/privatic-core';
 
 /**
  * Archive frames to a directory as `frame-00042-2026-11-23T09-12-00-123Z.jpg`.

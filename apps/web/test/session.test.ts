@@ -7,7 +7,7 @@
  * so nothing here touches the camera, ffmpeg, or Ollama.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MODE_ORDER, type Engine } from '@blind-cam/core';
+import { MODE_ORDER, type Engine } from '@web3web4/privatic-core';
 import { WebSession } from '../src/server/session.js';
 import type { ServerEvent } from '../src/shared/protocol.js';
 
@@ -54,11 +54,11 @@ async function settle(): Promise<void> {
 }
 
 const ENV = {
-  BLINDCAM_SOURCE: 'demo',
-  BLINDCAM_MODE: 'guide',
-  BLINDCAM_QUESTION: 'What is in front of me?',
-  BLINDCAM_SPEAK: '0',
-  BLINDCAM_INTERVAL: '4',
+  PRIVATIC_SOURCE: 'demo',
+  PRIVATIC_MODE: 'guide',
+  PRIVATIC_QUESTION: 'What is in front of me?',
+  PRIVATIC_SPEAK: '0',
+  PRIVATIC_INTERVAL: '4',
 };
 
 const saved = { ...process.env };
@@ -96,7 +96,7 @@ describe('WebSession before the engine exists', () => {
       question: 'What is in front of me?',
     });
     expect(state.mode).toBe('guide');
-    expect(state.speak).toBe(false); // BLINDCAM_SPEAK=0
+    expect(state.speak).toBe(false); // PRIVATIC_SPEAK=0
     expect(state.caption).toBeNull();
     expect(state.frameSeq).toBeNull();
     expect(state.modes.map((m) => m.key)).toEqual([...MODE_ORDER]);
@@ -148,7 +148,7 @@ describe('WebSession commands', () => {
     await session.setMode('hazard');
     expect(engine.setMode).toHaveBeenCalledWith('hazard');
     expect(session.state().mode).toBe('hazard');
-    expect(events.at(-1)).toEqual({ type: 'mode', mode: 'hazard', question: ENV.BLINDCAM_QUESTION });
+    expect(events.at(-1)).toEqual({ type: 'mode', mode: 'hazard', question: ENV.PRIVATIC_QUESTION });
   });
 
   it('describeNow is one-shot and must not look like a mode change', async () => {
@@ -179,7 +179,7 @@ describe('WebSession commands', () => {
     expect(engine.setQuestion).toHaveBeenCalledWith('Is the door open?');
     // `state.settings.question` is what the server started with; the live
     // question is the top-level field the HUD reads.
-    expect(session.state().settings.question).toBe(ENV.BLINDCAM_QUESTION);
+    expect(session.state().settings.question).toBe(ENV.PRIVATIC_QUESTION);
     expect(session.state().question).toBe('Is the door open?');
     expect(events.at(-1)).toEqual({ type: 'mode', mode: 'guide', question: 'Is the door open?' });
   });

@@ -4,9 +4,9 @@
  * terminal and degrades to plain log lines when piped or when `--plain` is
  * passed. All escape codes come from `../terminal.js`.
  */
-import { createLogger } from '@blind-cam/core';
+import { createLogger } from '@web3web4/privatic-core';
 import { CLEAR_LINE, createAnsi } from '../terminal.js';
-import type { AssistMode, Description } from '@blind-cam/core';
+import type { AssistMode, Description } from '@web3web4/privatic-core';
 
 const log = createLogger('hud');
 const { dim, bold, cyan, yellow, green, red } = createAnsi();

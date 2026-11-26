@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   // The engine is a plain Node library (ffmpeg child processes, sharp, Ollama
   // over fetch). It is imported from route handlers only, never from the
   // browser bundle, so it must stay out of the client build entirely.
-  serverExternalPackages: ['@blind-cam/core', 'sharp'],
+  serverExternalPackages: ['@web3web4/privatic-core', 'sharp'],
 };
 
 export default nextConfig;

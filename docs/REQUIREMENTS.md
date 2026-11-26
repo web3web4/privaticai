@@ -1,4 +1,4 @@
-# Requirements — blind-cam
+# Requirements — PrivaticEye
 
 Three requirement sets live here. **R1–R9** are the original POC requirements and
 still govern engine behaviour, except where **X1** supersedes them. **M1–M7** were
@@ -126,7 +126,7 @@ any future source. The original bullets:
 
 ### M1 — The implementation is a library
 
-* `@blind-cam/core` holds the entire engine and is consumable by any Node host.
+* `@web3web4/privatic-core` holds the entire engine and is consumable by any Node host.
 * No terminal, HTTP, keyboard or `process.exit` knowledge inside core.
 * Host seams are injected, not assumed: logger level + sink
   (`setLogLevel`/`setLogSink`), `FrameSink` for frame archival, event
@@ -152,7 +152,7 @@ any future source. The original bullets:
   WebP served at `/api/frame.jpg`.
 * Speech in the browser via `speechSynthesis` — the server's `/usr/bin/say`
   would talk at whoever sits at the machine, and a tab is what the user has open.
-* Configured by `BLINDCAM_*` environment variables: a `next start` process has
+* Configured by `PRIVATIC_*` environment variables: a `next start` process has
   no flag parser.
 
 ### M4 — pnpm + Turborepo
@@ -202,9 +202,9 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 |---|---|---|
 | B1 | `pnpm install && pnpm build` green | ✅ turbo 3/3 tasks |
 | B2 | `pnpm typecheck` green in all packages including tests | ✅ 4/4 tasks |
-| B3 | `pnpm test` green | ✅ 290 tests (core 136 · cli 37 · web 117) |
+| B3 | `pnpm test` green | ✅ 292 tests (core 136 · cli 38 · web 118) |
 | B4 | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅ |
-| B5 | CLI behaviour unchanged (help text, exit codes, flag aliases) | ✅ 37 CLI tests |
+| B5 | CLI behaviour unchanged (help text, exit codes, flag aliases) | ✅ 38 CLI tests |
 | B6 | Web app runs the real engine and streams captions to a browser | ✅ curl + Playwright |
 | B7 | Web app releases the camera on `SIGTERM`/`Ctrl-C` | ✅ `instrumentation.ts` + SIGTERM test |
 | B8 | No stray `ffmpeg` / `say` / `next-server` after runs | ✅ process check empty |
@@ -241,7 +241,7 @@ These were repeated by the user across turns and outrank convenience.
   restarts (PoC; see D21).
 * HTTPS / public deployment of the web app. localhost only.
 * Database, ORM, queue, or any stateful service. In-memory only.
-* Publishing `@blind-cam/core` to a registry — the `exports` map is correct for
+* Publishing `@web3web4/privatic-core` to a registry — the `exports` map is correct for
   it, but no publish pipeline exists.
 * Mobile builds. The interfaces and the web host prove the port is possible; the
   Swift/Kotlin work is out of scope.

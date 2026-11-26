@@ -1,8 +1,8 @@
 {
-  "name": "@blind-cam/web",
+  "name": "@web3web4/privatic-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Browser host for @blind-cam/core: live narration over SSE, spoken by the browser",
+  "description": "Browser host for @web3web4/privatic-core: live narration over SSE, spoken by the browser",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -17,7 +17,7 @@
     "clean": "rm -rf .next .turbo *.tsbuildinfo"
   },
   "dependencies": {
-    "@blind-cam/core": "workspace:*",
+    "@web3web4/privatic-core": "workspace:*",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"

@@ -8,14 +8,14 @@
  * reads the list.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { HealthReport } from '@blind-cam/core';
+import type { HealthReport } from '@web3web4/privatic-core';
 
 const checkEnvironment = vi.fn();
 
 // Partial: settings.ts imports PREFERRED_MODEL from the same module, and the
 // real value is what the app uses in production.
-vi.mock('@blind-cam/core', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@blind-cam/core')>()),
+vi.mock('@web3web4/privatic-core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@web3web4/privatic-core')>()),
   checkEnvironment: (...args: unknown[]) => checkEnvironment(...args),
 }));
 
@@ -59,7 +59,7 @@ describe('flattenHealth', () => {
     const dto = flattenHealth(report(), false);
     expect(dto.notes.length).toBeGreaterThan(0);
     expect(dto.notes.join(' ')).toMatch(/browser/i);
-    expect(dto.notes.join(' ')).toMatch(/BLINDCAM_SOURCE/);
+    expect(dto.notes.join(' ')).toMatch(/PRIVATIC_SOURCE/);
   });
 
   it('is ok exactly when nothing was a problem', () => {
@@ -125,7 +125,7 @@ describe('flattenHealth', () => {
 describe('getHealth', () => {
   it('runs the probe without enumerating capture devices', async () => {
     checkEnvironment.mockResolvedValue(report());
-    await getHealth(readSettings({ BLINDCAM_SOURCE: 'webcam' }));
+    await getHealth(readSettings({ PRIVATIC_SOURCE: 'webcam' }));
     expect(checkEnvironment).toHaveBeenCalledTimes(1);
     const arg = checkEnvironment.mock.calls[0]![0] as Record<string, unknown>;
     expect(arg.devices).toBe(false);

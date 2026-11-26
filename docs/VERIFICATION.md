@@ -5,7 +5,7 @@ marked). Last full pass: **2026-11-26** on the M4 Pro MacBook described in
 `AGENTS.md`, after the library/web monorepo split. Section 11 is the recipe to
 re-run the whole matrix.
 
-The project now has a real test suite (`pnpm test`, 290 tests) — this document is
+The project now has a real test suite (`pnpm test`, 292 tests) — this document is
 no longer the test suite. It covers what unit tests cannot: real ffmpeg, a real
 camera, a real model, real HTTP, a real browser, and the process table. If you
 change behaviour, re-run the sections that cover it.
@@ -54,7 +54,7 @@ applies.
 ```
 pnpm typecheck    # turbo: 4 tasks  -> "4 successful, 4 total", exit 0
 pnpm build        # turbo: 3 tasks  -> "3 successful, 3 total", exit 0
-pnpm test         # turbo: 4 tasks  -> 290 tests, exit 0
+pnpm test         # turbo: 4 tasks  -> 292 tests, exit 0
 ```
 
 Observed test roll-up (captured with
@@ -62,17 +62,17 @@ Observed test roll-up (captured with
 hides the per-file lines):
 
 ```
-@blind-cam/core:test   prompts.test.ts 20   dedup.test.ts 13   engine.test.ts 36
+@web3web4/privatic-core:test   prompts.test.ts 20   dedup.test.ts 13   engine.test.ts 36
                        jpegParser.test.ts 9 health.test.ts 24  ollama.test.ts 34
                        Test Files 6 passed (6)   Tests 136 passed (136)
 
-blind-cam:test         config.test.ts 37
-                       Test Files 1 passed (1)   Tests 37 passed (37)
+privaticai:test       config.test.ts 38
+                       Test Files 1 passed (1)   Tests 38 passed (38)
 
-@blind-cam/web:test    speech.test.ts 25  labels.test.ts 6   shutdown.test.ts 3
-                       health.test.ts 18  session.test.ts 13 config.test.ts 33
+@web3web4/privatic-web:test    speech.test.ts 25  labels.test.ts 6   shutdown.test.ts 3
+                       health.test.ts 18  session.test.ts 13 config.test.ts 34
                        http.test.ts 19
-                       Test Files 7 passed (7)   Tests 117 passed (117)
+                       Test Files 7 passed (7)   Tests 118 passed (118)
 ```
 
 Two things changed these numbers. The network-camera removal deleted
@@ -167,7 +167,7 @@ Observed (demo source for the first, real webcam for the second, because the
 `once` script has no `--demo`):
 
 ```
-  blind-cam  assistive vision POC
+  PrivaticEye  private assistive vision
   source  demo:synthetic
   model   qwen3-vl:2b-instruct @ http://127.0.0.1:11434
   voice   none
@@ -185,7 +185,7 @@ packages/cli once: 12:10:24.769 [hud] A black pull-up bar mounted on a white wal
 packages/cli once:   stopped — 1 analyses, 1 descriptions
 ```
 
-`pnpm exec blind-cam ...` does **not** work from the repo root (the bin is not
+`pnpm exec privatic ...` does **not** work from the repo root (the bin is not
 linked there) — use the compiled path or a package script.
 
 ## 4. Assist modes (`--demo --once --plain --mute --mode <m>`)
@@ -365,7 +365,7 @@ Built and served the way production would — `rm -rf .next && next build`, then
 `next start` — on `127.0.0.1:3151`, quiet and on the demo source:
 
 ```
-cd apps/web && BLINDCAM_SOURCE=demo BLINDCAM_INTERVAL=2 BLINDCAM_SPEAK=0 \
+cd apps/web && PRIVATIC_SOURCE=demo PRIVATIC_INTERVAL=2 PRIVATIC_SPEAK=0 \
   pnpm exec next start -H 127.0.0.1 -p 3151
 ```
 
@@ -396,7 +396,7 @@ Three rules worth re-checking:
   `health` and triggers the health check only — so the camera stays free until
   someone presses Start. Two earlier readings of "the page load started it" were
   stale servers already started by an earlier curl.
-* `speak:false` proves `BLINDCAM_SPEAK=0` reaches the browser (it was dead config
+* `speak:false` proves `PRIVATIC_SPEAK=0` reaches the browser (it was dead config
   before the pass that found it).
 
 ### 10b. `GET /api/health?refresh=1`
@@ -413,8 +413,8 @@ ok ollama   model qwen3-vl:2b-instruct is present and supports images
 `problems` is a **count**, and each item is `{status,group,text}` — the field is
 `text`, not `message`. Notes (browser-specific, replacing core's `speech` group —
 D20/D24): speech runs in the browser not the server; the voice starts on and is
-remembered per browser (`BLINDCAM_SPEAK=0` for a quiet one); frames come from the
-server, choose the source with `BLINDCAM_SOURCE`. There is deliberately **no**
+remembered per browser (`PRIVATIC_SPEAK=0` for a quiet one); frames come from the
+server, choose the source with `PRIVATIC_SOURCE`. There is deliberately **no**
 server TTS row — that check is CLI-only. The panel auto-populates on first page
 load (`ensureHealth()`); the bug found in the pass that added it was that it said
 "Not checked yet" forever.
@@ -498,7 +498,7 @@ yields 0 caption/frame/stats events.
   `qwen3-vl:2b-instruct · 252 ms · frame #7 · normal priority`, stats
   Link live / Analyses 7 / Spoken 7 / Nothing new 0 / Failed 0 / Last model call
   252 ms / Every 5 s / Health ready, and the button flips to **Stop**.
-* The button reads `Voice off` under `BLINDCAM_SPEAK=0` and toggles + persists in
+* The button reads `Voice off` under `PRIVATIC_SPEAK=0` and toggles + persists in
   `localStorage`.
 * Mode bar shows all seven modes with their key hints; the voice dropdown is
   populated from `speechSynthesis.getVoices()`.
@@ -542,7 +542,7 @@ pnpm run once -- --plain --mute                            # exit 0 (pnpm separa
 ```
 
 Then the web half (section 10): `pnpm build`, start `next start` with
-`BLINDCAM_SOURCE=demo BLINDCAM_SPEAK=0`, curl `/api/state`,
+`PRIVATIC_SOURCE=demo PRIVATIC_SPEAK=0`, curl `/api/state`,
 `/api/health?refresh=1` and `/api/frame.jpg`, POST to `/api/command`, capture
 `/api/events`, load the page, then `kill -TERM` the server.
 
@@ -595,11 +595,12 @@ whenever an entry file, `terminal.ts`, or a source module changes.
    then `person`, then clean exit 0. No `node-pty` dependency — Python's stdlib
    `pty`. Only works under a pty because `installKeyboard()` no-ops without raw
    mode.
-5. **`bin` really execs.** `packages/cli/package.json` maps `blind-cam` to
+5. **`bin` really execs.** `packages/cli/package.json` maps `privatic` to
    `dist/main.js`, so `./packages/cli/dist/main.js --demo --once --plain --mute`
    must exit 0 (not 126): that needs both the `#!/usr/bin/env node` first line
-   that `tsc` copies *and* the executable bit that `tsc` does **not** set
-   (`ls -l dist/main.js`).
+   that `tsc` copies *and* the executable bit, which `tsc` does **not** set —
+   the CLI `build` script `chmod`s `dist/main.js` to 755 after compiling
+   (`ls -l dist/main.js` after `pnpm build`).
 6. **No dead exports.** `grep -rn "export \(function\|const\|get\)" packages/core/src packages/cli/src apps/web/src`
    and count references per name. This is how `stripAnsi()`, `RESET`,
    `Speech.setVoice()` and five `WebSession` accessors were removed.

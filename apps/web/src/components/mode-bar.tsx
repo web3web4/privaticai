@@ -6,7 +6,7 @@
  */
 'use client';
 
-import type { AssistMode } from '@blind-cam/core/types';
+import type { AssistMode } from '@web3web4/privatic-core/types';
 import type { ModeDto } from '../shared/protocol';
 
 interface Props {

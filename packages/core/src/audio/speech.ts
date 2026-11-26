@@ -107,7 +107,7 @@ function windowsEngine(): SpeechEngine | null {
   // Rate maps -10..10 around 175wpm.
   const script =
     'Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer;' +
-    '$s.Rate=[int]$env:BLINDCAM_TTS_RATE; if ($env:BLINDCAM_TTS_VOICE) { try { $s.SelectVoice($env:BLINDCAM_TTS_VOICE) } catch {} };' +
+    '$s.Rate=[int]$env:PRIVATIC_TTS_RATE; if ($env:PRIVATIC_TTS_VOICE) { try { $s.SelectVoice($env:PRIVATIC_TTS_VOICE) } catch {} };' +
     '$s.Speak([Console]::In.ReadToEnd())';
   return {
     id: 'powershell-sapi',
@@ -120,8 +120,8 @@ function windowsEngine(): SpeechEngine | null {
         stdio: ['pipe', 'ignore', 'ignore'],
         env: {
           ...process.env,
-          BLINDCAM_TTS_RATE: String(Math.max(-10, Math.min(10, Math.round((rate - 175) / 18)))),
-          BLINDCAM_TTS_VOICE: voice,
+          PRIVATIC_TTS_RATE: String(Math.max(-10, Math.min(10, Math.round((rate - 175) / 18)))),
+          PRIVATIC_TTS_VOICE: voice,
         },
       });
       child.stdin?.write(text);

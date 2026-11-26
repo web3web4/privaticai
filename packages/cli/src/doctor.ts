@@ -5,7 +5,7 @@
  * looks like. Colour goes straight to stdout, piped output goes through the
  * logger so it interleaves sanely with the rest of the log.
  */
-import { checkEnvironment, createLogger, type CheckItem, type HealthReport } from '@blind-cam/core';
+import { checkEnvironment, createLogger, type CheckItem, type HealthReport } from '@web3web4/privatic-core';
 import type { Config } from './config.js';
 import { colorsEnabled, paint } from './terminal.js';
 
@@ -23,7 +23,7 @@ const line = (status: CheckItem['status'], text: string): string => `  ${mark(st
 export function renderHealthReport(report: HealthReport): string {
   const lines: string[] = [
     '',
-    `${paint('bold', 'blind-cam doctor')}  (${report.platform} ${report.arch}, node ${report.node})`,
+    `${paint('bold', 'PrivaticEye doctor')}  (${report.platform} ${report.arch}, node ${report.node})`,
     '',
   ];
   for (const item of report.items) {

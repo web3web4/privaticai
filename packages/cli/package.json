@@ -1,20 +1,20 @@
 {
-  "name": "blind-cam",
+  "name": "privaticai",
   "version": "0.1.0",
-  "description": "Terminal front end for the blind-cam engine: spoken narration of what a camera sees.",
+  "description": "Terminal front end for the PrivaticEye engine: spoken narration of what a camera sees.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "blind-cam": "dist/main.js"
+    "privatic": "dist/main.js"
   },
   "files": [
     "dist"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/main.js', 0o755)\"",
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "demo": "tsx src/main.ts --demo",
@@ -26,7 +26,7 @@
     "clean": "rm -rf dist .turbo *.tsbuildinfo"
   },
   "dependencies": {
-    "@blind-cam/core": "workspace:*"
+    "@web3web4/privatic-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

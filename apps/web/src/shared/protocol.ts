@@ -5,7 +5,7 @@
  * union, so client components can import it without dragging the Node-only
  * engine into the browser bundle.
  */
-import type { AssistMode, Priority } from '@blind-cam/core/types';
+import type { AssistMode, Priority } from '@web3web4/privatic-core/types';
 
 /**
  * The source's name before the camera has actually been opened.
@@ -88,7 +88,7 @@ export interface StateDto {
   mode: AssistMode;
   question: string;
   /**
-   * Server-side speech default (`BLINDCAM_SPEAK`). The browser treats it as a
+   * Server-side speech default (`PRIVATIC_SPEAK`). The browser treats it as a
    * first-run default only; its own toggle wins once the user has used it.
    */
   speak: boolean;

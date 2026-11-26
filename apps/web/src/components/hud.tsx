@@ -21,7 +21,7 @@ export function Hud({ hud }: { hud: HudState }) {
     <div className="hud">
       <header className="hud-head">
         <div>
-          <h1 className="brand">blind-cam</h1>
+          <h1 className="brand">PrivaticEye</h1>
           <p className="tagline">
             {hud.state
               ? tagline([

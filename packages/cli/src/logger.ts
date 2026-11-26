@@ -12,10 +12,10 @@ import {
   setLogLevel as setCoreLogLevel,
   type Level,
   type LogRecord,
-} from '@blind-cam/core';
+} from '@web3web4/privatic-core';
 import { paint, type AnsiName } from './terminal.js';
 
-export type { Level, Logger } from '@blind-cam/core';
+export type { Level, Logger } from '@web3web4/privatic-core';
 
 const LEVELS: Level[] = ['debug', 'info', 'warn', 'error'];
 

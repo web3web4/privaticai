@@ -1,5 +1,5 @@
 {
-  "name": "@blind-cam/core",
+  "name": "@web3web4/privatic-core",
   "version": "0.1.0",
   "description": "Assistive vision engine: camera frame -> local vision LLM -> one short sentence",
   "type": "module",

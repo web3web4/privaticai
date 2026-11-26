@@ -29,7 +29,7 @@ import {
   type Frame,
   type FrameSource,
   type LogRecord,
-} from '@blind-cam/core';
+} from '@web3web4/privatic-core';
 import { getHealth } from './health';
 import { readSettings, resolveDevice, type WebSettings } from './settings';
 import { SOURCE_PENDING } from '../shared/protocol';
@@ -409,10 +409,10 @@ export class WebSession {
  * next request would find the camera busy and the process would leak children.
  */
 declare global {
-  var __blindcamSession: WebSession | undefined;
+  var __privaticSession: WebSession | undefined;
 }
 
 export function getSession(): WebSession {
-  globalThis.__blindcamSession ??= new WebSession();
-  return globalThis.__blindcamSession;
+  globalThis.__privaticSession ??= new WebSession();
+  return globalThis.__privaticSession;
 }

@@ -8,7 +8,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'blind-cam',
+  title: 'PrivaticEye — assistive vision',
   description:
     'One sentence describing what the camera sees, spoken out loud. Runs entirely on your own machine.',
 };

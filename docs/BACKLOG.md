@@ -16,8 +16,8 @@ dedup extracted to `pipeline/dedup.ts`, keyboard handling to
 
 *From the 2026-11-26 monorepo split:*
 
-* The library/host split itself (D19) — `@blind-cam/core` + CLI + web.
-* **T1 existed.** 290 unit/integration tests across the three packages
+* The library/host split itself (D19) — `@web3web4/privatic-core` + CLI + web.
+* **T1 existed.** 292 unit/integration tests across the three packages
   (`pnpm test`), so "write a scripted version of VERIFICATION.md" is done except
   for the manual sections (webcam, real speech, real browser).
 * Environment checking is a library call returning data (D20) — `pnpm doctor`
@@ -26,12 +26,12 @@ dedup extracted to `pipeline/dedup.ts`, keyboard handling to
 * A second `SpeechEngine` (browser `SpeechSynthesis`).
 * A streaming transport (SSE) and a non-terminal UI.
 * Graceful SIGINT/SIGTERM shutdown in the web host, verified.
-* `BLINDCAM_SPEAK`, one-shot (non-sticky) web `describe`, live source label,
+* `PRIVATIC_SPEAK`, one-shot (non-sticky) web `describe`, live source label,
   auto health check, React hydration warning — all fixed.
 
 ## P0 — use it outside, with a blind user
 
-Everything the code can prove about itself is proven (290 tests, plus the
+Everything the code can prove about itself is proven (292 tests, plus the
 end-to-end matrix in `VERIFICATION.md`, including a live internal-webcam run).
 What is still unverified is the only thing that matters: whether the narration is
 useful to the person it is for. The camera question is settled for now — the

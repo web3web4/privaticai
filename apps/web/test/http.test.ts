@@ -7,7 +7,7 @@
  * stub at all.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MODE_ORDER } from '@blind-cam/core';
+import { MODE_ORDER } from '@web3web4/privatic-core';
 import {
   applyCommand,
   badRequest,

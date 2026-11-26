@@ -1,4 +1,4 @@
-# blind-cam — assistive vision, locally
+# PrivaticEye — assistive vision, locally
 
 A camera, a small local vision model, and one short spoken sentence at a time,
 designed for a blind user. No cloud, no account, no telemetry: the frames never
@@ -8,7 +8,7 @@ The engine is a **library**. Two hosts consume it:
 
 ```
                       ┌───────────────────────────────┐
-   camera ──► JPEG ──►│  @blind-cam/core              │──► one short sentence
+   camera ──► JPEG ──►│  @web3web4/privatic-core      │──► one short sentence
                       │  capture · dedup · prompts    │        │
                       │  Ollama vision · event bus    │        ▼
                       └───────────────────────────────┘   host decides what to do
@@ -21,9 +21,9 @@ The engine is a **library**. Two hosts consume it:
 
 | Package | Name | What it is |
 |---|---|---|
-| `packages/core` | `@blind-cam/core` | the engine: frame sources, Ollama vision client, prompts, dedup, health checks. One runtime dependency (`sharp`). Knows nothing about terminals, HTTP or voices. |
-| `packages/cli` | `blind-cam` | the original tool: flags, terminal HUD, keyboard control, OS text-to-speech. |
-| `apps/web` | `@blind-cam/web` | Next.js 16 App Router HUD: one shared engine, Server-Sent Events to every tab, on-screen captions, browser speech. |
+| `packages/core` | `@web3web4/privatic-core` | the engine: frame sources, Ollama vision client, prompts, dedup, health checks. One runtime dependency (`sharp`). Knows nothing about terminals, HTTP or voices. |
+| `packages/cli` | `privaticai` | the original tool: flags, terminal HUD, keyboard control, OS text-to-speech. Installs the `privatic` command. |
+| `apps/web` | `@web3web4/privatic-web` | Next.js 16 App Router HUD: one shared engine, Server-Sent Events to every tab, on-screen captions, browser speech. |
 
 Everything runs on `node`. The only external services are `ffmpeg` (camera
 capture) and [Ollama](https://ollama.com) (vision model), both local.
@@ -73,7 +73,37 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 `ask` mode answers the question you started with: `pnpm run start -- --question "What colour is the door?"`
 
 **Exit codes:** `0` ok · `1` runtime failure (no frames / no output) · `2` bad flags.
-**Exit codes:** `0` ok · `1` runtime failure (no frames / no output) · `2` bad flags.
+
+### Environment variables
+
+The CLI takes nearly all of its configuration from flags; only these variables
+are read (the web app has its own table below).
+
+| Variable | Same as | Default |
+|---|---|---|
+| `OLLAMA_URL` | `--ollama` | `http://127.0.0.1:11434` |
+| `OLLAMA_MODEL` | `--model` | `qwen3-vl:2b-instruct` |
+| `PRIVATIC_QUESTION` | `--question` | empty |
+| `PRIVATIC_TTS_VOICE` | `--voice` | OS default |
+| `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0` |
+| `PRIVATIC_THINKING_BUDGET` | `--thinking-budget` | `0` |
+| `LOG_LEVEL` | no flag — env only | `info` (`error` \| `warn` \| `info` \| `debug`) |
+| `FFMPEG_PATH` | no flag — env only | auto-found on `PATH` and the Homebrew dirs |
+| `NO_COLOR` | no flag — env only | set to any value to disable ANSI |
+
+The web app is configured *only* by environment variables, because a
+`next start` process has no flag parser: `PRIVATIC_SOURCE`, `PRIVATIC_DEVICE`,
+`PRIVATIC_MODE`, `PRIVATIC_QUESTION`, `PRIVATIC_INTERVAL`,
+`PRIVATIC_HAZARD_EVERY`, `PRIVATIC_SPEAK`, `OLLAMA_URL`, `OLLAMA_MODEL`. Its
+defaults differ from the CLI's and are listed under [The web app](#the-web-app).
+
+A flag always beats the environment. Numbers from the environment are not
+range-checked (a broken shell profile shouldn't stop the app); numbers from argv
+are, and exit 2. Any name not in these tables is ignored.
+
+```bash
+OLLAMA_MODEL=qwen3-vl:8b pnpm run once -- --plain --mute   # env + flags together
+```
 
 ### Where the pictures come from
 
@@ -87,7 +117,7 @@ manage, nothing to discover on a LAN.
 | `file` | folder of `.jpg`/`.png`/… images replayed in filename order | — |
 | `demo` | ignored — draws a synthetic scene | — |
 
-`pnpm devices` lists the capture devices. `--demo` (or `BLINDCAM_SOURCE=demo`)
+`pnpm devices` lists the capture devices. `--demo` (or `PRIVATIC_SOURCE=demo`)
 runs the whole pipeline with no camera and no permissions, which is what the
 tests and this README's examples use. Adding another source means implementing
 `FrameSource` (`docs/ARCHITECTURE.md` §2) and export it from `packages/core`.
@@ -97,7 +127,7 @@ tests and this README's examples use. Adding another source means implementing
 ```bash
 pnpm web                     # dev server on http://localhost:3000
 # or the production build:
-pnpm --filter @blind-cam/web build && pnpm --filter @blind-cam/web start
+pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start
 ```
 
 Open the page: the caption card, live mode, camera thumbnail, stats and an
@@ -110,18 +140,18 @@ The web server is configured entirely by environment variables, because a
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BLINDCAM_SOURCE` | `demo` | `demo` \| `webcam` \| `file` |
-| `BLINDCAM_DEVICE` | per source | webcam index for `webcam`, folder of images for `file` |
-| `BLINDCAM_MODE` | `guide` | starting assist mode |
-| `BLINDCAM_QUESTION` | "What is directly in front of me?" | question for `ask` mode |
-| `BLINDCAM_INTERVAL` | `5` | seconds between analyses |
-| `BLINDCAM_HAZARD_EVERY` | `0` | also run a hazard check every Nth analysis (0 = off) |
-| `BLINDCAM_SPEAK` | on | `0`/`false`/`no`/`off` starts with browser speech off |
+| `PRIVATIC_SOURCE` | `demo` | `demo` \| `webcam` \| `file` |
+| `PRIVATIC_DEVICE` | per source | webcam index for `webcam`, folder of images for `file` |
+| `PRIVATIC_MODE` | `guide` | starting assist mode |
+| `PRIVATIC_QUESTION` | "What is directly in front of me?" | question for `ask` mode |
+| `PRIVATIC_INTERVAL` | `5` | seconds between analyses |
+| `PRIVATIC_HAZARD_EVERY` | `0` | also run a hazard check every Nth analysis (0 = off) |
+| `PRIVATIC_SPEAK` | on | `0`/`false`/`no`/`off` starts with browser speech off |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | vision server |
 | `OLLAMA_MODEL` | `qwen3-vl:2b-instruct` | vision model |
 
 ```bash
-BLINDCAM_SOURCE=webcam BLINDCAM_INTERVAL=3 pnpm web
+PRIVATIC_SOURCE=webcam PRIVATIC_INTERVAL=3 pnpm web
 ```
 
 One engine per server process, shared by every tab — the camera and the local
@@ -156,7 +186,7 @@ instead of a caption.
 ├── turbo.json                  build · dev · typecheck · test task graph
 ├── tsconfig.base.json          shared strict compiler options
 ├── packages/
-│   ├── core/                   @blind-cam/core — the library
+│   ├── core/                   @web3web4/privatic-core — the library
 │   │   ├── src/
 │   │   │   ├── types.ts        Frame / FrameSource / AssistMode contracts
 │   │   │   ├── logger.ts       level filtering + injectable sink (host seam)
@@ -166,11 +196,11 @@ instead of a caption.
 │   │   │   ├── tools/          checkEnvironment() — what `pnpm doctor` runs
 │   │   │   └── audio/          OS speech engines (say / espeak-ng / powershell / speaky)
 │   │   └── test/               136 vitest tests
-│   └── cli/                    blind-cam — terminal host
-│       ├── src/                main.ts (composition root), config.ts, ui/, audio/
-│       └── test/               37 vitest tests
+│   └── cli/                    privaticai — terminal host, installs `privatic`
+│       ├── src/                main.ts (composition root), config.ts, terminal.ts, ui/
+│       └── test/               38 vitest tests
 ├── apps/
-│   └── web/                    @blind-cam/web — Next.js host
+│   └── web/                    @web3web4/privatic-web — Next.js host
 │       ├── src/
 │       │   ├── server/         settings, session (engine singleton), http, health, shutdown
 │       │   ├── shared/         protocol.ts — the wire types both sides compile against
@@ -178,24 +208,24 @@ instead of a caption.
 │       │   │                   speech.ts (speechSynthesis adapter), labels.ts (display labels)
 │       │   ├── instrumentation.ts  Next register() -> installs the SIGTERM/SIGINT hook
 │       │   └── app/            App Router shell + /api/{state,events,frame.jpg,health,command}
-│       └── test/               117 vitest tests
+│       └── test/               118 vitest tests
 └── docs/                       requirements · architecture · decisions · verification · backlog · handover
 ```
 
 ### Import rules (enforced by the package manifests)
 
 ```
-apps/web    ──► @blind-cam/core          (plus next/react)
-packages/cli──► @blind-cam/core
+apps/web    ──► @web3web4/privatic-core          (plus next/react)
+packages/cli──► @web3web4/privatic-core
 packages/core──► sharp                   (1 dependency)
 ```
 
 | Subpath | Contents |
 |---|---|
-| `@blind-cam/core` | engine, sources, vision, logger, health, devices, speech |
-| `@blind-cam/core/modes` | `MODES`, `MODE_ORDER`, `isAssistMode()` (the prompt/badge table) |
-| `@blind-cam/core/types` | types only (`Frame`, `FrameSource`, `AssistMode`, …), 0 runtime exports |
-| `@blind-cam/core/package.json` | for tooling that inspects the package |
+| `@web3web4/privatic-core` | engine, sources, vision, logger, health, devices, speech |
+| `@web3web4/privatic-core/modes` | `MODES`, `MODE_ORDER`, `isAssistMode()` (the prompt/badge table) |
+| `@web3web4/privatic-core/types` | types only (`Frame`, `FrameSource`, `AssistMode`, …), 0 runtime exports |
+| `@web3web4/privatic-core/package.json` | for tooling that inspects the package |
 
 Nothing else is importable: `package.json` `exports` lists only those, and
 `sideEffects: false` lets bundlers drop what a host does not use.
@@ -241,7 +271,7 @@ under the 25 s deadline even on a cold first call. If your budget is tighter:
 
 ```mermaid
 flowchart LR
-    subgraph core["@blind-cam/core"]
+    subgraph core["@web3web4/privatic-core"]
       C[FrameSource<br/>webcam | file | demo] -->|newest frame| T[tick]
       P[prompt table] --> PB[prompt builder]
       T --> PB --> O[Ollama vision<br/>deadline + retries]
@@ -289,7 +319,7 @@ import {
   OllamaVision,
   setLogSink,
   type Description,
-} from '@blind-cam/core';
+} from '@web3web4/privatic-core';
 
 // Route the library's log stream wherever this host wants it.
 setLogSink((rec) => console.error(`[${rec.level}] [${rec.ns}]`, ...rec.args));
@@ -330,8 +360,8 @@ Root (workspace):
 | `pnpm dev` | watch mode for every package (turbo `--parallel`) |
 | `pnpm build` | compile core + CLI + `next build` |
 | `pnpm typecheck` | all packages, including tests and `next-env.d.ts` |
-| `pnpm test` | 290 vitest tests across the three packages |
-| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm doctor` / `pnpm devices` | the CLI, via `pnpm --filter blind-cam …` |
+| `pnpm test` | 292 vitest tests across the three packages |
+| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm doctor` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …` |
 | `pnpm web` | `next dev` for the web app |
 | `pnpm clean` | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
 
@@ -356,7 +386,7 @@ node packages/cli/dist/main.js --source webcam --duration 20 --plain --mute
 | iOS | `AVCaptureSession` still-image output | `AVSpeechSynthesizer` + ducking (`AVAudioSession`) | the `FrameSource` port is the whole camera story |
 | Android | `CameraX` ImageAnalysis → JPEG | `TextToSpeech` + `AUDIO_FOCUS_TRANSIENT` | foreground service for continuous capture |
 | Browser / PWA | `getUserMedia` on the client, or the server-side `webcam` source as shipped | **`speechSynthesis` — already shipped in `apps/web`** | the server holds the camera; captions stream over SSE |
-| Raspberry Pi kiosk | `v4l2` (already supported) | `espeak-ng` (already supported) | run `blind-cam` headless with `--plain` |
+| Raspberry Pi kiosk | `v4l2` (already supported) | `espeak-ng` (already supported) | run `pnpm start -- --plain` headless |
 
 The web app is the second host and the pattern for a third: the camera→model
 pipeline, prompts and failure ladder are portable by construction; per-platform
@@ -390,7 +420,7 @@ work is limited to the two small interfaces plus UI.
 | `docs/BACKLOG.md` | suggested next work, ordered |
 | `docs/HANDOVER.md` | current state, open questions, gotchas that cost hours |
 | `docs/NAMING.md` | launch naming: rationale, availability evidence, brand vocabulary |
-| `task-plans/` | task-plan artifacts (`todo/` → `doing/` → `done/`) and the backlog index |
+| `task-plans/` | task-plan artifacts (`todo/` → `done/`) and the backlog index |
 
 ## 9. License
 

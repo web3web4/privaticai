@@ -9,8 +9,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MODE_ORDER } from '@blind-cam/core/modes';
-import type { AssistMode } from '@blind-cam/core/types';
+import { MODE_ORDER } from '@web3web4/privatic-core/modes';
+import type { AssistMode } from '@web3web4/privatic-core/types';
 import type {
   CaptionDto,
   ClientCommand,
@@ -58,7 +58,7 @@ export function useHud() {
    */
   const [browserSpeech, setBrowserSpeech] = useState(false);
   /**
-   * The server's `BLINDCAM_SPEAK` is the first-run default only. Once it has
+   * The server's `PRIVATIC_SPEAK` is the first-run default only. Once it has
    * been applied (or once the user has their own saved choice) it must never
    * overwrite anything again, including on reconnect.
    */
@@ -96,7 +96,7 @@ export function useHud() {
           setModes(event.state.modes);
           setFrameSeq(event.state.frameSeq);
           setConnected(true);
-          // `BLINDCAM_SPEAK` is the default for a browser that has never
+          // `PRIVATIC_SPEAK` is the default for a browser that has never
           // chosen. After that, the toggle in this page owns the setting.
           if (!serverVoiceApplied.current) {
             serverVoiceApplied.current = true;

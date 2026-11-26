@@ -5,7 +5,7 @@
  * the `speech` group is replaced with notes that describe *the browser*, which
  * is what actually speaks in this app.
  */
-import { checkEnvironment, type HealthReport } from '@blind-cam/core';
+import { checkEnvironment, type HealthReport } from '@web3web4/privatic-core';
 import type { HealthDto } from '../shared/protocol';
 import { HEALTH_TTL_MS, type WebSettings } from './settings';
 
@@ -16,8 +16,8 @@ let inflight: Promise<HealthDto> | null = null;
 /** Same caveats the CLI prints, phrased for the web HUD. */
 const NOTES = [
   'Speech runs in the browser, not on the server: the “Voice” button decides whether this browser reads each sentence aloud.',
-  'The voice starts on and is remembered per browser; start the server with BLINDCAM_SPEAK=0 for a quiet one.',
-  'Frames come from the server, not your webcam: pick the source with BLINDCAM_SOURCE when starting it.',
+  'The voice starts on and is remembered per browser; start the server with PRIVATIC_SPEAK=0 for a quiet one.',
+  'Frames come from the server, not your webcam: pick the source with PRIVATIC_SOURCE when starting it.',
 ];
 
 function toWarning(item: { text: string; hint?: string }): string {

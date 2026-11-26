@@ -7,7 +7,7 @@
  * `speechSynthesis` utterances — which is also what a phone or laptop already
  * has configured, including voices and languages.
  */
-import type { Priority } from '@blind-cam/core/types';
+import type { Priority } from '@web3web4/privatic-core/types';
 
 export interface SpeechSettings {
   speak: boolean;
@@ -19,7 +19,7 @@ export interface SpeechSettings {
 
 export const DEFAULT_SPEECH: SpeechSettings = { speak: false, rate: 1, pitch: 1, voice: '' };
 
-const STORE_KEY = 'blindcam.speech';
+const STORE_KEY = 'privatic.speech';
 
 export function loadSpeechSettings(): SpeechSettings {
   if (typeof window === 'undefined') return DEFAULT_SPEECH;
@@ -39,7 +39,7 @@ export function loadSpeechSettings(): SpeechSettings {
 /**
  * True when this browser already holds an explicit voice preference.
  *
- * The server owns the *first-run* default (`BLINDCAM_SPEAK`); once the user
+ * The server owns the *first-run* default (`PRIVATIC_SPEAK`); once the user
  * touches the Voice button the choice is theirs and the server must stop
  * overriding it. This is how the two are told apart.
  */

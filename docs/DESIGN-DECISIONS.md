@@ -301,7 +301,7 @@ the `--mode` choices and the help block from `MODE_ORDER`, `main.ts` builds the
 banner hint from the keys, `cli/src/ui/keyboard.ts` resolves presses through
 `MODE_BY_KEY` and cycles with `MODE_ORDER`, and `apps/web` renders its mode bar
 from `session.modeList()` while `use-hud.ts` cycles with `MODE_ORDER` imported
-from `@blind-cam/core/modes`. No `if (mode === ...)` branches anywhere; `normalize()`
+from `@web3web4/privatic-core/modes`. No `if (mode === ...)` branches anywhere; `normalize()`
 strips quotes/prefixes the models habitually add.
 
 **Consequences.** Adding a mode is **two** edits: the `AssistMode` union in
@@ -327,7 +327,7 @@ short factual answers about colour/count/state (45-70 ms warm).
 
 **Decision.** Add `social` (how many people, what the closest person is doing,
 apparent expression/mood) and `ask` (answer the *user's* question, supplied with
-`--question` / `BC_QUESTION`). `ask` is one new concept, not N new modes:
+`--question` / `PRIVATIC_QUESTION`). `ask` is one new concept, not N new modes:
 `resolvePrompt(mode, question)` in `prompts.ts` appends the question to a fixed
 frame that says "answer only from what is visible, else say none".
 
@@ -413,7 +413,7 @@ The brief asked for a library and a web app, so the copy was never an option.
 
 **Decision.** Three packages, arrows pointing one way:
 
-* `packages/core` — `@blind-cam/core`, the engine, sources, vision, prompts,
+* `packages/core` — `@web3web4/privatic-core`, the engine, sources, vision, prompts,
   dedup, speech, `checkEnvironment()`. Exactly one runtime dependency (`sharp`,
   D14). Never imports a host, never reads `process.argv`, never writes stdout,
   never calls `process.exit`.
@@ -424,14 +424,14 @@ Everything a host used to *be* is now something a host *injects*: `Logger` via
 `setLogSink()`, frame archiving via `FrameSink`, the vision client via
 `Engine`'s constructor, the environment report via `checkEnvironment()`'s return
 value. Turborepo wires the task graph (`build` depends on `^build`, so
-`@blind-cam/core` is compiled before either host); `workspace:*` keeps the hosts
+`@web3web4/privatic-core` is compiled before either host); `workspace:*` keeps the hosts
 pointing at the local core.
 
 **Consequences.** The library is importable from a REPL, an app server or a test
-without a terminal attached, which is why core has 142 tests to the CLI's 39 —
+without a terminal attached, which is why core has 136 tests to the CLI's 38 —
 nearly all behaviour is now testable without a TTY or a camera. Costs: three
 manifests and three tsconfigs instead of one; the core `exports` map must be kept
-honest (`.` , `./modes`, `./types`), and hosts import `@blind-cam/core` rather
+honest (`.` , `./modes`, `./types`), and hosts import `@web3web4/privatic-core` rather
 than a relative path, so `pnpm build` must run before `pnpm --filter … start`.
 The rule that keeps this from rotting: **if a second host would need it, it
 belongs in core.** Two host-visible behaviours that were moved out of core during
@@ -470,14 +470,14 @@ hangs waiting for a device macOS will not share. Twelve open tabs must also not
 mean twelve model calls per frame.
 
 **Decision.** `getSession()` in `apps/web/src/server/session.ts` caches the
-session on `globalThis[Symbol.for('blindcam.session')]`. `WebSession` owns the
+session on `globalThis.__privaticSession`. `WebSession` owns the
 engine, a rolling caption/frame/log history, and fan-out to N subscribers with
 per-subscriber throttling. It starts lazily (`ensure()` on the first subscriber)
 and `close()` releases the camera **without discarding history**, so a later
 subscriber can `ensure()` again.
 
 **Consequences.** One camera, one model loop, N viewers; hot reload no longer
-leaks a `ffmpeg` that blocks the next run. The `globalThis` symbol (rather than a
+leaks a `ffmpeg` that blocks the next run. The `globalThis` property (rather than a
 module-level `let`) is what survives the dev-server module cache. Cost: state is
 process-global, which is exactly why there is no auth and no multi-user support
 yet (D25 / M6) — a real deployment needs a session *per user*, not per process.
@@ -490,11 +490,11 @@ yet (D25 / M6) — a real deployment needs a session *per user*, not per process
 CLI's (`webcam`, speaking), the first `pnpm run dev` would demand camera
 permission, likely fail, and start talking at the user uninvited.
 
-**Decision.** `apps/web/src/server/settings.ts` defaults `BLINDCAM_SOURCE=demo`,
-`BLINDCAM_INTERVAL=5`, `BLINDCAM_HAZARD_EVERY=0` and speech **off**
-(`BLINDCAM_SPEAK=0|false|no|off` to disable, on to enable by default). Every
-value has a `BLINDCAM_*`/`OLLAMA_*` env name documented in the README table.
-`BLINDCAM_MODE` is validated with `isAssistMode()` rather than cast.
+**Decision.** `apps/web/src/server/settings.ts` defaults `PRIVATIC_SOURCE=demo`,
+`PRIVATIC_INTERVAL=5`, `PRIVATIC_HAZARD_EVERY=0` and speech **off**
+(`PRIVATIC_SPEAK=0|false|no|off` to disable, on to enable by default). Every
+value has a `PRIVATIC_*`/`OLLAMA_*` env name documented in the README table.
+`PRIVATIC_MODE` is validated with `isAssistMode()` rather than cast.
 
 **Consequences.** `pnpm run dev` works with no camera, no permission dialog and
 no noise, and the demo scenes make dedup and latency visible on purpose (D2/D5).

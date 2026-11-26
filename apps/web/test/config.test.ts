@@ -22,7 +22,7 @@ import {
   parseMode,
   validateCommand,
 } from '../src/server/http.js';
-import { MODE_ORDER } from '@blind-cam/core/modes';
+import { MODE_ORDER } from '@web3web4/privatic-core/modes';
 
 /* ------------------------------------------------------------------ settings */
 
@@ -46,7 +46,7 @@ describe('readSettings: defaults', () => {
 describe('readSettings: source and mode', () => {
   it('accepts every web source kind', () => {
     for (const sourceKind of WEB_SOURCE_KINDS) {
-      expect(readSettings({ BLINDCAM_SOURCE: sourceKind }).sourceKind).toBe(sourceKind);
+      expect(readSettings({ PRIVATIC_SOURCE: sourceKind }).sourceKind).toBe(sourceKind);
     }
   });
 
@@ -54,44 +54,44 @@ describe('readSettings: source and mode', () => {
     // Network camera sources were removed; a leftover setting (or a typo) must
     // not leave the app source-less — it falls back to synthetic frames.
     for (const source of ['once', 'rtsp', 'snapshot', '   ']) {
-      expect(readSettings({ BLINDCAM_SOURCE: source }).sourceKind).toBe('demo');
+      expect(readSettings({ PRIVATIC_SOURCE: source }).sourceKind).toBe('demo');
     }
   });
 
   it('is case and whitespace insensitive', () => {
-    expect(readSettings({ BLINDCAM_SOURCE: '  Webcam ' }).sourceKind).toBe('webcam');
-    expect(readSettings({ BLINDCAM_MODE: ' HAZARD ' }).mode).toBe('hazard');
+    expect(readSettings({ PRIVATIC_SOURCE: '  Webcam ' }).sourceKind).toBe('webcam');
+    expect(readSettings({ PRIVATIC_MODE: ' HAZARD ' }).mode).toBe('hazard');
   });
 
   it('accepts every assist mode and falls back for anything else', () => {
     for (const mode of MODE_ORDER) {
-      expect(readSettings({ BLINDCAM_MODE: mode }).mode).toBe(mode);
+      expect(readSettings({ PRIVATIC_MODE: mode }).mode).toBe(mode);
     }
-    expect(readSettings({ BLINDCAM_MODE: 'teleport' }).mode).toBe('guide');
+    expect(readSettings({ PRIVATIC_MODE: 'teleport' }).mode).toBe('guide');
   });
 });
 
 describe('readSettings: numbers', () => {
   it('reads the interval and never allows a sub-second cadence', () => {
-    expect(readSettings({ BLINDCAM_INTERVAL: '2' }).intervalSec).toBe(2);
-    expect(readSettings({ BLINDCAM_INTERVAL: '0' }).intervalSec).toBe(1);
-    expect(readSettings({ BLINDCAM_INTERVAL: '-5' }).intervalSec).toBe(1);
+    expect(readSettings({ PRIVATIC_INTERVAL: '2' }).intervalSec).toBe(2);
+    expect(readSettings({ PRIVATIC_INTERVAL: '0' }).intervalSec).toBe(1);
+    expect(readSettings({ PRIVATIC_INTERVAL: '-5' }).intervalSec).toBe(1);
   });
 
   it('falls back on a value that is not a number', () => {
-    expect(readSettings({ BLINDCAM_INTERVAL: 'often' }).intervalSec).toBe(5);
-    expect(readSettings({ BLINDCAM_HAZARD_EVERY: 'sometimes' }).hazardCheckEvery).toBe(0);
+    expect(readSettings({ PRIVATIC_INTERVAL: 'often' }).intervalSec).toBe(5);
+    expect(readSettings({ PRIVATIC_HAZARD_EVERY: 'sometimes' }).hazardCheckEvery).toBe(0);
   });
 
   it('keeps the hazard check off at 0 and floors fractional values', () => {
-    expect(readSettings({ BLINDCAM_HAZARD_EVERY: '3' }).hazardCheckEvery).toBe(3);
-    expect(readSettings({ BLINDCAM_HAZARD_EVERY: '2.7' }).hazardCheckEvery).toBe(2);
+    expect(readSettings({ PRIVATIC_HAZARD_EVERY: '3' }).hazardCheckEvery).toBe(3);
+    expect(readSettings({ PRIVATIC_HAZARD_EVERY: '2.7' }).hazardCheckEvery).toBe(2);
   });
 });
 
 describe('readSettings: strings', () => {
   it('trims, and treats blank as unset', () => {
-    const s = readSettings({ BLINDCAM_DEVICE: '  ./photos  ', BLINDCAM_QUESTION: '   ' });
+    const s = readSettings({ PRIVATIC_DEVICE: '  ./photos  ', PRIVATIC_QUESTION: '   ' });
     expect(s.device).toBe('./photos');
     expect(s.question).not.toBe('');
   });
@@ -106,10 +106,24 @@ describe('readSettings: strings', () => {
 
   it('turns browser speech off for the usual falsy spellings only', () => {
     for (const off of ['0', 'false', 'NO', 'off']) {
-      expect(readSettings({ BLINDCAM_SPEAK: off }).speakDefault).toBe(false);
+      expect(readSettings({ PRIVATIC_SPEAK: off }).speakDefault).toBe(false);
     }
-    expect(readSettings({ BLINDCAM_SPEAK: 'yes' }).speakDefault).toBe(true);
-    expect(readSettings({ BLINDCAM_SPEAK: '' }).speakDefault).toBe(true);
+    expect(readSettings({ PRIVATIC_SPEAK: 'yes' }).speakDefault).toBe(true);
+    expect(readSettings({ PRIVATIC_SPEAK: '' }).speakDefault).toBe(true);
+  });
+
+  it('reads only the names it documents', () => {
+    // Anything else in the environment — a near-miss spelling, or configuration
+    // belonging to another tool — must leave the settings untouched.
+    const unrelated = readSettings({
+      PRIVATIC_TTS: 'Alex',
+      PRIVATIC_SOURCE_KIND: 'webcam',
+      PRIVATIC_FREQ: '60',
+      PRIVATIC_SPEECH: 'off',
+      OLLAMA_PORT: '11435',
+      MODEL: 'llava:13b',
+    });
+    expect(unrelated).toEqual(readSettings({}));
   });
 });
 
@@ -119,9 +133,9 @@ describe('resolveDevice', () => {
   });
 
   it('gives the sources that need nothing a sane default', () => {
-    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'webcam' }))).toBe('0');
-    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'file' }))).toBe('./frames');
-    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'demo' }))).toBe('');
+    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'webcam' }))).toBe('0');
+    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'file' }))).toBe('./frames');
+    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'demo' }))).toBe('');
   });
 });
 

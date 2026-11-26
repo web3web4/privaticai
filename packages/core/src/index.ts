@@ -1,13 +1,13 @@
 /**
- * @blind-cam/core — the assistive vision engine.
+ * @web3web4/privatic-core — the assistive vision engine.
  *
  *   camera ──► JPEG frames ──► local vision LLM ──► one short sentence
  *
  * Everything here is plain Node/TypeScript with no UI and no CLI knowledge:
  * hosts plug in their own log sink, frame source, and output (TTS, SSE, HUD).
  *
- * Browsers/edge may import the pure subpaths (`@blind-cam/core/modes`,
- * `@blind-cam/core/types`). This root entry pulls in Node APIs (ffmpeg,
+ * Browsers/edge may import the pure subpaths (`@web3web4/privatic-core/modes`,
+ * `@web3web4/privatic-core/types`). This root entry pulls in Node APIs (ffmpeg,
  * child_process) and is meant for a Node server.
  */
 

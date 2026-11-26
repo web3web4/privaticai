@@ -2,12 +2,13 @@
 
 Dated 2026-11-26, immediately after the library/web monorepo split. For the rules
 see `AGENTS.md`; for the layout `ARCHITECTURE.md`; for the why
-`DESIGN-DECISIONS.md`; for proof `VERIFICATION.md`.
+`DESIGN-DECISIONS.md`; for proof `VERIFICATION.md`. The naming rationale and brand
+vocabulary are in `NAMING.md`.
 
 ## What state this is in
 
 The monorepo split is **complete and green**: `pnpm typecheck` 4/4,
-`pnpm build` 3/3, `pnpm test` 290/290, and the CLI and web app both verified by
+`pnpm build` 3/3, `pnpm test` 292/292, and the CLI and web app both verified by
 hand against a real camera and a real browser (all of it recorded in
 `VERIFICATION.md`).
 
@@ -50,7 +51,7 @@ removing the code that needed it.
 * New in core: `EngineOptions`, `FrameSink`, `engine.setQuestion()`,
   `engine.sourceKind`, `engine.stats`, `engine.lastFrameAt`,
   `encodeWebp()` (sharp stays inside core so the dependency count stays 1).
-* New packages: `@blind-cam/web` (Next.js App Router + API routes + SSE) and the
+* New packages: `@web3web4/privatic-web` (Next.js App Router + API routes + SSE) and the
   workspace plumbing (`pnpm-workspace.yaml`, `turbo.json`, `tsconfig.base.json`).
 * User-facing strings say `pnpm …` now (`pnpm start`, `pnpm start -- --help`).
 
@@ -79,7 +80,7 @@ until there was a decision to make.
 
 Plus four UX/config defects: the header tagline showed `demo (starting…)` forever
 instead of the live source; the Environment panel never checked anything;
-`BLINDCAM_SPEAK` was parsed but never honoured; and the page logged React
+`PRIVATIC_SPEAK` was parsed but never honoured; and the page logged React
 hydration warning #418.
 
 ### Four pre-existing core defects — now fixed (D27)
@@ -171,7 +172,7 @@ defect from the first test. See `engine.test.ts` and `ollama.test.ts`, and
   `packages/cli/src/config.ts` is the only flag list: a flag not in it neither
   parses nor appears in `--help`.
 * **argv numbers are range-checked; env numbers are not** (deliberate). A bad
-  `--interval` is a typo and exits 2 with the range; a bad `VLM_THINKING_RESERVE`
+  `--interval` is a typo and exits 2 with the range; a bad `PRIVATIC_THINKING_RESERVE`
   falls back to the default so a broken shell profile never stops the app. Don't
   "unify" the two paths.
 * **`--source file` with no `--device` is exit 2**, not exit 1: `--source file
@@ -199,8 +200,8 @@ defect from the first test. See `engine.test.ts` and `ollama.test.ts`, and
   instrumentation/server graph. `apps/web/src/**` uses **extensionless** relative
   imports; `apps/web/test/**` uses `.js` specifiers because vitest and `vi.mock`
   need them. Both are correct; do not "unify" them.
-* **The session is a `globalThis` singleton keyed by
-  `Symbol.for('blindcam.session')`** (D21) *because* Next dev compiles each route
+* **The session is a `globalThis` singleton stored on
+  `globalThis.__privaticSession`** (D21) *because* Next dev compiles each route
   into its own module instance — a module-level `let` gives you two engines and a
   fight over the camera. If you see "the camera is busy" with one browser tab,
   suspect this.
@@ -226,7 +227,7 @@ defect from the first test. See `engine.test.ts` and `ollama.test.ts`, and
   removal, `packages/core/dist/` still held `rtspSource.js`, `snapshotSource.js`
   and `credentials.js` — a repo-wide grep for the removed feature hit nothing in
   `src/` and everything in `dist/`. After deleting any source file: `pnpm clean`
-  (or `pnpm --filter @blind-cam/core clean`) and rebuild, then grep the build
+  (or `pnpm --filter @web3web4/privatic-core clean`) and rebuild, then grep the build
   output too, not just the tree.
 * **~18 Turbopack warnings about `process.arch` / `process.exit` are expected** (see
   `VERIFICATION.md` §1). The build exits 0. Don't "fix" them by dynamic-importing
@@ -266,7 +267,7 @@ defect from the first test. See `engine.test.ts` and `ollama.test.ts`, and
 `pnpm doctor` green; all seven modes correct including correct *silences*; live
 webcam narration in real time from both hosts; graceful shutdown with nothing left
 running; no chain-of-thought, no "None", no duplicates, no late speech; every
-failure self-explains; 290 tests green; several review passes with every finding
+failure self-explains; 292 tests green; several review passes with every finding
 fixed. In one sentence: **the engine is now a library with two equal hosts, the
 user can `pnpm web` and describe the room out loud from a browser, and everything
 that ships has been executed — the sources left in the repo are the three that

@@ -7,7 +7,7 @@
  * work: no camera, no Ollama, no speech.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { MODE_ORDER } from '@blind-cam/core/modes';
+import { MODE_ORDER } from '@web3web4/privatic-core/modes';
 import { loadConfig, finishConfig, helpText, SOURCES, type Config } from '../src/config.js';
 
 /** The instruct model the CLI defaults to; `*-thinking` variants behave differently. */
@@ -15,12 +15,23 @@ const INSTRUCT_MODEL = 'qwen3-vl:2b-instruct';
 const THINKING_MODEL = 'qwen3-vl:8b-thinking';
 
 /** Defaults are read from the environment at call time — pin it for every test. */
-const ENV_KEYS = ['OLLAMA_HOST', 'VLM_MODEL', 'BC_QUESTION', 'VLM_THINKING_RESERVE', 'VLM_THINKING_BUDGET', 'TTS_VOICE', 'LOG_LEVEL'];
+const ENV_KEYS = [
+  'OLLAMA_URL',
+  'OLLAMA_MODEL',
+  'PRIVATIC_QUESTION',
+  'PRIVATIC_THINKING_RESERVE',
+  'PRIVATIC_THINKING_BUDGET',
+  'PRIVATIC_TTS_VOICE',
+  'LOG_LEVEL',
+];
+/** Names the config must never look at: OLLAMA_HOST is widely set for Ollama
+ * itself, the rest are near-miss spellings of names we do read. */
+const UNRELATED_ENV_KEYS = ['OLLAMA_HOST', 'OLLAMA_MODELS', 'PRIVATE_QUESTION', 'PRIVATIC_VOICE'];
 beforeEach(() => {
-  for (const k of ENV_KEYS) delete process.env[k];
+  for (const k of [...ENV_KEYS, ...UNRELATED_ENV_KEYS]) delete process.env[k];
 });
 
-/** The defaults a bare `blind-cam` runs with. */
+/** The defaults a bare `privatic` runs with. */
 const bare = (): Config => loadConfig([]);
 
 describe('loadConfig: defaults', () => {
@@ -241,29 +252,41 @@ describe('environment variables', () => {
     process.env = { ...saved };
   });
 
-  it('reads the Ollama URL from OLLAMA_HOST', () => {
-    process.env.OLLAMA_HOST = 'http://192.168.1.9:11434';
+  it('reads the Ollama URL from OLLAMA_URL', () => {
+    process.env.OLLAMA_URL = 'http://192.168.1.9:11434';
     expect(bare().ollamaUrl).toBe('http://192.168.1.9:11434');
   });
 
-  it('reads the model from VLM_MODEL', () => {
-    process.env.VLM_MODEL = 'some-other-vision-model';
+  it('reads the model from OLLAMA_MODEL', () => {
+    process.env.OLLAMA_MODEL = 'some-other-vision-model';
     expect(bare().model).toBe('some-other-vision-model');
   });
 
-  it('reads the spoken question from BC_QUESTION', () => {
-    process.env.BC_QUESTION = 'Where is the window?';
+  it('reads the spoken question from PRIVATIC_QUESTION', () => {
+    process.env.PRIVATIC_QUESTION = 'Where is the window?';
     expect(bare().question).toBe('Where is the window?');
   });
 
   it('lets the command line win over the environment', () => {
-    process.env.OLLAMA_HOST = 'http://env-host:11434';
+    process.env.OLLAMA_URL = 'http://env-host:11434';
     expect(loadConfig(['--ollama', 'http://flag-host:11434']).ollamaUrl).toBe('http://flag-host:11434');
   });
 
   it('tolerates a broken numeric env value by using the default', () => {
-    process.env.VLM_THINKING_RESERVE = 'lots';
+    process.env.PRIVATIC_THINKING_RESERVE = 'lots';
     expect(Number.isFinite(bare().thinkingReserve)).toBe(true);
   });
 
+  it('reads only the documented names, and nothing else', () => {
+    // A shell full of unrelated (or misspelled) configuration must not move
+    // any setting: the config reads the six names above and nothing else.
+    process.env.OLLAMA_HOST = 'http://some-host:11434';
+    process.env.OLLAMA_MODELS = '/some/other/store';
+    process.env.PRIVATE_QUESTION = 'typo in the prefix';
+    process.env.PRIVATIC_VOICE = 'missing the TTS_ infix';
+    expect(bare().ollamaUrl).toBe('http://127.0.0.1:11434');
+    expect(bare().model).toBe(INSTRUCT_MODEL);
+    expect(bare().question).toBe('');
+    expect(bare().voice).toBe('');
+  });
 });

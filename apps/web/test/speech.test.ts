@@ -239,15 +239,15 @@ describe('speech settings persistence', () => {
 
   it('falls back to defaults on corrupt storage', () => {
     installWindow();
-    win!.localStorage.map.set('blindcam.speech', '{oops');
+    win!.localStorage.map.set('privatic.speech', '{oops');
     expect(loadSpeechSettings()).toEqual(DEFAULT_SPEECH);
-    win!.localStorage.map.set('blindcam.speech', '[1,2]');
+    win!.localStorage.map.set('privatic.speech', '[1,2]');
     expect(loadSpeechSettings()).toEqual(DEFAULT_SPEECH);
   });
 
   it('fills in fields saved by an older version', () => {
     installWindow();
-    win!.localStorage.map.set('blindcam.speech', JSON.stringify({ speak: true }));
+    win!.localStorage.map.set('privatic.speech', JSON.stringify({ speak: true }));
     expect(loadSpeechSettings()).toEqual({ ...DEFAULT_SPEECH, speak: true });
   });
 
@@ -274,7 +274,7 @@ describe('hasStoredSpeechSettings', () => {
 
   it('counts corrupt storage as a saved choice, so the server cannot loop', () => {
     installWindow();
-    win!.localStorage.map.set('blindcam.speech', '{oops');
+    win!.localStorage.map.set('privatic.speech', '{oops');
     expect(hasStoredSpeechSettings()).toBe(true);
   });
 

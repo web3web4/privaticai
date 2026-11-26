@@ -1,8 +1,8 @@
 {
-  "name": "blind-cam",
+  "name": "privatic-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Local-LLM assistive vision: camera -> local vision LLM -> one spoken sentence",
+  "description": "Monorepo for Privatic AI \u2014 private, on-device assistive vision by Web3Web4",
   "license": "MIT",
   "engines": {
     "node": ">=20.9.0"
@@ -13,12 +13,12 @@
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "demo": "pnpm --filter blind-cam demo",
-    "start": "pnpm --filter blind-cam start",
-    "once": "pnpm --filter blind-cam once",
-    "doctor": "pnpm --filter blind-cam doctor",
-    "devices": "pnpm --filter blind-cam devices",
-    "web": "pnpm --filter @blind-cam/web dev",
+    "demo": "pnpm --filter privaticai demo",
+    "start": "pnpm --filter privaticai start",
+    "once": "pnpm --filter privaticai once",
+    "doctor": "pnpm --filter privaticai doctor",
+    "devices": "pnpm --filter privaticai devices",
+    "web": "pnpm --filter @web3web4/privatic-web dev",
     "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist"
   },
   "devDependencies": {

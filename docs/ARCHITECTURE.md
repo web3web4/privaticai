@@ -11,7 +11,7 @@ interchangeable.** A host may not contain behaviour a second host would need.
 
 ```mermaid
 flowchart LR
-  subgraph CORE["@blind-cam/core (one runtime dep: sharp)"]
+  subgraph CORE["@web3web4/privatic-core (one runtime dep: sharp)"]
     subgraph Sources["FrameSource implementations"]
       W[webcamSource<br/>ffmpeg avfoundation/dshow/v4l2]
       F[fileSource<br/>folder of jpg/png/webp]
@@ -63,8 +63,8 @@ analyses the **newest** available frame, so a slow model produces fewer
 sentences rather than a growing backlog of stale ones (D1).
 
 Neither host is imported by the other, and neither is imported by core. The
-dependency arrows all point inward: `apps/web → @blind-cam/core` and
-`packages/cli → @blind-cam/core`, nothing back out.
+dependency arrows all point inward: `apps/web → @web3web4/privatic-core` and
+`packages/cli → @web3web4/privatic-core`, nothing back out.
 
 ## 2. The portability contracts
 
@@ -164,7 +164,7 @@ further 3622 lines in 14 files and is listed per suite in `VERIFICATION.md` §1.
 |---|---|---|
 | `apps/web/src/server/session.ts` | 418 | `WebSession`: one engine + rolling caption/frame/log history, fan-out to N subscribers, per-subscriber throttling, `state()` snapshot, health cache, `close()`. Cached on `globalThis` (D21) |
 | `apps/web/src/server/http.ts` | 99 | Engine objects → wire DTOs, `json()`/`errorJson()`, `validateCommand()` (the only place client input is checked) |
-| `apps/web/src/server/settings.ts` | 94 | `BLINDCAM_*` / `OLLAMA_*` env parsing → `WebSettings`. Defaults to `demo` + silent (D22) |
+| `apps/web/src/server/settings.ts` | 94 | `PRIVATIC_*` / `OLLAMA_*` env parsing → `WebSettings`. Defaults to `demo` + silent (D22) |
 | `apps/web/src/server/health.ts` | 89 | Cached `checkEnvironment()` → `HealthDto`, plus the `speakDefault` note (D22) |
 | `apps/web/src/server/shutdown.ts` | 43 | `installShutdown()`: SIGINT/SIGTERM → release the camera, force-exit after 3 s (D25) |
 | `apps/web/src/instrumentation.ts` | 16 | Next.js `register()` hook — the only reliable server startup point |
@@ -215,7 +215,7 @@ Two rules learned the hard way:
 
 Node's module cache does not survive Next.js dev reloads, and a second `Engine`
 means a second `ffmpeg` holding the camera. `getSession()` therefore caches on
-`globalThis[Symbol.for('blindcam.session')]`, and `WebSession` is deliberately
+`globalThis.__privaticSession`, and `WebSession` is deliberately
 permissive: `ensure()` starts lazily on the first *command* (never on boot, and
 not merely because a tab opened the event stream — a page load alone leaves the
 camera free), `close()` releases the camera without discarding history, and a
