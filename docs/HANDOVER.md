@@ -1,208 +1,273 @@
-# HANDOVER
+# HANDOVER — state of the project
 
-State of the project after the refactor pass (2026-11-23), which followed the
-development session and the final review, plus the things that cost hours to
-discover and are easy to break again.
+Dated 2026-11-26, immediately after the library/web monorepo split. For the rules
+see `AGENTS.md`; for the layout `ARCHITECTURE.md`; for the why
+`DESIGN-DECISIONS.md`; for proof `VERIFICATION.md`.
 
-## Current state: working, verified, documented
+## What state this is in
 
-* The POC runs end-to-end on this Mac: capture (live webcam + 4 other sources) →
-  local Ollama vision → dedup/gating → spoken narration + HUD.
-* `npm run typecheck` and `npm run build` are clean; the full matrix in
-  `docs/VERIFICATION.md` passed on the same day, including the live webcam.
-* No process, listener, or scratch file was left behind by development or
-  testing. The machine is as it was found, plus this project directory.
-* The project **is** a git repository (branch `master`, no remote, `dist/`
-  tracked from before). A `.gitignore` now covers `node_modules/`, `dist/`,
-  `*.log` and `.DS_Store` going forward; untracking `dist/` is a git operation
-  and was deliberately not performed.
+The monorepo split is **complete and green**: `pnpm typecheck` 4/4,
+`pnpm build` 3/3, `pnpm test` 290/290, and the CLI and web app both verified by
+hand against a real camera and a real browser (all of it recorded in
+`VERIFICATION.md`).
 
-## Refactor pass (2026-11-23): what changed and why
+The **network-camera code is gone** (D28). Frame sources are `webcam`, `file` and
+`demo` — the cameras this machine can reach directly, plus two that need no
+camera at all. `rtspSource.ts`, `snapshotSource.ts` and `credentials.ts` were
+deleted along with `--username`/`--password` and the URL auto-detection in
+`--device`. Nothing in `packages/` or `apps/` mentions RTSP, snapshots, camera
+credentials or a network device any more.
 
-Goal: remove duplication and dead code ahead of turning the POC into a real app,
-without changing the CLI surface, the exit codes, or the single runtime
-dependency. Behaviour-preserving except where noted below.
+The **original CLI behaviour is intact**, which was the hard requirement: the
+seven modes, the HUD, the keyboard, spoken output, exit codes, backoff, redaction,
+the "never speak chain-of-thought" rule, and the self-explaining failures all
+still work. `--help` was diffed against the pre-split output, the
+JPEG-parser/dedup/prompts files were byte-diffed against the original
+implementation, and behaviour probes were re-run (dedup across restart, backoff,
+hazard cooldown, model-name drift, missing-frames error).
 
-New modules (each is now the *only* place its subject is written):
+The **web app is real, not a mock-up**: it streams the same engine over SSE, can
+drive it with commands, renders the actual compressed frame, and speaks through
+the browser's own TTS. It defaults to the synthetic scene, so opening it is safe
+— no camera is touched, nothing is spoken.
 
-| Module | Extracted from | Why |
-|---|---|---|
-| `src/terminal.ts` | escapes inlined in banner/doctor/logger/HUD | one capability check, `NO_COLOR`-correct (D17) |
-| `src/events.ts` | four copies of the `waitForFirstFrame()` polling loop | `waitFor()` with the same per-source poll rates |
-| `src/pipeline/dedup.ts` | `engine.ts` `isDuplicate()` + helpers | D6 rules readable/testable without the engine |
-| `src/sources/credentials.ts` | URL-credential handling in `index.ts` / `snapshotSource.ts` | the two mechanics ffmpeg and `fetch` require are opposite (D18) |
-| `src/ui/keyboard.ts` | `index.ts` `setupKeys()` | all key bindings in one pure function |
+Two things are still not proven, and neither is a code problem: **Windows/Linux
+capture + TTS** (tables written per OS, only macOS ever executed), and whether the
+narration is useful to a blind person walking around with it (`BACKLOG.md` P0).
+The old third item — "the V720 camera was never reachable" — was closed by
+removing the code that needed it.
 
-Also: `config.ts` became a declarative `FLAGS` table that **generates**
-`helpText()` (byte-identical output to the old hand-written string);
-`ModeSpec` gained `key`/`hint` and `MODE_ORDER`/`MODE_BY_KEY` are derived (D15);
-`WebcamSource` overrides a new `videoFilter()` hook instead of mutating the
-array returned by `super.buildArgs()`; `saveFrame()` is async and off the
-analysis path; `FfmpegStreamSource.start()` can no longer hang forever on a
-silent-but-alive ffmpeg; `stop()` clears the child handle.
+## What changed in the split (so you can review, not rediscover)
 
-Deleted as dead (grep-confirmed zero references): `homedir()`,
-`Hud.transcriptLines`, `HudStatus.note`/`.voices`, `hud.warn()`,
-`JpegStreamParser.framesSeen`, `cfg.demo`, `emitAsync()`, `stripAnsi()` (nothing
-needed stripping once `paint()` returns plain text when colour is off), the
-`RESET` export (now module-private), and `Speech.setVoice()`/`voice`/`voices`
-(the voice is fixed at construction; only `detectSpeechEngine().voices` is read,
-by `--doctor`).
+* `src/**` → `packages/core/src/**` (library) and `packages/cli/src/**` (terminal
+  host). The engine no longer reads `process.argv`, the OS TTS, or `process.stdout`.
+* `tools/doctor.ts` became `checkEnvironment()` returning a `HealthReport`;
+  `checkAll()` is now that function with a printer bolted on.
+* `checkEnvironment` gained a `devices` option (the web panel passes `false` —
+  enumerating capture devices from a browser-served process is slow and pointless).
+* The vision client's URL/name/width and `maxTokens`/`timeoutMs`/`reserve` moved
+  from `Config` into `OllamaVision`'s constructor options (D19).
+* New in core: `EngineOptions`, `FrameSink`, `engine.setQuestion()`,
+  `engine.sourceKind`, `engine.stats`, `engine.lastFrameAt`,
+  `encodeWebp()` (sharp stays inside core so the dependency count stays 1).
+* New packages: `@blind-cam/web` (Next.js App Router + API routes + SSE) and the
+  workspace plumbing (`pnpm-workspace.yaml`, `turbo.json`, `tsconfig.base.json`).
+* User-facing strings say `pnpm …` now (`pnpm start`, `pnpm start -- --help`).
 
-**Two intentional behaviour deltas** (the only diffs against the captured
-baselines):
+## Bugs found and fixed along the way
 
-1. Colour is suppressed when stdout is not a TTY or `NO_COLOR` is set — the
-   banner and doctor previously printed raw escapes into pipes.
-2. `--source snapshot --device http://user:pass@host/x.jpg` now works. It had
-   never worked: `fetch()` refuses URLs with userinfo, so the old code produced
-   no frame and exit 1. Fixed by `extractCredentials()` (D18).
+Eleven in total: six from this refactoring round, four pre-existing core defects
+fixed later under D27, and four UX/config defects. The four core ones are listed
+last because they changed narration behaviour and were deliberately left alone
+until there was a decision to make.
 
-Everything else — `--help` byte-for-byte, all exit codes, all CLI error
-messages, the generated ffmpeg argv for every fps mode, every keyboard binding —
-was verified identical.
+1. `normalize()` stripped quotes **before** trimming, so `""` became a literal
+   `''` and an empty caption could never dedup or compare equal to empty.
+2. `nearKey()` dropped 1–2 character number words, so "two" and "six" were never
+   fuzzy-matched and `find` narration re-spoke the same clock position.
+3. `loadSpeechSettings()` accepted a JSON **array** from `localStorage`, so
+   `settings.rate` became `undefined` and speech broke silently. Now guarded with
+   `Array.isArray`.
+4. A web `describe` command with an unknown `mode` was **silently dropped**; it
+   now returns `{"error":"Unknown mode."}` like every other bad command.
+5. `pnpm run <script> -- --flags` forwards a literal `--`, which made
+   `pnpm run once -- --plain --mute` exit 2 with `Unknown option "--"` — the bug
+   hit the documented web-launch command too. Filtered in the arg parser and
+   covered by tests.
+6. The web one-shot `describe` command **changed the standing mode**, contradicting
+   core's `describeNow(modeOverride?)` contract. Fixed by review pass #1.
 
-## Audit pass (2026-11-24): line-by-line review of every file
+Plus four UX/config defects: the header tagline showed `demo (starting…)` forever
+instead of the live source; the Environment panel never checked anything;
+`BLINDCAM_SPEAK` was parsed but never honoured; and the page logged React
+hydration warning #418.
 
-Read every source file, `package.json` and `tsconfig.json` end to end against the
-docs. Three fixes:
+### Four pre-existing core defects — now fixed (D27)
 
-* **`package.json` declares `"bin": { "blind-cam": "dist/index.js" }` but
-  `src/index.ts` had no shebang**, so the installed command could not exec.
-  `src/index.ts` now starts with `#!/usr/bin/env node` and is `chmod +x`. Note
-  that `tsc` copies a shebang into the output but does **not** set the executable
-  bit, so `dist/index.js` is `chmod +x`'d too (it is tracked in git). If a build
-  step is ever added, keep the exec bit in it.
-* `docs/ARCHITECTURE.md` and D17 both claimed `colorsEnabled()` honours
-  `FORCE_COLOR`. It does not — the implementation is TTY + `NO_COLOR` only, so
-  the docs now say that. (Adding `FORCE_COLOR` support was not requested.)
-* `terminal.ts`'s `RESET` was exported but unused; it is module-private now.
+These were in code moved verbatim, so they pre-date the split. Each one changed
+what the user hears, which is why the first review pass left them alone; they were
+fixed once each had a regression test that failed without it.
 
-The remaining findings were *deliberate* and are left alone, recorded here so the
-next reader does not "fix" them: `stats.analyses` counts *attempted* analyses
-(which is what `hazardCheckEvery`'s modulo divides — D13), `describeNow()` passes
-`force: true` to skip the cooldown on purpose, `SnapshotSource.tick()` re-arms
-its timer after the awaits and self-cancels via `stopped`, `config.ts`'s `take()`
-returns the current value for a valueless string flag, and an unknown `---x`
-prints with three dashes.
+1. **The engine could park itself permanently.** A model that rejects images set
+   `visionBroken` and nothing ever cleared it — not even a successful manual
+   describe — so one bad model answer muted the app until restart. `tick()` now
+   skips scheduled work while parked but still honours a forced describe, and the
+   success path resets the failure counter, the cooldown **and** the park.
+2. **A key press could be silently ignored.** The post-hazard cooldown guard in
+   `tick()` ran even when `force` was set. It is now `if (!force && …)`, a
+   deliberate deviation from the original behaviour: the CLI's "respond now"
+   contract beats the back-off schedule.
+3. **`--llm-timeout` was not respected.** The per-request deadline clamp had a 1 s
+   floor (`Math.max(1_000, timeLeft)`), so a sub-second budget slept an extra
+   second and overran the caller's deadline; an abort also surfaced as a generic
+   fetch error instead of a timeout. The clamp is now `Math.max(0, timeLeft)` with
+   an immediate abort, and an abort becomes a `VisionTimeoutError` whose message
+   `describe()` reports honestly.
+4. **`ping()` accepted any HTTP response**, so a listening-but-broken Ollama (404,
+   500) passed `pnpm doctor`. It now requires a 2xx status.
 
-Read in order: `AGENTS.md` → `docs/REQUIREMENTS.md` → `docs/VERIFICATION.md`.
-Decisions live in `docs/DESIGN-DECISIONS.md`; next work in `docs/BACKLOG.md`.
-
-## Open questions for the user
-
-1. **The camera.** Is it powered on and on the same Wi-Fi as this Mac? Its LAN
-   access must be enabled in the phone app (BACKLOG P0). Everything camera-side
-   is otherwise ready.
-2. **Narration style.** Fast terse (`qwen3-vl:2b-instruct`, default) or slower
-   richer reasoning model? Only the user can weigh this for real-world use.
-3. **Constant narration vs ask-on-demand** for walking (BACKLOG P1). The
-   current design narrates continuously with de-dup; a blind user may prefer
-   push-to-talk.
-4. **VoiceOver interaction.** The app speaks over the system TTS. If the user
-   runs VoiceOver full-time, output should probably route through
-   `AVSpeechUtterance`/`NSSpeechSynthesizer` with ducking instead of `/usr/bin/say`
-   processes. Not yet investigated.
+The lesson from fixing them: the first version of fix 1 cleared the park only in
+the failure-recovery path, so the engine stayed parked until it failed *again*.
+The regression test has to push a frame with a **new** `seq` — a same-`seq` tick
+returns early on the "nothing new" guard, and that guard is exactly what hid the
+defect from the first test. See `engine.test.ts` and `ollama.test.ts`, and
+`VERIFICATION.md` §1 for the test names.
 
 ## Gotchas that cost hours (do not re-learn them)
 
-* **`num_predict` counts thinking tokens**, and `thinking_budget` is advisory,
-  not enforced (ollama 0.33.3). Never shrink the output budget for a model that
-  may think without also reserving headroom (D3/D4).
-* **`/api/generate` puts reasoning in `thinking`, answers in `response`.** That
-  separation is what makes "never speak chain-of-thought" structural, not
-  heuristic. `/api/chat` does not give it to you.
+### Model + speech
+
+* **`num_predict` counts thinking tokens**, and `thinking_budget` is advisory, not
+  enforced (Ollama 0.33.3). Never shrink the output budget for a model that may
+  think without also reserving headroom (D3/D4).
+* **`/api/generate` puts reasoning in `thinking` and answers in `response`.** That
+  field separation is what makes "never speak chain-of-thought" structural.
+  `/api/chat` does not give it to you.
+* **The speech throttle must be checked *before* recording a sentence as seen**, or
+  a throttled sentence is swallowed forever (D8).
+* **`gemma3:1b` is text-only** and 400s on images; that 400 *is* the detection
+  mechanism for "this model cannot see". Don't paper over it (and see open
+  suspicion 1).
+* **Cross-process Ollama timings lie** (model reload ~4 s per process). Compare
+  timings only within one process.
+* **Never `killall say` / `killall espeak-ng`.** It silences VoiceOver and every
+  other app (D10). Kill by PID; `src/audio/speech.ts` owns its children.
+
+### Camera + processes
+
 * **This MacBook's FaceTime camera accepts only `-framerate 30`,
-  `-pixel_format uyvy422`, input `0:none`.** Any other flag → silent hang. That
-  is why `probeCaptureModes()` deliberately fails ffmpeg to read its "Supported
-  modes:" table (D9).
-* **A leftover ffmpeg process holds the camera** and the next run hangs with no
-  error. Check `ps` after every run (rule 2 in `AGENTS.md`). This, and leftover
-  `/usr/bin/say` processes talking aloud, was an explicit user complaint (S4).
-* **Never `killall say`.** It silences VoiceOver and every other app (D10).
-* **undici hides the real network error in `.cause`** — use `explainError()`
-  from `src/errors.ts` when surfacing any fetch failure (D12).
-* **ffmpeg prints its full input URL on stderr** — camera passwords leak through
-  it. Redact per-chunk, not per-log-line, because chunk boundaries split URLs
-  (D11).
+  `-pixel_format uyvy422`, input `0:none`.** Any other flag → silent hang. That is
+  why `probeCaptureModes()` deliberately *fails* ffmpeg to read its
+  "Supported modes:" table (D9).
+* **A leftover `ffmpeg` holds the camera** and the next run hangs with no error; a
+  leftover `/usr/bin/say` keeps talking aloud. Both were explicit user complaints.
+  The check is in `AGENTS.md` rule 2. The web host's SIGINT/SIGTERM handler exists
+  because of this.
+* **A leftover `next-server` is the same bug one level up** — the web app holds the
+  camera too. `pnpm web` binds `127.0.0.1:3000`; a stale server makes the *next*
+  `pnpm web` fail to bind while looking like a Next.js bug.
+* **ffmpeg echoes its full input on stderr**, so anything secret in the command
+  line leaks into the HUD and any copied error text. `redactUrl()` runs per chunk,
+  not per line, because chunk boundaries split strings mid-URL (D11). No source
+  carries a credential today (D28) — keep the redaction anyway, and never put a
+  secret in a `buildArgs()` result.
 * **ffmpeg 9 prints `-version` on stdout** (older builds: stderr). Read both.
-* **`--plain` must not change the log level**; `LOG_LEVEL=debug` through a pipe
-  was silently broken by exactly that (D12).
-* **The speech throttle must be checked before recording the sentence as
-  "seen"**, otherwise a throttled sentence is swallowed forever (D8).
-* **`gemma3:1b` is text-only** — it 400s on images; that 400 is the detection
-  mechanism for "model cannot see", don't paper over it.
-* **Cross-process Ollama timings lie** (model reload ~4 s per process). Only
-  same-process timings are meaningful.
-* **Scratch-tool quirks on this machine:** no `timeout` binary on macOS;
-  `npx tsx -e` runs as CJS (use a `.mts` file for ESM scratch); Homebrew ffmpeg
-  has no `drawtext` filter.
-* **Unknown flags must exit 2** — every README example was checked against
-  `config.ts` by set difference; the `FLAGS` table is now the only list, so a
-  flag that is not in it neither parses nor appears in `--help`.
-* **argv numbers are range-checked, env numbers are not** (deliberate). A bad
-  `--interval` is a typo and exits 2 with the allowed range; a bad
-  `VLM_THINKING_RESERVE` falls back to the default so a broken shell profile
-  never stops the app. An option flag never swallows the next flag as its value
-  (`--question --demo` exits 2). Don't "unify" the two parsing paths.
-* **`--source file` with no `--device` is a bad-flag error (exit 2)**:
-  `--source file needs a folder of images: --device ./photos`. It used to fall
-  back to a non-existent `demo/frames` path, which made a missing flag look
-  like a missing demo asset (exit 1). Don't reintroduce that fallback.
+* **If you ever add an HTTP source with credentials, read D18 first.** `fetch()`
+  refuses a URL containing userinfo (`http://user:pass@host` throws before any
+  request) while ffmpeg only accepts credentials *inside* the URL. That asymmetry
+  caused a bug that shipped in the POC; the code that handled it was deleted with
+  the network sources, and the reasoning was kept on purpose.
+* **The generated ffmpeg argv is a behavioural surface.** Don't mutate
+  `super.buildArgs()` or locate `-vf` with `indexOf()` — override `videoFilter()`.
+  Print `buildArgs().join(' ')` for the no-mode/fast-mode/slow-mode cases and
+  compare byte-for-byte after any refactor.
 
-* **`ask` reads `cfg.question` once per analysis.** It is not interactive; a new
-  question means restarting with a different `--question`. `resolvePrompt` in `prompts.ts` is the only place that knows about it. Without
-  `--question`, `ask` deliberately degrades to a general description rather than
-  erroring - don't "fix" that into a hard error, `--once --mode ask` is used that
-  way in the docs.
-* **Adding a mode touches two places** (D15): the `AssistMode` union in
-  `types.ts` and one `MODES` entry in `prompts.ts` (which carries `key` and
-  `hint`). Help text, the `--mode` choices, the banner hint and the tab cycle are
-  derived, so the silent-failure mode of the old four-place rule is gone.
-* **`fetch()` refuses a URL that contains userinfo.** `http://user:pass@host`
-  throws `Request cannot be constructed from a URL that includes credentials`
-  before any request is sent, which looks like "the camera gave no frame".
-  ffmpeg is the opposite — it only accepts credentials inside the rtsp URL.
-  That asymmetry is why `sources/credentials.ts` exports two functions (D18).
-* **The generated ffmpeg argv is a behavioural surface.** `WebcamSource` must
-  not mutate the array from `super.buildArgs()` or locate `-vf` by `indexOf()`;
-  override `videoFilter()`. To check it, instantiate `WebcamSource` from `dist/`
-  and print `buildArgs().join(' ')` for the no-mode / fast-mode / slow-mode
-  cases — the strings should be byte-identical across a refactor.
-* **Probing CLI flags carelessly starts the app** and can grab the FaceTime
-  camera. Use the throwaway pattern `--demo --once --plain --mute` (or a small
-  script that spawns `dist/index.js` with a full flag set per case) instead of
-  bare `--some-flag`.
-* **A keyboard test needs a real pty**: `pty.fork()` + `os.execvp('node', …)`,
-  write the key bytes, strip `ESC[…` sequences before asserting. Without a TTY
-  `setRawMode()` is unavailable and `installKeyboard()` no-ops by design.
-  Drain the pty with `select` in a loop *between* key writes — if you block on a
-  single `os.read` until EOF you consume all the writes as one late burst, the
-  app has already exited, and the test falsely reports "keys do nothing". Don't
-  pass `--plain` either: it turns the HUD status line off, and the status line is
-  what the assertion greps.
+### CLI
 
-## Known rough edges left in place (deliberately out of scope)
+* **`--plain` must not change the log level**; `LOG_LEVEL=debug` through a pipe was
+  silently broken by exactly that (D12).
+* **Unknown flags must exit 2**, and an option flag must never swallow the next
+  flag as its value (`--question --demo` exits 2). `FLAGS` in
+  `packages/cli/src/config.ts` is the only flag list: a flag not in it neither
+  parses nor appears in `--help`.
+* **argv numbers are range-checked; env numbers are not** (deliberate). A bad
+  `--interval` is a typo and exits 2 with the range; a bad `VLM_THINKING_RESERVE`
+  falls back to the default so a broken shell profile never stops the app. Don't
+  "unify" the two paths.
+* **`--source file` with no `--device` is exit 2**, not exit 1: `--source file
+  needs a folder of images: --device ./photos`. It used to fall back to a
+  non-existent `demo/frames` path, which made a missing flag look like a missing
+  asset.
+* **`ask` reads the question once per analysis** and is not interactive. Without a
+  question it deliberately degrades to a general description rather than erroring —
+  `pnpm once -- --mode ask` is used that way in the docs. Don't turn that into a
+  hard error.
+* **A keyboard test needs a real pty**: `pty.fork()` + `os.execvp`, write the key
+  bytes, strip `ESC[…` before asserting, and drain with `select` *between* writes.
+  Without a TTY `installKeyboard()` no-ops by design. Don't pass `--plain` — it
+  turns off the status line the assertion greps.
+* **Probing flags carelessly starts the app** and can grab the FaceTime camera. Use
+  `--demo --once --plain --mute` as the throwaway probe.
 
-* `SnapshotSource` MJPEG handling and `FfmpegStreamSource` share no reconnect
-  back-off (RTSP reconnects; MJPEG does not).
+### Monorepo / web (new in this pass)
+
+* **`pnpm run <script> -- --flags` injects a literal `--`.** That is bug 5 above.
+  The parser filters bare `--`, so `pnpm start`, `pnpm run start --`, and
+  `node packages/cli/dist/main.js` all work. Don't "fix" it by telling users to
+  use a different invocation.
+* **Turbopack does not map `.js` specifiers to `.ts` files** in the
+  instrumentation/server graph. `apps/web/src/**` uses **extensionless** relative
+  imports; `apps/web/test/**` uses `.js` specifiers because vitest and `vi.mock`
+  need them. Both are correct; do not "unify" them.
+* **The session is a `globalThis` singleton keyed by
+  `Symbol.for('blindcam.session')`** (D21) *because* Next dev compiles each route
+  into its own module instance — a module-level `let` gives you two engines and a
+  fight over the camera. If you see "the camera is busy" with one browser tab,
+  suspect this.
+* **The same `globalThis` trick makes tests leak state between files** — that is
+  why the web tests mock `getSession()` instead of importing the real one, and why
+  `resetHealthCache()` / `resetShutdown()` exist.
+* **`ensureHealth()` fires from `subscribe()`**, so a `health` event lands on a
+  *later* microtask than the `state` event. Any assertion about "the last event"
+  must settle microtasks first (`await settle()` in `test/session.test.ts`), or it
+  flakes in exactly one file out of four.
+* **`settings.source` is the configured kind; `stats.source` is `kind:detail`.**
+  Rendering the former is why the tagline used to say `demo (starting…)` forever.
+  Rule: the tagline may use `stats` first, `settings` only as a pre-first-tick
+  fallback; never render `settings.source` where `stats.source` is available.
+* **`POST /api/command` returns `{ok:true}` and nothing else.** The browser learns
+  the new state from the SSE stream, not the POST body. Route responses are
+  `{ok:true}` / `{error}` / `{error, level}` — not the full state.
+* **`/api/frame.jpg` returns `204 No Content` until the first frame exists.** That
+  is not an error and the client treats it as "no frame yet".
+* **`next start` serves `.next`**, so rebuild and restart before verifying a browser
+  change, or you will chase a fix that was already in the source.
+* **`tsc` never deletes the output of a deleted input.** After the camera-scope
+  removal, `packages/core/dist/` still held `rtspSource.js`, `snapshotSource.js`
+  and `credentials.js` — a repo-wide grep for the removed feature hit nothing in
+  `src/` and everything in `dist/`. After deleting any source file: `pnpm clean`
+  (or `pnpm --filter @blind-cam/core clean`) and rebuild, then grep the build
+  output too, not just the tree.
+* **~18 Turbopack warnings about `process.arch` / `process.exit` are expected** (see
+  `VERIFICATION.md` §1). The build exits 0. Don't "fix" them by dynamic-importing
+  core from a client component.
+* **The Environment panel lives inside a `<details>` disclosure**, so an automated
+  DOM text search cannot see it until the panel is expanded.
+
+### Tooling quirks on this machine
+
+* No `timeout` binary on macOS — use `curl --max-time N`.
+* `grep -c "npm "` counts `pnpm `; use `\bnpm \b`.
+* `npx tsx -e` runs as CJS — use a `.mts` file for ESM scratch.
+* Homebrew ffmpeg has no `drawtext` filter.
+* vitest does **not** typecheck JSX the way `tsc` does; a missing import can pass
+  vitest and fail `pnpm typecheck`. Always run both.
+* The SSE endpoint is single-channel: grep the payload for `"type":"…"`, never for
+  `^event:`.
+
+## Known rough edges left in place (deliberately)
+
 * `DemoSource` re-renders a 640×480 raster and PNG-encodes it on the main thread
-  every tick. Fine at one frame per 4 s; would need a worker if the demo became a
-  test harness that renders fast.
-* `detectSpeechEngine()` runs blocking `spawnSync` probes (5–6 s timeouts) inside
-  the `Speech` constructor, so a hung TTS daemon would delay startup. It is
-  cached per process and `--mute` skips it.
-* `Frame.jpeg` can contain PNG (the demo source). The field name lies; renaming
-  it touches every source for no behavioural gain.
-* No automated test runner yet — see `BACKLOG.md` P0. `Deduper`, `terminal.ts`,
-  `credentials.ts` and `config.ts` are now pure enough to unit-test with
-  `node:test` and zero new dependencies.
+  every tick. Fine at one frame per few seconds; would need a worker if the demo
+  became a fast test harness.
+* `detectSpeechEngine()` runs blocking `spawnSync` probes inside the `Speech`
+  constructor, so a hung TTS daemon delays CLI startup. Cached per process;
+  `--mute` skips it.
+* `Frame.jpeg` can contain PNG (the demo source). The field name lies; renaming it
+  touches every source for no behavioural gain.
+* The web session is a singleton: one browser tab can drive it, two tabs share it,
+  and there is no per-user state. Fine with no auth (D25); the first thing to
+  revisit if sessions ever multiply.
+* The web HUD has no keyboard shortcuts — the CLI's single-key UX is deliberately
+  not replicated with `preventDefault` on a page that has buttons and inputs.
 
 ## What "done" looked like
 
-`--doctor` green; all seven modes correct (including correct *silences*); live
-webcam narration in real time; hazard interruption working; no chain-of-thought,
-no "None", no duplicates, no late speech; every failure self-explains; nothing
-left running after testing. In one sentence: **the user can plug in the V720,
-run `npm start`, and describe the room out loud — and everything except the
-camera itself has been proven.**
+`pnpm doctor` green; all seven modes correct including correct *silences*; live
+webcam narration in real time from both hosts; graceful shutdown with nothing left
+running; no chain-of-thought, no "None", no duplicates, no late speech; every
+failure self-explains; 290 tests green; several review passes with every finding
+fixed. In one sentence: **the engine is now a library with two equal hosts, the
+user can `pnpm web` and describe the room out loud from a browser, and everything
+that ships has been executed — the sources left in the repo are the three that
+have actually run on real input.**

@@ -1,100 +1,268 @@
-# REQUIREMENTS
+# Requirements — blind-cam
 
-What was asked for and what "done" means. Written from the user's own words
-during the engagement; later turns added standing instructions that are equally
-binding.
+Three requirement sets live here. **R1–R9** are the original POC requirements and
+still govern engine behaviour, except where **X1** supersedes them. **M1–M7** were
+added by the re-architecture that turned the implementation into a library and
+added a web application. Standing instructions (S-block) apply to all of them.
 
-## 1. Original brief
+Original date: 2026-11-23. Monorepo requirements added: 2026-11-24.
+Camera-scope change (X1): 2026-11-26.
 
-> On this machine, that is a MacBook m4 pro, I have a camera that I suppose runs
-> on the V720 ("naxclow") platform.
->
-> Develop a small POC that reads and processes pictures from the camera. The
-> application will use local LLM to help blind people. Consider versatility for
-> the solution to run inside Windows, Mac or Linux and later part of it will be
-> running on mobile. For now I just need a running POC.
-> If you could not connect to the external camera, develop for the internal
-> camera for now.
->
-> I am a TypeScript developer. But feel free to pick another language/tech if
-> there is a clear benefit.
+---
 
-Broken into requirements:
+## 1. Original POC requirements (still in force)
 
-| # | Requirement | Status |
+> Build a proof of concept that lets a blind person point a camera at something
+> and hear a short spoken description of it. Run the vision model locally. It
+> must eventually run on any platform, so architecture matters more than
+> features right now.
+
+### R1 — Local vision only
+
+* No cloud API, no account, no telemetry. Frames never leave the machine.
+* Ollama over plain HTTP at `http://127.0.0.1:11434` (overridable).
+* Default model `qwen3-vl:2b-instruct`: non-thinking (latency floor stays low),
+  image-capable, ~1.9 GB.
+
+### R2 — One short sentence at a time
+
+* One analysis → at most one utterance. Never a paragraph, never a list.
+* `numPredict: 64` caps the answer; mode prompt + `--question` control content.
+* Silence is allowed and must be *visible* (see R7).
+
+### R3 — Latency budget
+
+* Per-frame deadline (`--llm-timeout`, default 45 s). A late answer is dropped,
+  never spoken late.
+* Steady-state target < 5 s warm on Apple silicon; measured times are in README
+  §5 and `VERIFICATION.md` §12.
+* `--interval` throttles analysis; the newest frame always wins over a queued one.
+
+### R4 — Platform-agnostic core
+
+* One `FrameSource` contract, implemented per platform: `webcam`
+  (avfoundation / dshow / v4l2), `file`, `demo`. Network-camera implementations
+  were removed — see X1.
+* One speech contract per OS: `say`, SAPI via PowerShell, `espeak-ng`, speaky.
+* Adding a platform = implementing an interface, not editing the pipeline.
+
+### R5 — Interrupt on danger
+
+* `priority: 'high'` kills the current utterance mid-sentence.
+* `--hazard-every N` runs a hazard check every Nth analysis regardless of mode.
+* `hazard` mode answers `clear` when there is nothing dangerous — and says nothing.
+
+### R6 — Assist modes
+
+`guide` · `read` · `find` · `person` · `social` · `hazard` · `ask`, each a data
+row (key, label, prompt, voice rate, priority), switchable live by keyboard.
+
+### R7 — The user must be able to tell "checked and clear" from "broken"
+
+* Every analysis produces an event: a caption, or `silent` with a reason
+  (`no-result` / `empty`).
+* The HUD shows dim `nothing to report` / `empty response` lines and running stats.
+
+### R8 — Self-check
+
+`--doctor` verifies ffmpeg, capture format for the OS, devices, Ollama
+reachability, that the configured model accepts images, and TTS availability —
+each row with an actionable fix line.
+
+### R9 — Credential safety (superseded by X1)
+
+**Superseded 2026-11-26.** This requirement existed to protect a network camera's
+password. No source takes credentials any more, so there is nothing to embed,
+scrub or mask. What survives of it: `redactUrl()` is still the only way a URL or
+ffmpeg input may reach a log (D11), and the rule behind it — a child process's
+command line is world-readable, so never put a secret in one — is still true for
+any future source. The original bullets:
+
+* Environment-supplied camera credentials are embedded at request time only:
+  never in the config object, `argv`, a log line, or a file.
+* Flag-supplied credentials go through a masked-argv scrubber because a child
+  process's command line is world-readable.
+* `redactUrl()` is the only way a URL may reach a log.
+
+### X1 — Only cameras the app can directly access (2026-11-26)
+
+> Let the solution be just for the camera(s) that the app can easily and directly
+> access, whatever it is.
+
+* Frame sources are `webcam`, `file`, `demo`. No RTSP, no HTTP snapshot polling,
+  no `--username`/`--password`, no URL auto-detection in `--device`.
+* `WebcamSource` covers every camera the OS exposes (built-in, USB, UVC) on all
+  three desktop platforms; `file` and `demo` need no camera at all.
+* The extension point for "a camera that is not on this machine" is a
+  `FrameSource` subclass over the exported `FfmpegStreamSource` — not a first-class
+  flag in a PoC that could never reach such a device.
+* Supersedes the camera half of R4 and all of R9. Reasoning and consequences:
+  `DESIGN-DECISIONS.md` D28.
+
+### Acceptance criteria (original)
+
+| # | Check | Status |
 |---|---|---|
-| R1 | Read pictures/frames from the camera | DONE webcam (internal) live; rtsp/snapshot implemented and stub-tested |
-| R2 | Prefer the external V720/"Naxclow" camera | PAUSED device never found on the LAN; enablement steps documented (README section 2) |
-| R3 | Internal camera is an accepted fallback | DONE default `--source webcam` uses it |
-| R4 | Process the pictures with a **local** LLM | DONE Ollama `/api/generate`, no cloud calls |
-| R5 | Purpose: help a blind person | DONE spoken narration, 5 assist modes, hazard interruption |
-| R6 | Small POC, "just a running POC" | DONE 1 runtime dependency, ~2.9k lines, runs in one command |
-| R7 | Versatile across Windows / macOS / Linux | DONE by construction (per-OS capture + TTS tables); not yet executed on Win/Linux |
-| R8 | Later: part of it runs on mobile | DONE the `FrameSource` + speech-engine seams are the port surface (README section 5) |
-| R9 | TypeScript preferred | DONE TypeScript strict; no reason to leave it (sharp + ffmpeg + HTTP covers capture, image work, inference) |
+| A1 | `pnpm demo` narrates synthetic frames with no camera and no permissions | ✅ |
+| A2 | `pnpm run once -- --plain --mute` prints one sentence and exits 0 | ✅ |
+| A3 | `pnpm doctor` reports the whole environment in one screen | ✅ |
+| A4 | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg` | ✅ |
+| A5 | Modes switch live; hazard interrupts | ✅ (interrupt ladder unit-tested) |
+| A6 | Nothing the model "thinks" can be spoken | ✅ (D3/D4, `ollama.test.ts`) |
+| A7 | Repeated identical frames produce one sentence, not a loop | ✅ |
+| A8 | Bad flags exit 2 with generated help; runtime failure exits 1 | ✅ |
 
-## 2. Standing instructions given later
+---
 
-These came as feedback during testing and are now permanent acceptance criteria.
+## 2. Re-architecture requirements (this round)
 
-| # | Instruction | Where it is enforced |
+> Re-architect the project so the implementation is of a library and add a web
+> application that uses it. Keep things simple but very well organized and
+> structured for expandability. And always perform double checks and testing.
+> Use pnpm and turbo repo for the repo. Use next.js for the front end. The
+> project is still a PoC and does not need to have yet any user authentication.
+> Take your time and plan then implement, review, test then review again. Do not
+> perform any Git operations.
+
+### M1 — The implementation is a library
+
+* `@blind-cam/core` holds the entire engine and is consumable by any Node host.
+* No terminal, HTTP, keyboard or `process.exit` knowledge inside core.
+* Host seams are injected, not assumed: logger level + sink
+  (`setLogLevel`/`setLogSink`), `FrameSink` for frame archival, event
+  subscription for output, `EngineOptions` as plain data.
+* The published surface is explicit: an `exports` map with `.`, `/modes`,
+  `/types`, `/package.json`; `sideEffects: false`; **1 runtime dependency**
+  (`sharp`).
+
+### M2 — Two hosts consume it, neither privileged
+
+* `packages/cli` reproduces the original tool's behaviour (help text byte-stable
+  apart from the npm→pnpm wording the new toolchain requires).
+* `apps/web` is a first-class second host: same engine, different I/O.
+* Hosts never import each other; both go through the published subpaths.
+
+### M3 — Web application on Next.js
+
+* App Router, no auth (PoC), no client-side secrets, no external services.
+* One engine per server process shared by every tab — the camera and the local
+  model are single-tenant.
+* Server pushes state over SSE (`/api/events`) with a heartbeat; commands come
+  back as small JSON `POST`s (`/api/command`); the latest frame is an in-memory
+  WebP served at `/api/frame.jpg`.
+* Speech in the browser via `speechSynthesis` — the server's `/usr/bin/say`
+  would talk at whoever sits at the machine, and a tab is what the user has open.
+* Configured by `BLINDCAM_*` environment variables: a `next start` process has
+  no flag parser.
+
+### M4 — pnpm + Turborepo
+
+* `pnpm-workspace.yaml` (`packages/*`, `apps/*`), `packageManager` pinned so
+  `corepack enable` reproduces the toolchain, `pnpm-lock.yaml` committed.
+* `turbo.json` task graph: `build` (`dependsOn ^build`, cached outputs `dist/**`
+  and `.next/**` minus `.next/cache/**`), `typecheck`/`test` (`^build`), `dev`
+  (persistent, uncached).
+* Root scripts are user-facing aliases (`demo`, `start`, `once`, `doctor`,
+  `devices`, `web`) over `pnpm --filter`; `build`/`dev`/`typecheck`/`test`/`clean`
+  run through turbo.
+
+### M5 — Simple, organised, expandable
+
+* Small files with one job each; contracts in one place (`types.ts`,
+  `shared/protocol.ts`); composition roots obvious (`main.ts`,
+  `server/session.ts`).
+* New host = implement `FrameSource` + a speech adapter + a render loop; nothing
+  in core changes. The web app is the proof of that claim.
+* New assist mode = **2 edits** in core (the `AssistMode` union + one `MODES`
+  row), 0 in either host: CLI help, key bindings, tab-cycle and the web mode bar
+  are all derived from `MODES`/`MODE_ORDER` (D15/D16).
+
+### M6 — No user authentication
+
+Deliberately absent. The web server binds to `127.0.0.1` (see the `dev`/`start`
+scripts in `apps/web/package.json`), so the missing auth is not an exposure. Any
+deployment beyond localhost must add auth first — recorded as a non-goal rather
+than an oversight in `DESIGN-DECISIONS.md` D21.
+
+### M7 — Plan → implement → review → test → review again, and no Git operations
+
+* Every claim in these docs is backed by a command that was actually run
+  (`VERIFICATION.md`).
+* Review passes were performed after the tests went green; they found and fixed
+  real defects (see `HANDOVER.md` "Bugs found and fixed along the way" — eleven of
+  them, including four pre-existing core defects fixed under D27).
+* **No Git-mutating command was run** — no add, commit, branch, checkout, stash,
+  reset or push. Read-only inspection (`git show`, `git log`, `git status`,
+  `git diff`) was used to prove moved files were byte-identical to the original
+  implementation.
+
+### Acceptance criteria (re-architecture)
+
+| # | Check | Status |
 |---|---|---|
-| S1 | "Review and double check every detail. And test every piece and end to end." | Every module read end to end and exercised; matrix in `VERIFICATION.md` |
-| S2 | "When calling Ollama models provide in the system prompt to not think, or the minimum thinking if it cannot not-think. This can make checking faster." | `SYSTEM` prompt in `src/vision/prompts.ts` + `think:false` / `thinking_budget` in `src/vision/ollama.ts` (D3, D4) |
-| S3 | "While testing with local Ollama, you can use the fastest model that has vision." | Default model `qwen3-vl:2b-instruct`, chosen by benchmark (D5) |
-| S4 | "Ensure you shutdown the service after you each spin-up. I can still hear a service trying to read pictures loud." | Shutdown rule in `AGENTS.md`; `ps` re-check after every run; SIGINT-then-SIGKILL handling in `speech.ts` / `ffmpegStreamSource.ts` |
-| S5 | "Well document everything into the project files in order for the next AI agents to be able to look easily into the project and know what was the requirements, what has been done and what is suggested next." | This document set + root `AGENTS.md` + README links |
+| B1 | `pnpm install && pnpm build` green | ✅ turbo 3/3 tasks |
+| B2 | `pnpm typecheck` green in all packages including tests | ✅ 4/4 tasks |
+| B3 | `pnpm test` green | ✅ 290 tests (core 136 · cli 37 · web 117) |
+| B4 | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅ |
+| B5 | CLI behaviour unchanged (help text, exit codes, flag aliases) | ✅ 37 CLI tests |
+| B6 | Web app runs the real engine and streams captions to a browser | ✅ curl + Playwright |
+| B7 | Web app releases the camera on `SIGTERM`/`Ctrl-C` | ✅ `instrumentation.ts` + SIGTERM test |
+| B8 | No stray `ffmpeg` / `say` / `next-server` after runs | ✅ process check empty |
+| B9 | No auth code, no third-party requests from the web app | ✅ |
+| B10 | Repository untouched by Git operations | ✅ |
 
-Implicit requirements that came out of the domain (a blind user listening to a
-synthetic voice) and were treated as requirements:
+---
 
-* **Nothing the model "thinks" may be spoken.** Half-sentences and reasoning
-  dumps are worse than silence (D3).
-* **No bare "None" / "no text" noise.** A silent scene must be visibly silent in
-  the HUD, not mysteriously blank (D7).
-* **Warnings must not be swallowed by de-duplication** (D6).
-* **A late answer must never be spoken late.** Each frame has a deadline (D8).
-* **Nothing may leak the camera password into logs** (D11).
+## 3. Standing instructions (S-block)
 
-## 3. Acceptance criteria (all met on 2026-11-23)
+These were repeated by the user across turns and outrank convenience.
 
-1. `npm run typecheck` clean under `strict` + `noUncheckedIndexedAccess`.
-2. `npm run doctor` exits 0 and explains any missing piece with the exact fix.
-3. One command produces a spoken sentence from a frame with no camera
-   permissions needed (`npm run demo`).
-4. Live internal-camera capture works, including knowing which avfoundation
-   flags this camera actually accepts (D9).
-5. Every assist mode (`guide`, `read`, `find`, `person`, `social`, `hazard`,
-   `ask`) produces correct output or correct *silence*; see the mode matrix in
-   `VERIFICATION.md`. Navigation-heavy modes are the small part of the brief;
-   `read`, `person`, `social` and `ask` carry the daily-life and social part.
-6. Spoken text is never chain-of-thought, never a bare "None", never a duplicate
-   of the last 20 seconds, and never late.
-7. Failure paths explain themselves (bad URL, dead Ollama, missing model, camera
-   busy) and exit non-zero.
-8. No process, port, or scratch file is left behind by the app or by testing.
-9. `--help` documents every implemented flag (verified as a set difference).
-10. A new agent can understand the project from the repo files alone.
+* **S1 — Double-check and test.** Never report something as working without
+  having run it. Prefer the smallest command that actually exercises the change,
+  then re-check with the real thing (a browser, a live webcam frame).
+* **S2 — Shut down everything you start.** After any run:
+  `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+  must be empty. Kill by PID; **never** `killall`/`pkill` by name — it silences
+  VoiceOver and other apps, which the user complained about specifically.
+* **S3 — Nothing the model "thinks" may ever be spoken.** Chain-of-thought must
+  be stripped at the client, and the fallback must be silence, not a leak.
+* **S4 — Keep the dependency count honest.** Core stays at 1 runtime dependency;
+  it is the reason a mobile port is a port.
+* **S5 — No Git operations.** Not commits of the work, not branch changes, not
+  cleanup. If a step seems to need one, stop and ask.
+* **S6 — Don't stop until finished.** Finish the whole deliverable — code,
+  tests, both review passes, documentation — rather than only the interesting part.
 
-## 4. Explicit non-goals for the POC
+---
 
-* Not an App Store product; no packaging, signing, or graphical UI shell.
-* No cloud fallback, no account system, no analytics.
-* No on-device training or model fine-tuning.
-* No mobile build yet (only the porting surface plus a documented map).
-* No object tracking / depth / SLAM-based wayfinding.
-* No hardware-button or voice-activation input ("hold to ask") - backlog item.
+## 4. Non-goals (explicit)
 
-## 5. Known gaps against the brief
+* User authentication, accounts, multi-tenancy, session persistence across
+  restarts (PoC; see D21).
+* HTTPS / public deployment of the web app. localhost only.
+* Database, ORM, queue, or any stateful service. In-memory only.
+* Publishing `@blind-cam/core` to a registry — the `exports` map is correct for
+  it, but no publish pipeline exists.
+* Mobile builds. The interfaces and the web host prove the port is possible; the
+  Swift/Kotlin work is out of scope.
+* Accessibility certification of the web HUD. It uses real buttons, keyboard
+  shortcuts, `aria-live` captions and honours `prefers-reduced-motion`, but it
+  has had no screen-reader pass and no automated audit.
+* Replacing `ffmpeg` or Ollama with alternatives.
 
-* **R2 (V720 camera) is not proven against real hardware.** The device never
-  answered on the LAN during development: mDNS plus a `/24` sweep of ports
-  554/80/8080/34567/8000 found only a printer and a Caddy server. These
-  Tuya/"Smart Life"-family cameras expose no LAN video port until *local
-  streaming* is enabled in the companion app, and port 34567 is the legacy Tuya
-  control protocol, not video. The app's rtsp/snapshot paths were therefore
-  validated against local stub servers that mimic MJPEG and JPEG endpoints.
-  First backlog item.
-* **R7 is verified by construction, not by execution on Windows/Linux.** The
-  per-OS tables are data-driven and the macOS path is fully exercised; someone
-  should still run `npm run doctor` on a Windows and a Linux machine.
+## 5. Known gaps carried forward
+
+* No camera but this Mac's built-in one has ever been tested. The previous
+  "network camera unverified" gap was resolved by deleting the code (X1/D28):
+  what is left is either tested against hardware or needs no hardware.
+* Four suspected latent core bugs found during review are now fixed, each with a
+  regression test (D27). `HANDOVER.md` records what they were and the one place
+  where the fix deliberately deviates from the original behaviour.
+* `apps/web/next-env.d.ts` is generated by Next, is included by
+  `apps/web/tsconfig.json`, and is matched by neither `.gitignore` — so it shows
+  as untracked rather than ignored. Harmless either way (Next owns the file and
+  rewrites it on every build), but whoever sets up the first commit should decide
+  whether to ignore or track it.
+* Turbopack emits Edge-runtime warnings for `process.arch` (core health check)
+  and `process.exit` (shutdown hook) reached from `instrumentation.ts`. They are
+  warnings, not errors; the build exits 0.

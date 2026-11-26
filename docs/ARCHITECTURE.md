@@ -1,45 +1,85 @@
 # ARCHITECTURE
 
-How the POC is built. Read `REQUIREMENTS.md` for *why* these pieces exist,
-`DESIGN-DECISIONS.md` for the reasoning inside them, and `HANDOVER.md` for the
-traps.
+How the monorepo is built. Read [REQUIREMENTS.md](./REQUIREMENTS.md) for *why*
+these pieces exist, [DESIGN-DECISIONS.md](./DESIGN-DECISIONS.md) for the
+reasoning inside them, and [HANDOVER.md](./HANDOVER.md) for the traps.
+
+The rule that shapes everything below: **the engine is a library, and hosts are
+interchangeable.** A host may not contain behaviour a second host would need.
 
 ## 1. Data flow
 
 ```mermaid
 flowchart LR
-  subgraph Sources["FrameSource implementations"]
-    W[webcamSource\nffmpeg avfoundation/dshow/v4l2]
-    R[rtspSource\nffmpeg rtsp]
-    S[snapshotSource\nHTTP JPEG / MJPEG]
-    F[fileSource\nfolder replay]
-    D[demoSource\nsynthetic PNG scenes]
+  subgraph CORE["@blind-cam/core (one runtime dep: sharp)"]
+    subgraph Sources["FrameSource implementations"]
+      W[webcamSource<br/>ffmpeg avfoundation/dshow/v4l2]
+      F[fileSource<br/>folder of jpg/png/webp]
+      D[demoSource<br/>synthetic PNG scenes]
+    end
+    Sources -->|Frame{ jpeg, seq, capturedAt, source }| E[Engine<br/>newest-frame single-flight loop]
+    O[(Ollama<br/>/api/generate)] <--> E
+    P[prompts<br/>SYSTEM + MODES table] -.-> E
+    E -->|events| X[description / silent / error /<br/>vision-unsupported]
+    L[Logger<br/>setLogSink] -.-> E & Sources
+    H[checkEnvironment<br/>HealthReport]
+    SP[Speech<br/>FIFO queue + high-priority interrupt]
+    TH[encodeWebp<br/>sharp]
   end
-  Sources -->|Frame{ jpeg, seq, capturedAt, source }| E[Engine\nnewest-frame single-flight loop]
-  O[(Ollama\n/api/generate)] <--> E
-  E -->|Description| SP[Speech\nFIFO queue + high-priority interrupt]
-  E -->|text / silence / errors| H[HUD or --plain lines]
-  K[ui/keyboard.ts\nkey bindings] -.-> E & SP
-  CFG[config.ts\nFLAGS table, generated helpText] -.-> Sources & E & SP
-  DOC[tools/doctor.ts] -.checks.-> W & O & SP
-  T[terminal.ts\nANSI + NO_COLOR] -.-> H & DOC
+
+  subgraph CLI["packages/cli (terminal host)"]
+    CI[main.ts]
+    CFG[config.ts<br/>FLAGS table, generated helpText]
+    K[ui/keyboard.ts<br/>raw key bindings]
+    HUD[ui/hud.ts]
+    LS[logger.ts → stderr]
+    FS[frames.ts → --save-frames]
+  end
+
+  subgraph WEB["apps/web (browser host)"]
+    WS[server/session.ts<br/>WebSession: N tabs → 1 engine]
+    HTTP[server/http.ts<br/>DTOs + command validation]
+    RT[app/api/*<br/>SSE + REST]
+    SB[components/speech.ts<br/>Web Speech API]
+    UI[React HUD]
+  end
+
+  X --> CI & WS
+  L -.setLogSink.-> LS
+  L -.setLogSink.-> WS
+  FS -.FrameSink.-> E
+  TH -.FrameSink.-> WS
+  CFG -.-> CI
+  K -.-> CI & SP
+  X -.-> HUD
+  WS --> SP
+  WS --> RT --> UI
+  SB -.-> UI
+  H -.-> CI & WS
 ```
 
 One sentence per analysed frame. The engine never queues frames: it always
-analysers the **newest** available frame, so a slow model produces fewer
+analyses the **newest** available frame, so a slow model produces fewer
 sentences rather than a growing backlog of stale ones (D1).
 
-## 2. The two portability contracts
+Neither host is imported by the other, and neither is imported by core. The
+dependency arrows all point inward: `apps/web → @blind-cam/core` and
+`packages/cli → @blind-cam/core`, nothing back out.
 
-Everything device-specific hides behind these. They live in `src/types.ts`
-(62 lines) and are the seam a mobile or desktop-native port implements.
+## 2. The portability contracts
+
+Everything device-specific hides behind a handful of tiny interfaces. They live
+in `packages/core/src/types.ts` (62 lines) plus `logger.ts`, and are the seam a
+mobile or desktop-native port implements.
 
 ```ts
 export interface Frame {
   jpeg: Buffer;         // already decoded/normalised JPEG
   capturedAt: number;   // ms epoch
-  source: string;       // e.g. "webcam:0", "demo:synthetic"
+  source: string;       // e.g. "avfoundation:0", "demo:synthetic"
   seq: number;          // monotonically increasing, for staleness checks
+  width?: number;       // measured once by decodeJpeg()
+  height?: number;
 }
 
 export interface FrameSource {
@@ -52,140 +92,180 @@ export interface FrameSource {
 }
 ```
 
-The speech side is the same idea: `SpeechEngine` in `src/audio/speech.ts` is
-`{ id, label, voices, speak(text, {voice, rate}): ChildProcess }`. The
-`Speech` wrapper owns the queue, muting and interruption; adding a platform
-means adding one engine factory to the detection chain, not editing the engine.
+Three more seams turn "compile the engine" into "run the engine somewhere":
+
+| Contract | Where | Who implements it |
+|---|---|---|
+| `Logger` — `logging/log(level, ns, ...args)` | `core/src/logger.ts` | CLI writes ANSI to stderr; web buffers and relays as `log` events; default is `console` |
+| `FrameSink` — `(frame: Frame) => void \| Promise<void>` | `core/src/pipeline/engine.ts` | CLI archives JPEGs to `--save-frames`; web publishes a WebP thumbnail |
+| `SpeechEngine` — `{ id, label, voices, speak(text, opts) }` | `core/src/audio/speech.ts` | per-OS factories (`say` / `PowerShell` / `espeak-ng`). The browser deliberately does **not** implement it — see D24 |
+
+The engine's own output is four events, which is also the whole surface a host
+subscribes to:
+
+```ts
+engine.on('description', (d: Description) => …);           // a sentence
+engine.on('silent', (info: SilentInfo) => …);              // understood, nothing to say
+engine.on('error', (err, meta) => …);                       // includes 'vision-unsupported'
+engine.on('vision-unsupported', (msg, tried) => …);         // actionable model advice
+```
+
+`EngineOptions` (`core/src/pipeline/engine.ts:32-53`) carries only policy — mode,
+interval, question, hazard frequency, dedup window, minimum speech gap, frame
+sink. Model URL, model name, width, and the vision client itself are **host
+constructor arguments**, not engine options, so a host with different vision
+defaults never has to touch core.
 
 ## 3. Module map
 
-Line counts as measured on 2026-11-24 after the audit pass (3467 lines of
-TypeScript across 25 files; the count went up because behaviour was moved into
-named modules with their own documentation, while `index.ts` and `engine.ts`
-shrank).
+Line counts measured on 2026-11-26 across the three `src` trees: 5611 lines of
+TypeScript/TSX in 50 files (49 table rows; the shell row covers two). Test code is a
+further 3622 lines in 14 files and is listed per suite in `VERIFICATION.md` §1.
+
+### `packages/core` — the engine (2495 lines)
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `src/index.ts` | 222 | CLI entry / composition root: resolve log level, build the chosen source, wire engine+speech+HUD+keyboard, exit codes, shutdown summary. Contains no policy of its own — everything notable lives behind it |
-| `src/config.ts` | 624 | Declarative `FLAGS` table + `HELP_SECTIONS`; `helpText()` and the `--mode` choices are **generated** from them. All flags, env vars and defaults live here. Unknown flag throws (exit 2). argv numbers are strictly range-checked (`takeNum`, exit 2); env numbers stay lenient (fall back to default). `explicit` set records what the user typed so auto-tuning never overrides it |
-| `src/types.ts` | 62 | `Frame`, `FrameSource`, `AssistMode`, `Priority`, `Description` |
-| `src/terminal.ts` | 50 | **Single source of terminal capability and colour.** `colorsEnabled()` (TTY and not `NO_COLOR`), `paint()`, `createAnsi()`. logger, HUD, doctor and the banner all consume it — never inline an escape sequence |
-| `src/events.ts` | 28 | `waitFor(ready, timeoutMs, pollMs)` — the one "poll until a condition" helper every `FrameSource` uses for `waitForFirstFrame()` |
-| `src/logger.ts` | 33 | Level-gated timestamped logger; `LOG_LEVEL` env; colour via `terminal.ts` |
-| `src/errors.ts` | 17 | `explainError()`: unwraps undici's `.cause` so a `fetch failed` names the real reason (D12). Use it for every fetch error path |
-| `src/pipeline/engine.ts` | 236 | Behavioural core: analysis loop, hazard interleaving, back-off, silence accounting, `--save-frames`. De-duplication is delegated to `dedup.ts` |
-| `src/pipeline/dedup.ts` | 108 | `Deduper(windowMs, minGapMs)`: the two-layer repeat detector (D6) — exact `nearKey()` bag-of-words plus fuzzy `contentWords()`/`sharesMostly()`. Pure, self-contained, testable without a model |
-| `src/vision/ollama.ts` | 237 | Ollama client: `describe()` with deadline + thinking reserve, model constants, `ReasoningOverflowError`, `/tags` model listing |
-| `src/vision/prompts.ts` | 199 | `SYSTEM` rules and the `MODES` table — **the single source of per-mode metadata** (`key`, `hint`, `prompt`, `system`, `canBeSilent`, `priority`). `MODE_ORDER` / `MODE_BY_KEY` are derived from it, so help text, banner, tab-cycle and key handling all follow one edit. Also `resolvePrompt()`, `isBareNone()`, `isNone()`, `normalize()` |
-| `src/audio/speech.ts` | 231 | Per-OS TTS engines, FIFO queue, `high` priority interruption, mute, voice/rate |
-| `src/sources/credentials.ts` | 54 | `--username`/`--password` policy in one place, two mechanics: `embedCredentials()` for rtsp (ffmpeg wants userinfo **in** the URL) and `extractCredentials()` for snapshot (`fetch` **refuses** a URL with userinfo, so they become a Basic header). See D18 |
-| `src/sources/ffmpeg.ts` | 196 | ffmpeg discovery, per-OS capture format, device listing, capture-mode probing, `redactUrl()` |
-| `src/sources/webcamSource.ts` | 117 | Live camera via ffmpeg -> MJPEG stdout; picks a working capture mode (D9); overrides `videoFilter()` to throttle to `--fps` |
-| `src/sources/ffmpegStreamSource.ts` | 189 | Shared ffmpeg-to-MJPEG base for webcam/rtsp: `inputArgs()`/`videoFilter()` seams, stderr tail, `lastErrorMessage`, bounded first-frame wait, SIGINT-then-SIGKILL stop |
-| `src/sources/rtspSource.ts` | 46 | RTSP URL -> ffmpeg stream source |
-| `src/sources/snapshotSource.ts` | 122 | HTTP JPEG polling; auto-detects MJPEG on a snapshot URL; Basic auth via `credentials.ts`; failure diagnostics |
-| `src/sources/jpegParser.ts` | 47 | Splits an MJPEG byte stream into JPEG parts |
-| `src/sources/fileSource.ts` | 98 | Replays a folder of images (offline testing, recorded sessions) |
-| `src/sources/demoSource.ts` | 208 | 5 hand-drawn PNG scenes rendered in-process; no camera, no permissions |
-| `src/sources/imageUtil.ts` | 75 | `sharp` resize/re-encode to keep the model input small; async `saveFrame()` |
-| `src/ui/hud.ts` | 105 | Live terminal dashboard: status line, counters, `nothing to report` line, `--plain` fallback |
-| `src/ui/keyboard.ts` | 52 | `installKeyboard()`: raw-mode key handling. Fixed keys (`tab`, `space`, `m`, `q`) are written here; mode keys come from `MODE_BY_KEY` |
-| `src/tools/doctor.ts` | 111 | `--doctor` environment self-check; exit `problems === 0 ? 0 : 1` |
+| `packages/core/src/index.ts` | 102 | Public surface. Subpath exports also expose `/modes` and `/types` so a host can read the mode table without importing the engine |
+| `packages/core/src/types.ts` | 62 | `Frame`, `FrameSource`, `AssistMode`, `Priority`, `Description` |
+| `packages/core/src/logger.ts` | 72 | `Logger` interface, level gate, `setLogSink()`/`getLogger()`. No console assumption, no colour |
+| `packages/core/src/errors.ts` | 17 | `explainError()`: unwraps undici's `.cause` so a `fetch failed` names the real reason. Use it for every fetch error path |
+| `packages/core/src/events.ts` | 28 | `waitFor(ready, timeoutMs, pollMs)` — the one "poll until a condition" helper every `FrameSource` uses |
+| `packages/core/src/pipeline/engine.ts` | 276 | Behavioural core: analysis loop, hazard interleaving, back-off, silence accounting, `frameSink`. `describeNow(mode?)` is a one-shot override; `setMode()` is sticky (D26). De-duplication is delegated to `dedup.ts` |
+| `packages/core/src/pipeline/dedup.ts` | 113 | `Deduper(windowMs, minGapMs)`: the two-layer repeat detector (D6) — exact `nearKey()` bag-of-words plus fuzzy `contentWords()`/`sharesMostly()`. Pure, self-contained, testable without a model |
+| `packages/core/src/vision/prompts.ts` | 210 | `SYSTEM` rules and the `MODES` table — **the single source of per-mode metadata** (`key`, `hint`, `prompt`, `system`, `canBeSilent`, `priority`). `MODE_ORDER`/`MODE_BY_KEY` are derived, so CLI help, the web mode bar, and every keyboard/cycle follow one edit. Also `resolvePrompt()`, `isBareNone()`, `isNone()`, `normalize()` |
+| `packages/core/src/vision/ollama.ts` | 265 | `describe()` with deadline + thinking reserve, `ping()`, `listModels()`, `modelSupportsVision()`, `ReasoningOverflowError`, `isTimeoutError()`, latency type |
+| `packages/core/src/audio/speech.ts` | 231 | Per-OS TTS engines, FIFO queue, `high`-priority interruption, mute, voice/rate, `describeSpeaker()` |
+| `packages/core/src/sources/webcamSource.ts` | 117 | Native grabber with auto device probing (D9). **Exports the OS capture-format table** |
+| `packages/core/src/sources/ffmpegStreamSource.ts` | 191 | Reusable ffmpeg-stream → JPEG multipart reader: transport retries, stream watchdog, log redaction. The base class `webcamSource` extends, and the extension point for any future stream-shaped device |
+| `packages/core/src/sources/fileSource.ts` | 98 | Replay a folder of jpg/png/webp — offline testing, demos, CI |
+| `packages/core/src/sources/demoSource.ts` | 208 | Synthetic scenes with moving text so dedup and latency are visible with zero hardware. `intervalSec` option |
+| `packages/core/src/sources/imageUtil.ts` | 76 | `decodeJpeg()` and `encodeWebp()` via sharp — **the only sharp call sites** |
+| `packages/core/src/sources/jpegParser.ts` | 47 | Minimal baseline-JPEG SOF dimension reader |
+| `packages/core/src/sources/ffmpeg.ts` | 195 | ffmpeg discovery, camera probing, command builders, `killChild()` (D10), `listVideoDevices()` |
+| `packages/core/src/tools/health.ts` | 187 | `checkEnvironment()` → `HealthReport`. Structured, not printed, so both hosts render it (D20) |
 
-Two seams are worth knowing before adding a source:
+### `packages/cli` — terminal host (1156 lines)
 
-* `FfmpegStreamSource.inputArgs()` — platform/transport-specific spawn flags.
-* `FfmpegStreamSource.videoFilter()` — the `-vf` value. Webcam overrides it to
-  prefix `fps=<n>,` when the capture mode runs faster than `--fps`. Subclasses
-  override the *filter*, not `buildArgs()`, so the shared output flags
-  (`-an -f mjpeg -q:v … pipe:1`) cannot drift.
-
-## 4. The analysis loop (`engine.ts`)
-
-```
-every --interval seconds (default 4):
-  frame = source.latest()                        // newest, not queued
-  if no new frame -> skip
-  if --hazard-every N and analysis# % N == 0 and mode != hazard:
-      run a hazard check in parallel, announceSilent=false  // only warns if it finds something
-  result = ollama.describe(frame, mode)          // hard deadline --llm-timeout
-  if result is reasoning overflow -> count it, do NOT speak
-  if mode.canBeSilent and result is bare "None" -> record noResult, show HUD hint
-  if isDuplicate(text, fuzzy=true) within --dedup-window -> suppress
-  if spoken less than minSpeechGapMs ago -> delay, don't record as seen
-  speak(text) unless --mute; priority high interrupts current speech
-```
-
-Notable internals:
-
-* `tick()` is the loop body; `analyze(frame, mode, announceSilent)` is one model
-  round-trip plus all the gates above.
-* De-duplication lives in `pipeline/dedup.ts` (D6): exact bag-of-words `nearKey()`
-  catches verbatim loops; a fuzzy pass over `contentWords()` sets calls it a
-  repeat when >= 75 % of the **smaller** set is shared, so "A door." also
-  suppresses "A door, on the left, open." `priority === 'high'` is exempt.
-* Back-off: consecutive failures stretch the retry from 2 s to 30 s; a missing
-  model is reported once instead of every cycle.
-* `stats` exposes `analyses`, `descriptions`, `saved`, `noResult` and `empty` —
-  used by the HUD counters, the `--once` exit code (`descriptions > 0 ||
-  noResult > 0`), and the shutdown summary line.
-
-## 5. Cross-platform matrix
-
-| Concern | macOS | Linux | Windows | Mobile (planned) |
-|---|---|---|---|---|
-| Capture | `avfoundation` (`-framerate 30`, `uyvy422`) | `v4l2` | `dshow` by device name | iOS `AVCaptureSession` / Android CameraX, or React Native `VisionCamera` — implement `FrameSource` |
-| IP camera | ffmpeg `rtsp` / HTTP snapshot | same | same | native RTSP client or server-side relay |
-| Frame decode | `sharp` (prebuilt for darwin-arm64) | `sharp` | `sharp` | WASM/`sharp` unavailable: use platform JPEG decode inside the `FrameSource` |
-| Speech | `say` (184 voices here) | `espeak-ng`, then `spd-say` | PowerShell + SAPI (`System.Speech`) | `expo-speech` / `AVSpeechSynthesizer` / `TextToSpeech` — implement `SpeechEngine` |
-| ffmpeg discovery | `FFMPEG_PATH`, `/opt/homebrew/bin`, `/usr/local/bin`, PATH | same order | `FFMPEG_PATH`, PATH (`.exe`) | n/a (no ffmpeg) |
-| Process control | SIGINT, then SIGKILL after a grace period | same | no SIGINT: SIGTERM/`taskkill` | n/a |
-
-Only `ffmpeg.ts` (`platformCaptureFormat`, `listVideoDevices`),
-`ffmpegStreamSource.ts` and `speech.ts` (`ENGINES`) branch on platform. The
-engine, prompts, Ollama client, HUD and config are 100 % platform-neutral.
-
-## 6. Exit-code and output contract
-
-| Situation | Exit | Notes |
+| File | Lines | Responsibility |
 |---|---|---|
-| `--doctor`, all checks pass | 0 | |
-| `--doctor`, problems | 1 | each problem printed with the exact fix |
-| `--help`, `--list-devices` | 0 | |
-| unknown / invalid flag | 2 | message names the offending flag |
-| `--once` produced a sentence **or** a legitimate silence | 0 | a bare "None" is a correct answer |
-| `--once` produced nothing (no frame, all errors) | 1 | `last error: ...` line included |
-| normal `q` / SIGINT / `--duration` finish | 0 | prints `stopped — N analyses, M descriptions, ...` |
+| `packages/cli/src/main.ts` | 224 | Composition root: build source + vision + engine + speech + HUD + keyboard, exit codes, shutdown summary. No policy of its own |
+| `packages/cli/src/config.ts` | 604 | Declarative `FLAGS` table + `HELP_SECTIONS`; `helpText()` and the `--mode` choices are **generated** from them (D17). Unknown flag throws (exit 2); argv numbers are range-checked, env numbers stay lenient. The `explicit` set records what the user typed so auto-tuning never overrides it. Strips stray `--` for pnpm |
+| `packages/cli/src/logger.ts` | 46 | `Logger` → stderr, colour from `terminal.ts` |
+| `packages/cli/src/terminal.ts` | 50 | **Single source of terminal capability.** `colorsEnabled()` (TTY and not `NO_COLOR`), `paint()`, `createAnsi()` |
+| `packages/cli/src/doctor.ts` | 57 | Renders `HealthReport` with ANSI ✓/!/✗ and exit code |
+| `packages/cli/src/ui/hud.ts` | 105 | Panels drawn below a raw-mode terminal; every write ends with the live key hint |
+| `packages/cli/src/ui/keyboard.ts` | 50 | Raw-mode key bindings; restores the terminal on **every** exit path |
+| `packages/cli/src/frames.ts` | 20 | `FrameSink` that archives JPEGs to `--save-frames` |
 
-Log levels: `LOG_LEVEL=debug|info|warn|error`. `--plain` and `--quiet` change
-*presentation*, never the log level, so the documented `LOG_LEVEL=debug`
-workflow keeps working through a pipe (D12).
+### `apps/web` — browser host (1960 lines)
 
-## 7. Mobile porting map
+| File | Lines | Responsibility |
+|---|---|---|
+| `apps/web/src/server/session.ts` | 418 | `WebSession`: one engine + rolling caption/frame/log history, fan-out to N subscribers, per-subscriber throttling, `state()` snapshot, health cache, `close()`. Cached on `globalThis` (D21) |
+| `apps/web/src/server/http.ts` | 99 | Engine objects → wire DTOs, `json()`/`errorJson()`, `validateCommand()` (the only place client input is checked) |
+| `apps/web/src/server/settings.ts` | 94 | `BLINDCAM_*` / `OLLAMA_*` env parsing → `WebSettings`. Defaults to `demo` + silent (D22) |
+| `apps/web/src/server/health.ts` | 89 | Cached `checkEnvironment()` → `HealthDto`, plus the `speakDefault` note (D22) |
+| `apps/web/src/server/shutdown.ts` | 43 | `installShutdown()`: SIGINT/SIGTERM → release the camera, force-exit after 3 s (D25) |
+| `apps/web/src/instrumentation.ts` | 16 | Next.js `register()` hook — the only reliable server startup point |
+| `apps/web/src/shared/protocol.ts` | 120 | `StateDto`, `ServerEvent`, `ClientCommand`, `SOURCE_PENDING` — the **only** contract between the two halves; type-only import of core |
+| `apps/web/src/app/api/events/route.ts` | 66 | SSE stream: initial `state`, then live events, 15 s heartbeat (D23) |
+| `apps/web/src/app/api/command/route.ts` | 23 | `POST` → `validateCommand()` → session action |
+| `apps/web/src/app/api/state/route.ts` | 16 | Full state snapshot for the initial render |
+| `apps/web/src/app/api/health/route.ts` | 21 | `?refresh=1` bypasses the cache |
+| `apps/web/src/app/api/frame.jpg/route.ts` | 27 | Latest thumbnail as `image/webp`, long private cache |
+| `apps/web/src/app/layout.tsx` / `page.tsx` | 28 / 15 | Shell + metadata (no analytics, no fonts) |
+| `apps/web/src/components/hud.tsx` | 87 | Composition; subscribes to the hook once, passes props down |
+| `apps/web/src/components/use-hud.ts` | 286 | The only component that talks to the server: EventSource, reconnect, commands, speech, thumbnail fetching, keyboard shortcuts |
+| `apps/web/src/components/labels.ts` | 34 | Source/model display names + `SHORT_NAMES`. No engine import, so it is usable during SSR |
+| `apps/web/src/components/speech.ts` | 103 | `SpeechSynthesis` wrapper: latest-caption-only queue, persisted toggle, user-gesture rule (D24) |
+| `apps/web/src/components/caption-card.tsx` | 46 | The sentence itself — the point of the app |
+| `apps/web/src/components/mode-bar.tsx` | 38 | Mode buttons, rendered from the server's mode list |
+| `apps/web/src/components/controls.tsx` | 110 | Start/pause, describe now, voice, question box |
+| `apps/web/src/components/stats-strip.tsx` | 65 | Live counters and latencies; the reason the browser knows it is falling behind |
+| `apps/web/src/components/frame-view.tsx` | 49 | Thumbnail + an honest "what is happening right now" line |
+| `apps/web/src/components/health-panel.tsx` | 67 | `HealthReport` rendering |
 
-The README section 5 version is the user-facing one; the short form:
+## 4. The browser protocol
 
-| Keep (pure TS, no change) | Replace |
+`apps/web/src/shared/protocol.ts` is the entire boundary. The browser never
+sees a `Frame`, a `Logger`, or an engine object — only DTOs.
+
+```
+GET  /api/state     → StateDto                    (initial render)
+GET  /api/events    → SSE: ServerEvent            (stream)
+GET  /api/frame.jpg → image/webp                  (thumbnail, private+immutable)
+GET  /api/health    → HealthDto                   (cached; ?refresh=1)
+POST /api/command   → { ok, state }               (ClientCommand)
+```
+
+`ServerEvent` is a tagged union: `state | mode | caption | silent | stats | frame | log | health`.
+`ClientCommand` is `mode | describe | question | run | health`.
+
+Two rules learned the hard way:
+
+* **Every event carries live `stats`.** `state.settings.*` is *configuration
+  captured at startup*; `stats.*` is the live truth. Any UI value that can
+  change while the app runs must be read from `stats`, never from `settings`.
+* **`{ type: 'frame', seq }` exists separately from `caption`.** The engine
+  de-duplicates descriptions, but the picture keeps changing; without this
+  event the thumbnail freezes whenever the model repeats itself.
+
+## 5. One browser tab, one camera: the singleton session
+
+Node's module cache does not survive Next.js dev reloads, and a second `Engine`
+means a second `ffmpeg` holding the camera. `getSession()` therefore caches on
+`globalThis[Symbol.for('blindcam.session')]`, and `WebSession` is deliberately
+permissive: `ensure()` starts lazily on the first *command* (never on boot, and
+not merely because a tab opened the event stream — a page load alone leaves the
+camera free), `close()` releases the camera without discarding history, and a
+later subscriber simply `ensure()`s again. The web build log prints an `Instrumentation:` block listing
+`session.ts` and `shutdown.ts`, which is the evidence the hook is in the server
+graph (it is not in the client bundle).
+
+## 6. Where platform-specific code is allowed to live
+
+Exactly two modules switch on the OS; everywhere else must stay platform-blind.
+
+| Module | Decides |
 |---|---|
-| `pipeline/engine.ts`, `vision/*`, `audio/speech.ts` queue logic, `ui/hud.ts` (as a text panel), `config.ts`, `logger.ts` | `sources/*` -> one `FrameSource` over the platform camera API; `SpeechEngine` -> platform TTS |
+| `packages/core/src/audio/speech.ts` | X; PowerShell CLI5 (win32); `espeak-ng` (linux, never `espeak` — it reads Chinese as English pinyin) |
+| `packages/core/src/sources/webcamSource.ts` | `avfoundation` (darwin) / `dshow` (win32) / `v4l2` (linux) + the device naming convention |
+| `packages/core/src/tools/health.ts` | where to look for ffmpeg (Homebrew paths included) and which TTS to expect |
 
-Practical notes for the port:
+The browser layer is **not** platform-specific: it is the same code on every OS,
+which is why the voice path is separate. The browser's own voices are the
+portable one — Windows and ChromeOS ship good ones, which is a genuine
+advantage of D24 for the accessibility case.
 
-* `sharp` is the only native dependency; inside the `FrameSource`, do the resize
-  with platform APIs and hand back JPEG, and `imageUtil` becomes a no-op.
-* The engine is push-agnostic (`latest()` polling). A camera callback can simply
-  overwrite a `latestFrame` field.
-* `keep_alive: '3m'` in the Ollama payload assumes a server. On-device inference
-  (e.g. llama.cpp / MNN / MediaPipe) should keep `describe()`'s deadline and
-  reserve semantics and drop the HTTP layer.
-* Battery: `analyzeIntervalSec` and `frameWidth` are the two knobs to lower
-  first; hazard-first gating stays valid.
+## 7. What a port implements
 
-## 8. What is intentionally absent
+| Target | Frame source | Speech | Host UI | Status |
+|---|---|---|---|---|
+| macOS / Linux terminal | `webcamSource` (ffmpeg) | `say` / `espeak-ng` | CLI + ANSI | shipped |
+| Windows terminal | `webcamSource` (dshow) | PowerShell / SAPI | CLI + ANSI | shipped (by construction) |
+| Browser (any OS, incl. mobile browsers) | the **server's** source; the browser shows thumbnails | `SpeechSynthesis` | React HUD | shipped |
+| iOS / Android | `AVCaptureSession` / `CameraX` → a `FrameSource` | `AVSpeechSynthesizer` / `TextToSpeech` | SwiftUI / Compose over the same events | needs `FrameSource` + `SpeechEngine` implementations; the engine, prompts, dedup and hazard logic are reused unchanged |
+| smart glasses / embedded | the device camera through a `FrameSource` over `FfmpegStreamSource` (or a native grabber) | any `SpeechEngine` | minimal HUD or audio only | needs a source implementation; the engine is unchanged |
+| cloud / multi-user | any source | any engine | web host behind a real login | needs auth + one session per user (M6) |
 
-* No automated test runner. Verification is a documented manual matrix
-  (`VERIFICATION.md`) because the interesting behaviours are timing, camera
-  drivers, and audio. First backlog item is a scripted version of that matrix.
-* No HTTP server or remote control. `--save-frames` and `--plain` exist so runs
-  can be inspected after the fact.
-* No frame queue / ring buffer (see D1).
+A port does **not** need to change `engine.ts`, `prompts.ts`, `dedup.ts`, the
+hazard priority, or the voice policy. If a port *does* need to change one of
+those, that is a design smell worth arguing about first (D15).
+
+## 8. Deliberately absent
+
+No automated browser testing, no CI, no user accounts or rate limiting, no
+database, no frame persistence beyond an opt-in folder, no HTTPS/HTTP2, no
+model fine-tuning, no screen-reader pass on the HUD.
+
+The web app has **no authentication** on purpose (PoC). The mitigation is that
+`next dev`/`next start` bind to `127.0.0.1` and the server never speaks
+outbound beyond the configured Ollama URL. Do not expose it to a network until
+authentication and a per-user session exist.
+
+---
+
+Prev: [REQUIREMENTS.md](./REQUIREMENTS.md) · Next:
+[DESIGN-DECISIONS.md](./DESIGN-DECISIONS.md) · Up:
+[AGENTS.md](../AGENTS.md)

@@ -1,42 +1,30 @@
 {
-  "name": "blind-cam-poc",
+  "name": "blind-cam",
   "version": "0.1.0",
-  "description": "Local-LLM assistive vision POC (camera -> local vision LLM -> spoken narration)",
-  "type": "module",
-  "main": "dist/index.js",
-  "bin": {
-    "blind-cam": "dist/index.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "start": "tsx src/index.ts",
-    "demo": "tsx src/index.ts --demo",
-    "webcam": "tsx src/index.ts --source webcam",
-    "doctor": "tsx src/index.ts --doctor",
-    "devices": "tsx src/index.ts --list-devices",
-    "once": "tsx src/index.ts --once",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc",
-    "serve": "node dist/index.js"
-  },
-  "keywords": [
-    "accessibility",
-    "vision",
-    "ollama",
-    "vlm",
-    "camera",
-    "assistive"
-  ],
-  "author": "",
+  "private": true,
+  "description": "Local-LLM assistive vision: camera -> local vision LLM -> one spoken sentence",
   "license": "MIT",
-  "dependencies": {
-    "sharp": "^0.35.5"
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "demo": "pnpm --filter blind-cam demo",
+    "start": "pnpm --filter blind-cam start",
+    "once": "pnpm --filter blind-cam once",
+    "doctor": "pnpm --filter blind-cam doctor",
+    "devices": "pnpm --filter blind-cam devices",
+    "web": "pnpm --filter @blind-cam/web dev",
+    "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "@types/node": "^24.10.1",
+    "turbo": "^2.11.13",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

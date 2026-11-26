@@ -1,0 +1,259 @@
+/**
+ * The web app's configuration and HTTP surface.
+ *
+ * Both are pure: `readSettings` maps an environment onto `WebSettings`, and the
+ * helpers in `http.ts` turn whatever a browser POSTs into either a validated
+ * command or a readable 400. The route handlers are thin wrappers over these,
+ * so covering them here covers the validation the HUD depends on.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  readSettings,
+  resolveDevice,
+  WEB_SOURCE_KINDS,
+  FRAME_CACHE_S,
+  HEALTH_TTL_MS,
+} from '../src/server/settings.js';
+import {
+  json,
+  badRequest,
+  serverError,
+  readJson,
+  parseMode,
+  validateCommand,
+} from '../src/server/http.js';
+import { MODE_ORDER } from '@blind-cam/core/modes';
+
+/* ------------------------------------------------------------------ settings */
+
+describe('readSettings: defaults', () => {
+  it('starts on synthetic frames so a fresh checkout just works', () => {
+    const s = readSettings({});
+    expect(s.sourceKind).toBe('demo');
+    expect(s.device).toBe('');
+    expect(s.intervalSec).toBe(5);
+    expect(s.mode).toBe('guide');
+    expect(s.question).not.toBe('');
+    expect(s.ollamaUrl).toBe('http://127.0.0.1:11434');
+    expect(s.hazardCheckEvery).toBe(0);
+  });
+
+  it('leaves browser speech on by default', () => {
+    expect(readSettings({}).speakDefault).toBe(true);
+  });
+});
+
+describe('readSettings: source and mode', () => {
+  it('accepts every web source kind', () => {
+    for (const sourceKind of WEB_SOURCE_KINDS) {
+      expect(readSettings({ BLINDCAM_SOURCE: sourceKind }).sourceKind).toBe(sourceKind);
+    }
+  });
+
+  it('ignores a source the web app cannot drive', () => {
+    // Network camera sources were removed; a leftover setting (or a typo) must
+    // not leave the app source-less — it falls back to synthetic frames.
+    for (const source of ['once', 'rtsp', 'snapshot', '   ']) {
+      expect(readSettings({ BLINDCAM_SOURCE: source }).sourceKind).toBe('demo');
+    }
+  });
+
+  it('is case and whitespace insensitive', () => {
+    expect(readSettings({ BLINDCAM_SOURCE: '  Webcam ' }).sourceKind).toBe('webcam');
+    expect(readSettings({ BLINDCAM_MODE: ' HAZARD ' }).mode).toBe('hazard');
+  });
+
+  it('accepts every assist mode and falls back for anything else', () => {
+    for (const mode of MODE_ORDER) {
+      expect(readSettings({ BLINDCAM_MODE: mode }).mode).toBe(mode);
+    }
+    expect(readSettings({ BLINDCAM_MODE: 'teleport' }).mode).toBe('guide');
+  });
+});
+
+describe('readSettings: numbers', () => {
+  it('reads the interval and never allows a sub-second cadence', () => {
+    expect(readSettings({ BLINDCAM_INTERVAL: '2' }).intervalSec).toBe(2);
+    expect(readSettings({ BLINDCAM_INTERVAL: '0' }).intervalSec).toBe(1);
+    expect(readSettings({ BLINDCAM_INTERVAL: '-5' }).intervalSec).toBe(1);
+  });
+
+  it('falls back on a value that is not a number', () => {
+    expect(readSettings({ BLINDCAM_INTERVAL: 'often' }).intervalSec).toBe(5);
+    expect(readSettings({ BLINDCAM_HAZARD_EVERY: 'sometimes' }).hazardCheckEvery).toBe(0);
+  });
+
+  it('keeps the hazard check off at 0 and floors fractional values', () => {
+    expect(readSettings({ BLINDCAM_HAZARD_EVERY: '3' }).hazardCheckEvery).toBe(3);
+    expect(readSettings({ BLINDCAM_HAZARD_EVERY: '2.7' }).hazardCheckEvery).toBe(2);
+  });
+});
+
+describe('readSettings: strings', () => {
+  it('trims, and treats blank as unset', () => {
+    const s = readSettings({ BLINDCAM_DEVICE: '  ./photos  ', BLINDCAM_QUESTION: '   ' });
+    expect(s.device).toBe('./photos');
+    expect(s.question).not.toBe('');
+  });
+
+  it('drops a trailing slash from the Ollama URL so paths join cleanly', () => {
+    expect(readSettings({ OLLAMA_URL: 'http://host:11434/' }).ollamaUrl).toBe('http://host:11434');
+  });
+
+  it('reads the model from OLLAMA_MODEL', () => {
+    expect(readSettings({ OLLAMA_MODEL: 'llava:13b' }).model).toBe('llava:13b');
+  });
+
+  it('turns browser speech off for the usual falsy spellings only', () => {
+    for (const off of ['0', 'false', 'NO', 'off']) {
+      expect(readSettings({ BLINDCAM_SPEAK: off }).speakDefault).toBe(false);
+    }
+    expect(readSettings({ BLINDCAM_SPEAK: 'yes' }).speakDefault).toBe(true);
+    expect(readSettings({ BLINDCAM_SPEAK: '' }).speakDefault).toBe(true);
+  });
+});
+
+describe('resolveDevice', () => {
+  it('honours an explicit device for every source', () => {
+    expect(resolveDevice({ ...readSettings({}), device: '/tmp/shots' })).toBe('/tmp/shots');
+  });
+
+  it('gives the sources that need nothing a sane default', () => {
+    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'webcam' }))).toBe('0');
+    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'file' }))).toBe('./frames');
+    expect(resolveDevice(readSettings({ BLINDCAM_SOURCE: 'demo' }))).toBe('');
+  });
+});
+
+describe('cache constants', () => {
+  it('keeps the frame thumbnail cache shorter than a stale picture is useful', () => {
+    expect(FRAME_CACHE_S).toBeGreaterThan(0);
+    expect(FRAME_CACHE_S).toBeLessThanOrEqual(HEALTH_TTL_MS / 1000 + 5);
+  });
+});
+
+/* ---------------------------------------------------------------------- http */
+
+describe('json helpers', () => {
+  it('sets a no-store JSON content type so the HUD never sees a cached state', async () => {
+    const res = json({ a: 1 });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ a: 1 });
+  });
+
+  it('lets a caller override the status while keeping the headers', () => {
+    const res = json({ ok: true }, { status: 201, headers: { 'x-a': 'b' } });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('x-a')).toBe('b');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('badRequest is a 400 carrying the message the HUD will show', async () => {
+    const res = badRequest('Unknown mode.');
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('Unknown mode.');
+  });
+
+  it('serverError stringifies non-Error throws instead of leaking [object Object]', async () => {
+    expect((await serverError(new Error('boom')).json()).error).toBe('boom');
+    expect((await serverError('plain').json()).error).toBe('plain');
+    expect((await serverError(undefined).json()).error).toBe('undefined');
+    expect((await serverError(undefined).json()).error).not.toContain('object');
+  });
+});
+
+describe('readJson', () => {
+  const post = (body: string, type = 'application/json') =>
+    new Request('http://x/api/command', { method: 'POST', body, headers: { 'content-type': type } });
+
+  it('returns the parsed object', async () => {
+    expect(await readJson(post('{"type":"run","run":true}'))).toEqual({ type: 'run', run: true });
+  });
+
+  it('returns null for malformed JSON rather than throwing a 500', async () => {
+    expect(await readJson(post('{oops'))).toBeNull();
+    expect(await readJson(post(''))).toBeNull();
+  });
+
+  it('returns null for JSON that is not an object', async () => {
+    expect(await readJson(post('[1,2]'))).toBeNull();
+    expect(await readJson(post('"hi"'))).toBeNull();
+    expect(await readJson(post('42'))).toBeNull();
+    expect(await readJson(post('null'))).toBeNull();
+  });
+});
+
+describe('parseMode', () => {
+  it('accepts exactly the assist modes', () => {
+    for (const mode of MODE_ORDER) expect(parseMode(mode)).toBe(mode);
+  });
+
+  it('rejects everything else, including near misses', () => {
+    for (const bad of [undefined, null, '', 'Guide', 'GUIDE', 'hazard ', 7, {}, ['read']]) {
+      expect(parseMode(bad)).toBeNull();
+    }
+  });
+});
+
+describe('validateCommand', () => {
+  it('accepts a mode change, with the optional question', () => {
+    expect(validateCommand({ type: 'mode', mode: 'read' })).toEqual({
+      type: 'mode',
+      mode: 'read',
+      question: undefined,
+    });
+    expect(validateCommand({ type: 'mode', mode: 'ask', question: 'Any seats?' })).toEqual({
+      type: 'mode',
+      mode: 'ask',
+      question: 'Any seats?',
+    });
+  });
+
+  it('rejects an unknown or missing mode', () => {
+    expect(validateCommand({ type: 'mode', mode: 'nope' })).toBe('Unknown mode.');
+    expect(validateCommand({ type: 'mode' })).toBe('Unknown mode.');
+  });
+
+  it('allows describe with no mode and with a valid one, and ignores an invalid one', () => {
+    expect(validateCommand({ type: 'describe' })).toEqual({ type: 'describe', mode: undefined });
+    expect(validateCommand({ type: 'describe', mode: 'hazard' })).toEqual({
+      type: 'describe',
+      mode: 'hazard',
+    });
+  });
+
+  it('requires a non-blank question', () => {
+    expect(validateCommand({ type: 'question', question: 'Where am I?' })).toEqual({
+      type: 'question',
+      question: 'Where am I?',
+    });
+    expect(validateCommand({ type: 'question', question: '   ' })).toMatch(/non-empty/);
+    expect(validateCommand({ type: 'question' })).toMatch(/non-empty/);
+    expect(validateCommand({ type: 'question', question: 12 })).toMatch(/non-empty/);
+  });
+
+  it('requires a boolean for run', () => {
+    expect(validateCommand({ type: 'run', run: false })).toEqual({ type: 'run', run: false });
+    expect(validateCommand({ type: 'run', run: 'true' })).toMatch(/true or false/);
+    expect(validateCommand({ type: 'run' })).toMatch(/true or false/);
+  });
+
+  it('accepts a health re-check', () => {
+    expect(validateCommand({ type: 'health' })).toEqual({ type: 'health' });
+  });
+
+  it('reports a missing or unknown type in a way the HUD can display', () => {
+    expect(validateCommand(null)).toMatch(/"type"/);
+    expect(validateCommand({})).toMatch(/"type"/);
+    expect(validateCommand({ type: 3 })).toMatch(/"type"/);
+    expect(validateCommand({ type: 'self-destruct' })).toBe('Unknown command "self-destruct".');
+  });
+
+  it('never accepts an extra field that would reach the engine', () => {
+    // The validated object is rebuilt from known fields only.
+    const command = validateCommand({ type: 'mode', mode: 'read', evil: 'x' });
+    expect(command).toEqual({ type: 'mode', mode: 'read', question: undefined });
+  });
+});

@@ -1,0 +1,89 @@
+/**
+ * Machine health for the browser, from core's `checkEnvironment()`.
+ *
+ * The raw checks spawn ffmpeg, so the report is cached for a short window and
+ * the `speech` group is replaced with notes that describe *the browser*, which
+ * is what actually speaks in this app.
+ */
+import { checkEnvironment, type HealthReport } from '@blind-cam/core';
+import type { HealthDto } from '../shared/protocol';
+import { HEALTH_TTL_MS, type WebSettings } from './settings';
+
+let cached: HealthReport | null = null;
+let cachedAt = 0;
+let inflight: Promise<HealthDto> | null = null;
+
+/** Same caveats the CLI prints, phrased for the web HUD. */
+const NOTES = [
+  'Speech runs in the browser, not on the server: the “Voice” button decides whether this browser reads each sentence aloud.',
+  'The voice starts on and is remembered per browser; start the server with BLINDCAM_SPEAK=0 for a quiet one.',
+  'Frames come from the server, not your webcam: pick the source with BLINDCAM_SOURCE when starting it.',
+];
+
+function toWarning(item: { text: string; hint?: string }): string {
+  return item.hint ? `${item.text} ${item.hint}` : item.text;
+}
+
+export function flattenHealth(report: HealthReport, cached_: boolean): HealthDto {
+  const items = report.items
+    .filter((i) => i.group !== 'speech')
+    .map((i) => ({ status: i.status, group: i.group, text: i.text, hint: i.hint }));
+  return {
+    ok: report.problems === 0,
+    checkedAt: report.checkedAt,
+    cached: cached_,
+    problems: report.problems,
+    items,
+    notes: NOTES,
+    warnings: report.items
+      .filter((i) => i.status !== 'ok' && i.group !== 'speech')
+      .map(toWarning),
+  };
+}
+
+/**
+ * Run (or reuse) the health check. Concurrent callers share one in-flight run
+ * so a page that loads three panels at once does not spawn ffmpeg three times.
+ */
+export async function getHealth(settings: WebSettings, force = false): Promise<HealthDto> {
+  const now = Date.now();
+  if (!force && cached && now - cachedAt < HEALTH_TTL_MS) {
+    return flattenHealth(cached, true);
+  }
+  if (inflight) return inflight;
+
+  inflight = (async () => {
+    try {
+      const report = await checkEnvironment({
+        ollamaUrl: settings.ollamaUrl,
+        model: settings.model,
+        devices: false, // probing capture devices is slow and rarely the web app's problem
+      });
+      cached = report;
+      cachedAt = Date.now();
+      return flattenHealth(report, false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        checkedAt: Date.now(),
+        cached: false,
+        problems: 1,
+        items: [{ status: 'problem', group: 'health', text: `Health check crashed: ${message}` }],
+        notes: [],
+        warnings: [],
+      };
+    } finally {
+      inflight = null;
+    }
+  })();
+
+  return inflight;
+}
+
+/** Test seam: drop the cache so a suite starts clean. */
+export function resetHealthCache(): void {
+  cached = null;
+  cachedAt = 0;
+  inflight = null;
+}

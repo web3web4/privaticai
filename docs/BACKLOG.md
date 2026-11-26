@@ -1,110 +1,132 @@
-# BACKLOG
+# BACKLOG — suggested next work
 
-Suggested next work, ordered by value for the user's goal (a blind person walking
-around with this). Each item says *why* and *where to start* so a new agent can
-pick one up cold.
+Ordered by value for the actual goal: a blind person walking around with this.
+Each item says *why* and *where to start*, so you can pick one up cold.
+Dated 2026-11-26. `Dn` refers to `DESIGN-DECISIONS.md`; `R#`/`B#`/`M#`/`S#` to
+`REQUIREMENTS.md`.
 
-## Completed by the 2026-11-24 refactor pass (was in this list / implied by it)
+## Already done — don't re-do these
 
-* Dead code removed (`Hud.transcriptLines`, `JpegStreamParser.framesSeen`,
-  `emitAsync`, `cfg.demo`, `saveFrame()`'s sync variant, `hud.warn()`,
-  `HudStatus.note`/`.voices`, `stripAnsi()`, the `RESET` export,
-  `Speech.setVoice()`/`voice`/`voices`).
-* Mode metadata single-sourced (D15): adding a mode is now two places, and the
-  `--mode` choices / banner hint / tab cycle are derived, so the "a mode you
-  cannot switch to by key" failure is gone.
-* `--help` is generated from the `FLAGS` table (D17) — the "add the flag to
-  `config.ts` **and** `helpText()`" step in the `--min-speech-gap` item below is
-  now one place.
-* Terminal capability + ANSI in one module, colour correct when piped (D17).
-* Repeated polling loops replaced by `events.ts waitFor()`; dedup extracted to
-  `pipeline/dedup.ts`; keyboard handling extracted to `ui/keyboard.ts`.
-* Snapshot URLs with embedded credentials fixed (D18).
-* `spawnOnce()` has a bounded first-frame wait, so a silent ffmpeg can no longer
-  hang startup forever.
-* `package.json`'s `bin` entry works: `src/index.ts` has a shebang and `dist/`
-  is executable (see `VERIFICATION.md` 8c and `HANDOVER.md` "Audit pass").
+*From the 2026-11-24 CLI refactor pass:* dead code removed, mode metadata
+single-sourced (D15), `--help` generated from the `FLAGS` table (D17), terminal
+capability + ANSI in one module, repeated polling loops replaced by `waitFor()`,
+dedup extracted to `pipeline/dedup.ts`, keyboard handling to
+`cli/src/ui/keyboard.ts`, bounded first-frame wait in `spawnOnce()`, working
+`bin` entry.
 
-## P0 — make the real camera work (the one unfinished requirement)
+*From the 2026-11-26 monorepo split:*
 
-The V720/"Naxclow" camera never answered on the LAN during development, so R2 is
-unproven. Steps:
+* The library/host split itself (D19) — `@blind-cam/core` + CLI + web.
+* **T1 existed.** 290 unit/integration tests across the three packages
+  (`pnpm test`), so "write a scripted version of VERIFICATION.md" is done except
+  for the manual sections (webcam, real speech, real browser).
+* Environment checking is a library call returning data (D20) — `pnpm doctor`
+  and the web Environment panel share it.
+* A second `FrameSource` in a different runtime (`MemoryFrameSource`, web only).
+* A second `SpeechEngine` (browser `SpeechSynthesis`).
+* A streaming transport (SSE) and a non-terminal UI.
+* Graceful SIGINT/SIGTERM shutdown in the web host, verified.
+* `BLINDCAM_SPEAK`, one-shot (non-sticky) web `describe`, live source label,
+  auto health check, React hydration warning — all fixed.
 
-1. In the phone app (Naxclow / "Smart Life" / "Tuya Smart"), enable local
-   streaming / "Local Area Network" access. These cameras deliberately expose no
-   LAN port until you do.
-2. Re-scan: `ping <camera-ip>`, then `nc -vz <ip> 554 80 8080`, then try the
-   surfaces listed in README section 2 (`rtsp://IP:554/stream1|stream2|md0|onvif1`,
-   `http://IP:8080/snapshot.jpg`, `http://IP:8080/videofeed`).
-3. `node dist/index.js --device "http://IP:8080/snapshot.jpg" --interval 5 --plain`
-   first (no ffmpeg needed), then RTSP for smoother frames.
-4. If only the Tuya cloud protocol is available: ONVIF-firmware upgrade, or fall
-   back to exporting clips and `--source file`.
-5. When it works, record the exact working URL format here and in README §2 —
-   that is the knowledge a future agent cannot re-derive.
+## P0 — use it outside, with a blind user
+
+Everything the code can prove about itself is proven (290 tests, plus the
+end-to-end matrix in `VERIFICATION.md`, including a live internal-webcam run).
+What is still unverified is the only thing that matters: whether the narration is
+useful to the person it is for. The camera question is settled for now — the
+sources are the ones this machine can reach directly (`webcam`, `file`, `demo`),
+and R2/B1 in `REQUIREMENTS.md` is written accordingly.
+
+1. Walk around with `pnpm start` (or the web HUD on a phone tethered to the
+   laptop) for 20 minutes, with speech on, and take notes.
+2. Tune from the notes, not from taste: cadence (`--interval`), the 2.5 s speech
+   gap, and the `guide` / `find` / `hazard` prompt wording in
+   `packages/core/src/vision/prompts.ts` are the three dials that decide whether
+   the output is help or noise.
+3. Ask specifically whether the clock-position language in `find` is actionable,
+   and whether `hazard` interrupting mid-sentence is right or alarming (D10).
+
+## P0.5 — the four core engine suspicions are fixed
+
+`HANDOVER.md` used to list four pre-existing core defects that the refactor pass
+deliberately left alone because fixing them changes narration behaviour. They are
+now fixed, each with a regression test, so this item is closed; see
+`DESIGN-DECISIONS.md` D27 for the reasoning and `VERIFICATION.md` §1 for the test
+names. Two of them needed a second look after the first fix: the
+"this model cannot see images" park had to be re-armed by a later success, and a
+forced `describeNow()` now bypasses the hazard cooldown on purpose so a key-press
+is never silently ignored.
 
 ## P1 — make it usable while walking
 
-* **"Hold to ask" / push-to-talk.** Constant narration is exhausting. A
-  single-press-to-describe, release-to-stop model (keyboard `space` already
-  forces an analysis; needs a phone button or headphone-button binding). Start:
-  `ui/keyboard.ts installKeyboard()` + engine `describeNow()`.
-  *Partly done 2026-11-24:* the `ask` mode + `--question` (D16) is the
-  question-answering half of this. What is missing is *asking at runtime*: type
-  (or dictate) a new question without restarting - raw-mode keys are already in
-  `installKeyboard()`, so it needs a small line-read loop that sets
-  `cfg.question`/engine mode, plus `--voice-activation` to capture the question
-  by speech.
-* **Voice activation** (wake word) via `SpeechRecognition`/whisper.cpp — same
-  trigger point as above, plus a `--wake-word` flag.
-* **Wayfinding language.** `find` mode outputs clock positions; a walking user
-  needs step/turn language ("two steps left, doorway ahead"). Cheap first step:
-  widen the `find` prompt to include distance guess + turn suggestion; compare
-  against `guide`. Start: `prompts.ts MODES.find`.
-* **Hazard confidence tiering.** Currently the hazard model's word is final
-  (`priority: high`, interrupt). Consider two tiers: "stop" (blocked path) vs
-  "watch" (something near feet), with different audio cues (a beep via
-  `process.stdout.write('\x07')` for the low tier is free).
+* **Ask a question at runtime.** `ask` mode + `--question` covers
+  "start with a question"; the web HUD covers the same with one-shot modes, but
+  the *CLI* still needs a way to type a new question without restarting.
+  `installKeyboard()` already has raw-mode key handling and `engine.setQuestion()`
+  exists — it needs a line-read loop.
+* **Voice activation** (wake word) via the Web Speech API in `apps/web` (it is
+  browser-native, so it is free there and costs a native module in the CLI).
+  Pairs with the push-to-talk button that already exists in the web HUD.
+* **Wayfinding language.** `find` outputs clock positions; a walking user needs
+  step/turn language ("two steps left, doorway ahead"). Cheap first step: widen
+  the `find` prompt to include a distance guess + turn suggestion, and compare
+  against `guide`. Start: `MODES.find` in
+  `packages/core/src/vision/prompts.ts`.
+* **Hazard confidence tiering.** Today the hazard model's word is final
+  (`priority: high`, interrupt). Consider two tiers — "stop" (path blocked) vs
+  "watch" (something near the feet) — with different cues. In the browser the
+  cheap low-tier cue is an `AudioContext` beep; in the CLI `'\x07'` is free.
+* **Hear it on headphones in the browser.** `SpeechSynthesis` has no output-device
+  selection; if the phone/laptop routes narration to the wrong device, that is a
+  real accessibility blocker. Investigate `setSinkId` on an `<audio>`-routed
+  speech alternative.
 
 ## P2 — platform completion
 
-* **Run `npm run doctor` on a real Windows and Linux box.** Capture formats and
-  TTS tables are written per-OS but only macOS is executed. Expect to tune
-  `platformCaptureFormat()` dshow naming and PowerShell SAPI quoting.
-* **iOS/Android FrameSource** (README §5 map): React Native + `VisionCamera` is
-  the shortest path; implement `Frame.latest()` from frame events; replace
-  `sharp` resize with the platform scaler *inside* the source.
-* **Mobile speech**: `expo-speech` engine implementing `SpeechEngine`.
-* **On-device inference** for phone use: replace `OllamaVision` with an
-  llama.cpp/MNN binding while keeping `describe()`'s deadline + reserve
-  semantics (D3/D4 apply on-device too).
+* **Run `pnpm doctor` on a real Windows and Linux box.** Capture formats and TTS
+  tables are written per-OS but only macOS is executed (M5/M6). Expect to tune
+  `platformCaptureFormat()` dshow naming and PowerShell SAPI quoting. The web
+  Environment panel makes this a 30-second check on each OS.
+* **iOS/Android `FrameSource`** (ARCHITECTURE §7): React Native + `VisionCamera`
+  is the shortest path — implement `latest()` from frame events and do the
+  platform resize *inside* the source.
+* **Mobile speech**: `expo-speech` implementing `SpeechEngine`.
+* **On-device inference**: replace `OllamaVision` with an llama.cpp/MNN binding
+  while keeping `describe()`'s deadline + reserve semantics (D3/D4 apply on
+  device too).
+* **Phone-browsable UI over the network.** The web app binds `127.0.0.1` on
+  purpose (D25) and the phone's own camera is a mobile build, not a network
+  stream. Serving the desktop's camera to a phone browser means HTTPS +
+  authentication, which is deliberately out of scope until the PoC needs it.
 
 ## P3 — engineering hygiene
 
-* **T1: scripted version of `VERIFICATION.md`.** A `test/e2e.mjs` that starts
-  the demo/file/snapshot-stub paths, asserts exit codes and HUD line counts, and
-  kills its children (`--duration` makes this easy). The webcam and speech parts
-  stay manual. Cheapest useful first cut: `node:test` (no new dependency) over
-  `Deduper`, `terminal.ts`, `credentials.ts` and `config.ts` — the refactor left
-  all four pure and trivially testable. Sections 8b and 8c's six probes (help
-  byte-diff, CLI matrix, ffmpeg argv, pty keyboard, `bin` exec, dead-export
-  sweep) are the other half.
+* **E2E for the manual sections.** `VERIFICATION.md` §5 (webcam), §8 (real
+  speakers) and §10f (real browser) are still hand-run. A Playwright +
+  `--demo` CI job would close §10f; §5 can't be automated on shared hardware,
+  and §9's folder replay is the closest automatable stand-in.
 * **`--min-speech-gap <ms>` flag.** `minSpeechGapMs` (2500) is config/env only;
-  add one row to the `FLAGS` table in `config.ts` (help text and validation come
-  free; keep D8 semantics: throttle is checked before recording).
+  add one row to the `FLAGS` table in `packages/cli/src/config.ts` (help text and
+  validation come free; keep D8 semantics — the throttle runs before recording).
 * **`--help` note for hazard dedup.** Hazard sentences are only suppressed on
-  exact repeats (D6); the `--help` description of the mode doesn't say so.
-* **Decide reasoning-vs-fast narration preference** with the user:
-  `qwen3-vl:4b` describes more richly at ~10x latency. `--doctor` already hints
-  when a reasoning model is selected; ask which the user prefers for outdoor use.
+  exact repeats (D6); the mode's help text doesn't say so.
+* **Reasoning-vs-fast preference with the user.** `qwen3-vl:4b` describes more
+  richly at ~25 s vs ~1.9 s. `pnpm doctor` already hints when a reasoning model is
+  selected; ask which the user wants outdoors.
 * **Frame ring + `--save-frames` rotation** (currently unbounded if left running).
-* **Audio ducking**: pause music (`osascript` / MediaSession on mobile) while
-  speaking.
+* **Audio ducking**: pause music while speaking (`osascript` in the CLI,
+  MediaSession on the web/mobile side).
+* **Web `--once` equivalent.** The web host always runs a loop; a
+  "single description then stop" affordance would make it usable as a kiosk
+  button. `WebSession.setRunning(false)` after the first `description` event is
+  most of it.
 
 ## P4 — ideas noted but not committed
 
-* Multi-frame questions ("what changed since I entered the room?") — keep one
-  previous frame + description, prompt with both.
+* Multi-frame questions ("what changed since I entered the room?") — keep the
+  previous frame + description and prompt with both.
 * Scene memory: summarise the last N descriptions into a room model.
 * Haptics for hazards (phone vibration) — pairs with the two-tier cue idea.
-* ONVIF discovery (WS-Discovery) to find the camera automatically.
+* Multiple cameras in one web session (the singleton would become a map keyed by
+  source; see D21).

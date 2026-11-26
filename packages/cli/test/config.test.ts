@@ -1,0 +1,269 @@
+/**
+ * Flag parsing for the CLI.
+ *
+ * `loadConfig`/`finishConfig` are the whole contract between a command line and
+ * the engine, and `helpText()` is the single source of truth for the printed
+ * usage, so both are worth pinning down. These tests only do string -> Config
+ * work: no camera, no Ollama, no speech.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { MODE_ORDER } from '@blind-cam/core/modes';
+import { loadConfig, finishConfig, helpText, SOURCES, type Config } from '../src/config.js';
+
+/** The instruct model the CLI defaults to; `*-thinking` variants behave differently. */
+const INSTRUCT_MODEL = 'qwen3-vl:2b-instruct';
+const THINKING_MODEL = 'qwen3-vl:8b-thinking';
+
+/** Defaults are read from the environment at call time — pin it for every test. */
+const ENV_KEYS = ['OLLAMA_HOST', 'VLM_MODEL', 'BC_QUESTION', 'VLM_THINKING_RESERVE', 'VLM_THINKING_BUDGET', 'TTS_VOICE', 'LOG_LEVEL'];
+beforeEach(() => {
+  for (const k of ENV_KEYS) delete process.env[k];
+});
+
+/** The defaults a bare `blind-cam` runs with. */
+const bare = (): Config => loadConfig([]);
+
+describe('loadConfig: defaults', () => {
+  it('produces a runnable config from no arguments', () => {
+    const cfg = bare();
+    expect(cfg.source).toBe('webcam');
+    expect(cfg.device).toBe('0');
+    expect(cfg.mode).toBe('guide');
+    expect(cfg.speak).toBe(true);
+    expect(cfg.dedup).toBe(true);
+    expect(cfg.once).toBe(false);
+    expect(cfg.help).toBe(false);
+    expect(cfg.doctor).toBe(false);
+    expect(cfg.runSeconds).toBe(0);
+  });
+});
+
+describe('loadConfig: source and device', () => {
+  it('accepts every documented source', () => {
+    for (const source of SOURCES) {
+      // `file` needs a folder (checked by finishConfig), so pair it with one.
+      const cfg = loadConfig(source === 'file' ? ['--source', source, '--device', './shots'] : ['--source', source]);
+      expect(cfg.source).toBe(source);
+    }
+  });
+
+  it('takes the device from --device, whose aliases read like the source', () => {
+    // The aliases are what let `--dir ./photos` / `--file ./photos` read
+    // naturally; a bare positional argument is deliberately rejected so a typo
+    // cannot be ignored.
+    for (const alias of ['--device', '--dir', '--file']) {
+      const cfg = loadConfig(['--source', 'file', alias, './photos']);
+      expect(cfg.source).toBe('file');
+      expect(cfg.device).toBe('./photos');
+    }
+    expect(() => loadConfig(['--source', 'file', './photos'])).toThrowError(/Unknown option/);
+  });
+
+  it('--demo is shorthand for --source demo', () => {
+    expect(loadConfig(['--demo']).source).toBe('demo');
+  });
+
+  it('rejects an unknown source', () => {
+    expect(() => loadConfig(['--source', 'helium'])).toThrowError(/Unknown --source/);
+  });
+
+  it('--source file without a folder is a bad-flag error, not a silent fallback', () => {
+    expect(() => loadConfig(['--source', 'file'])).toThrowError(/needs a folder/);
+    expect(() => loadConfig(['--source', 'file', '--device', './shots'])).not.toThrow();
+  });
+});
+
+describe('loadConfig: modes and question', () => {
+  it('accepts every assist mode', () => {
+    for (const mode of MODE_ORDER) {
+      expect(loadConfig(['--mode', mode]).mode).toBe(mode);
+    }
+  });
+
+  it('rejects an unknown mode', () => {
+    expect(() => loadConfig(['--mode', 'teleport'])).toThrowError(/Unknown --mode/);
+  });
+
+  it('keeps the question text verbatim', () => {
+    expect(loadConfig(['--question', 'Is the door open?']).question).toBe('Is the door open?');
+  });
+});
+
+describe('loadConfig: numbers', () => {
+  it('parses the common numeric flags', () => {
+    const cfg = loadConfig(['--interval', '2', '--duration', '30', '--fps', '8', '--width', '512']);
+    expect(cfg.analyzeIntervalSec).toBe(2);
+    expect(cfg.runSeconds).toBe(30);
+    expect(cfg.captureFps).toBe(8);
+    expect(cfg.frameWidth).toBe(512);
+  });
+
+  it('accepts the --flag=value spelling', () => {
+    const cfg = loadConfig(['--interval=3', '--demo']);
+    expect(cfg.analyzeIntervalSec).toBe(3);
+    expect(cfg.source).toBe('demo');
+  });
+
+  it('rejects a non-numeric value', () => {
+    expect(() => loadConfig(['--interval', 'soon'])).toThrowError(/--interval/);
+  });
+
+  it('rejects an out-of-range value', () => {
+    expect(() => loadConfig(['--interval', '0'])).toThrowError(/--interval/);
+  });
+
+  it('rejects a fractional value for an integer flag', () => {
+    expect(() => loadConfig(['--fps', '7.5'])).toThrowError(/--fps/);
+  });
+
+  it('rejects an unknown flag instead of ignoring a typo', () => {
+    expect(() => loadConfig(['--nope'])).toThrowError(/Unknown option "--nope"/);
+  });
+
+  it('never eats the following flag as a value', () => {
+    expect(() => loadConfig(['--question', '--demo'])).toThrowError(/needs a value/);
+  });
+});
+
+describe('loadConfig: booleans', () => {
+  it('--mute turns speech off without consuming a value', () => {
+    const cfg = loadConfig(['--mute', '--demo']);
+    expect(cfg.speak).toBe(false);
+    expect(cfg.source).toBe('demo');
+  });
+
+  it('--no-speak is an alias of --mute', () => {
+    expect(loadConfig(['--no-speak']).speak).toBe(false);
+  });
+
+  it('--no-dedup turns duplicate suppression off', () => {
+    expect(loadConfig(['--no-dedup']).dedup).toBe(false);
+  });
+
+  it('--once, --plain, --doctor and --devices are one-shot flags', () => {
+    const cfg = loadConfig(['--once', '--plain', '--doctor', '--devices']);
+    expect(cfg.once).toBe(true);
+    expect(cfg.plain).toBe(true);
+    expect(cfg.doctor).toBe(true);
+    expect(cfg.listDevices).toBe(true);
+  });
+
+  it('--help parses alongside other flags', () => {
+    expect(loadConfig(['--demo', '--help']).help).toBe(true);
+  });
+});
+
+describe('argv separator', () => {
+  // `pnpm run start -- --demo` / `pnpm run once -- --mute` hand the script
+  // `['--', '--demo']`. Rejecting that made the documented invocation fail,
+  // so the separator must be ignored rather than treated as an unknown flag.
+  it('ignores the bare "--" pnpm inserts before script arguments', () => {
+    expect(loadConfig(['--', '--once', '--mute']).once).toBe(true);
+    expect(loadConfig(['--once', '--', '--mute']).speak).toBe(false);
+    expect(loadConfig(['--']).mode).toBe('guide');
+  });
+
+  it('never lets the separator become a value', () => {
+    // `pnpm run start -- --device` reaches the parser as ['--device', '--'].
+    const cfg = loadConfig(['--device', '--']);
+    expect(cfg.device).not.toBe('--');
+    expect(cfg.device).toBe('0');
+  });
+
+  it('still rejects a real typo next to a separator', () => {
+    expect(() => loadConfig(['--', '--nope'])).toThrowError(/Unknown option "--nope"/);
+  });
+});
+
+describe('finishConfig', () => {
+  const base = (): Config => loadConfig(['--demo']);
+
+  it('is reachable directly with a hand-built config', () => {
+    const cfg = finishConfig({ ...base(), analyzeIntervalSec: 9 });
+    expect(cfg.analyzeIntervalSec).toBe(9);
+  });
+
+  it('still validates a mode it was handed', () => {
+    expect(() => finishConfig({ ...base(), mode: 'nope' as Config['mode'] })).toThrowError(
+      /Unknown --mode/,
+    );
+  });
+
+  it('gives instruct models no chain-of-thought reserve', () => {
+    expect(finishConfig({ ...base(), model: INSTRUCT_MODEL }).thinkingReserve).toBe(0);
+  });
+
+  it('reserves headroom for reasoning models', () => {
+    expect(finishConfig({ ...base(), model: THINKING_MODEL }).thinkingReserve).toBeGreaterThan(0);
+  });
+
+  it('leaves an explicit --thinking-reserve alone', () => {
+    const cfg = loadConfig(['--thinking-reserve', '128', '--model', THINKING_MODEL]);
+    expect(cfg.thinkingReserve).toBe(128);
+  });
+});
+
+describe('helpText', () => {
+  it('prints every flag a user is told about', () => {
+    const text = helpText();
+    for (const name of [
+      '--source',
+      '--mode',
+      '--question',
+      '--interval',
+      '--duration',
+      '--once',
+      '--demo',
+      '--doctor',
+      '--list-devices',
+      '--mute',
+      '--save-frames',
+      '--hazard-every',
+    ]) {
+      expect(text).toContain(name);
+    }
+  });
+
+  it('lists every assist mode and every source so they are discoverable', () => {
+    const text = helpText();
+    for (const mode of MODE_ORDER) expect(text).toContain(mode);
+    for (const source of SOURCES) expect(text).toContain(source);
+  });
+
+  it('is deterministic — the same text on every call', () => {
+    expect(helpText()).toBe(helpText());
+  });
+});
+
+describe('environment variables', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  it('reads the Ollama URL from OLLAMA_HOST', () => {
+    process.env.OLLAMA_HOST = 'http://192.168.1.9:11434';
+    expect(bare().ollamaUrl).toBe('http://192.168.1.9:11434');
+  });
+
+  it('reads the model from VLM_MODEL', () => {
+    process.env.VLM_MODEL = 'some-other-vision-model';
+    expect(bare().model).toBe('some-other-vision-model');
+  });
+
+  it('reads the spoken question from BC_QUESTION', () => {
+    process.env.BC_QUESTION = 'Where is the window?';
+    expect(bare().question).toBe('Where is the window?');
+  });
+
+  it('lets the command line win over the environment', () => {
+    process.env.OLLAMA_HOST = 'http://env-host:11434';
+    expect(loadConfig(['--ollama', 'http://flag-host:11434']).ollamaUrl).toBe('http://flag-host:11434');
+  });
+
+  it('tolerates a broken numeric env value by using the default', () => {
+    process.env.VLM_THINKING_RESERVE = 'lots';
+    expect(Number.isFinite(bare().thinkingReserve)).toBe(true);
+  });
+
+});

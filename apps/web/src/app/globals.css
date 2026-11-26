@@ -1,0 +1,495 @@
+/*
+ * HUD styling.
+ *
+ * This is an accessibility product, so the rules that matter are: large type,
+ * very high contrast, no colour-only meaning, always-visible focus rings, and a
+ * layout that survives text zooming to 200%. Dark background because the app is
+ * used while looking at a camera feed, often in uncontrolled light.
+ */
+
+:root {
+  --bg: #101014;
+  --bg-panel: #1a1a21;
+  --bg-raised: #23232c;
+  --fg: #f4f4f7;
+  --fg-muted: #a6a6b4;
+  --line: #33333f;
+  --accent: #4da3ff;
+  --ok: #4cd964;
+  --warn: #ffcc00;
+  --error: #ff6b6b;
+  --radius: 10px;
+  --gap: 16px;
+
+  color-scheme: dark;
+  font-size: 18px;
+}
+
+@media (min-width: 900px) {
+  :root {
+    font-size: 20px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.45;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+kbd {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 0.35em;
+  background: var(--bg-raised);
+  font-family: ui-monospace, monospace;
+  font-size: 0.75em;
+}
+
+/* ---- focus: never remove an outline, always replace it with something louder */
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.6em 1em;
+  cursor: pointer;
+  min-height: 44px; /* touch target */
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121f;
+  font-weight: 650;
+}
+
+button.is-on {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+input[type='text'],
+select {
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.55em 0.7em;
+  min-height: 44px;
+}
+
+/* ---- layout ---- */
+
+.hud {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.hud-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.brand {
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: 0.02em;
+}
+
+.tagline {
+  margin: 0.15em 0 0;
+  color: var(--fg-muted);
+  font-size: 0.85rem;
+}
+
+.hud-body {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 900px) {
+  .hud-body {
+    grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+    align-items: start;
+  }
+}
+
+.hud-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.hud-details {
+  border-top: 1px solid var(--line);
+  padding-top: var(--gap);
+}
+
+.hud-details > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  min-height: 44px;
+}
+
+/* ---- mode bar ---- */
+
+.mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.mode.is-current {
+  border-color: var(--accent);
+  background: rgba(77, 163, 255, 0.16);
+  font-weight: 650;
+}
+
+.mode kbd {
+  opacity: 0.8;
+}
+
+/* ---- controls ---- */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: min(460px, 100%);
+}
+
+.ask input {
+  flex: 1;
+  min-width: 0;
+}
+
+.speech-settings {
+  width: 100%;
+}
+
+.speech-settings > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  min-height: 40px;
+}
+
+.speech-grid {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  padding-top: 0.5rem;
+}
+
+.speech-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--fg-muted);
+}
+
+/* ---- notices ---- */
+
+.notices {
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  background: rgba(255, 107, 107, 0.12);
+  padding: 0.4rem 0.9rem;
+}
+
+.notices ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+/* ---- frame ---- */
+
+.frame {
+  margin: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.frame-empty {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 2rem;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.frame figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 0.1em 0.6em;
+  font-size: 0.72rem;
+  border: 1px solid currentColor;
+}
+
+.badge-warn {
+  color: var(--warn);
+}
+
+.badge-error {
+  color: var(--error);
+}
+
+/* ---- caption ---- */
+
+.caption {
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+}
+
+.caption-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: baseline;
+  margin-bottom: 0.5rem;
+}
+
+.caption-mode {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.caption-hint {
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+.caption-text {
+  margin: 0;
+  font-size: 1.7rem;
+  line-height: 1.3;
+  font-weight: 550;
+}
+
+@media (min-width: 900px) {
+  .caption-text {
+    font-size: 1.9rem;
+  }
+}
+
+.caption-silent {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--fg-muted);
+}
+
+.caption-meta {
+  margin: 0.7rem 0 0;
+}
+
+/* ---- stats ---- */
+
+.stats {
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  margin: 0;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.stat {
+  background: var(--bg-panel);
+  padding: 0.55rem 0.7rem;
+}
+
+.stat dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-muted);
+}
+
+.stat dd {
+  margin: 0.15rem 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* ---- panels ---- */
+
+.panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-muted);
+}
+
+.health-list,
+.note-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.note-list {
+  list-style: disc;
+  padding-left: 1.2rem;
+  color: var(--fg-muted);
+  font-size: 0.85rem;
+}
+
+.health-list li {
+  display: grid;
+  grid-template-columns: 5.5rem 6rem 1fr;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.health-status {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+
+.health-ok .health-status {
+  color: var(--ok);
+}
+
+.health-warn .health-status {
+  color: var(--warn);
+}
+
+.health-problem .health-status {
+  color: var(--error);
+}
+
+.health-group {
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+.health-hint {
+  color: var(--fg-muted);
+}
+
+.keys {
+  margin: 1rem 0 0;
+  font-size: 0.85rem;
+}
+
+/* Respect users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
