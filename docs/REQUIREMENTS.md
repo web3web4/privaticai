@@ -19,38 +19,43 @@ Camera-scope change (X1): 2026-11-26.
 
 ### R1 — Local vision only
 
-* No cloud API, no account, no telemetry. Frames never leave the machine.
-* Ollama over plain HTTP at `http://127.0.0.1:11434` (overridable).
-* Default model `qwen3-vl:2b-instruct`: non-thinking (latency floor stays low),
+- Local-**first**, not local-only: the shipped path works offline with no cloud
+  API, no account and no telemetry. Frames never leave the machine.
+- Ollama over plain HTTP at `http://127.0.0.1:11434` (overridable).
+- Default model `qwen3-vl:2b-instruct`: non-thinking (latency floor stays low),
   image-capable, ~1.9 GB.
+- "No cloud" constrains the _product behaviour_, not the engineering stack. The
+  org tooling standards therefore apply in full (see `DESIGN-DECISIONS.md` D29);
+  only the org's cloud _services_ (Supabase, Vercel) stay out, because a
+  service they would provide doesn't exist here.
 
 ### R2 — One short sentence at a time
 
-* One analysis → at most one utterance. Never a paragraph, never a list.
-* `numPredict: 64` caps the answer; mode prompt + `--question` control content.
-* Silence is allowed and must be *visible* (see R7).
+- One analysis → at most one utterance. Never a paragraph, never a list.
+- `numPredict: 64` caps the answer; mode prompt + `--question` control content.
+- Silence is allowed and must be _visible_ (see R7).
 
 ### R3 — Latency budget
 
-* Per-frame deadline (`--llm-timeout`, default 45 s). A late answer is dropped,
+- Per-frame deadline (`--llm-timeout`, default 45 s). A late answer is dropped,
   never spoken late.
-* Steady-state target < 5 s warm on Apple silicon; measured times are in README
+- Steady-state target < 5 s warm on Apple silicon; measured times are in README
   §5 and `VERIFICATION.md` §12.
-* `--interval` throttles analysis; the newest frame always wins over a queued one.
+- `--interval` throttles analysis; the newest frame always wins over a queued one.
 
 ### R4 — Platform-agnostic core
 
-* One `FrameSource` contract, implemented per platform: `webcam`
+- One `FrameSource` contract, implemented per platform: `webcam`
   (avfoundation / dshow / v4l2), `file`, `demo`. Network-camera implementations
   were removed — see X1.
-* One speech contract per OS: `say`, SAPI via PowerShell, `espeak-ng`, speaky.
-* Adding a platform = implementing an interface, not editing the pipeline.
+- One speech contract per OS: `say`, SAPI via PowerShell, `espeak-ng`, speaky.
+- Adding a platform = implementing an interface, not editing the pipeline.
 
 ### R5 — Interrupt on danger
 
-* `priority: 'high'` kills the current utterance mid-sentence.
-* `--hazard-every N` runs a hazard check every Nth analysis regardless of mode.
-* `hazard` mode answers `clear` when there is nothing dangerous — and says nothing.
+- `priority: 'high'` kills the current utterance mid-sentence.
+- `--hazard-every N` runs a hazard check every Nth analysis regardless of mode.
+- `hazard` mode answers `clear` when there is nothing dangerous — and says nothing.
 
 ### R6 — Assist modes
 
@@ -59,9 +64,9 @@ row (key, label, prompt, voice rate, priority), switchable live by keyboard.
 
 ### R7 — The user must be able to tell "checked and clear" from "broken"
 
-* Every analysis produces an event: a caption, or `silent` with a reason
+- Every analysis produces an event: a caption, or `silent` with a reason
   (`no-result` / `empty`).
-* The HUD shows dim `nothing to report` / `empty response` lines and running stats.
+- The HUD shows dim `nothing to report` / `empty response` lines and running stats.
 
 ### R8 — Self-check
 
@@ -78,39 +83,39 @@ ffmpeg input may reach a log (D11), and the rule behind it — a child process's
 command line is world-readable, so never put a secret in one — is still true for
 any future source. The original bullets:
 
-* Environment-supplied camera credentials are embedded at request time only:
+- Environment-supplied camera credentials are embedded at request time only:
   never in the config object, `argv`, a log line, or a file.
-* Flag-supplied credentials go through a masked-argv scrubber because a child
+- Flag-supplied credentials go through a masked-argv scrubber because a child
   process's command line is world-readable.
-* `redactUrl()` is the only way a URL may reach a log.
+- `redactUrl()` is the only way a URL may reach a log.
 
 ### X1 — Only cameras the app can directly access (2026-11-26)
 
 > Let the solution be just for the camera(s) that the app can easily and directly
 > access, whatever it is.
 
-* Frame sources are `webcam`, `file`, `demo`. No RTSP, no HTTP snapshot polling,
+- Frame sources are `webcam`, `file`, `demo`. No RTSP, no HTTP snapshot polling,
   no `--username`/`--password`, no URL auto-detection in `--device`.
-* `WebcamSource` covers every camera the OS exposes (built-in, USB, UVC) on all
+- `WebcamSource` covers every camera the OS exposes (built-in, USB, UVC) on all
   three desktop platforms; `file` and `demo` need no camera at all.
-* The extension point for "a camera that is not on this machine" is a
+- The extension point for "a camera that is not on this machine" is a
   `FrameSource` subclass over the exported `FfmpegStreamSource` — not a first-class
   flag in a PoC that could never reach such a device.
-* Supersedes the camera half of R4 and all of R9. Reasoning and consequences:
+- Supersedes the camera half of R4 and all of R9. Reasoning and consequences:
   `DESIGN-DECISIONS.md` D28.
 
 ### Acceptance criteria (original)
 
-| # | Check | Status |
-|---|---|---|
-| A1 | `pnpm demo` narrates synthetic frames with no camera and no permissions | ✅ |
-| A2 | `pnpm run once -- --plain --mute` prints one sentence and exits 0 | ✅ |
-| A3 | `pnpm doctor` reports the whole environment in one screen | ✅ |
-| A4 | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg` | ✅ |
-| A5 | Modes switch live; hazard interrupts | ✅ (interrupt ladder unit-tested) |
-| A6 | Nothing the model "thinks" can be spoken | ✅ (D3/D4, `ollama.test.ts`) |
-| A7 | Repeated identical frames produce one sentence, not a loop | ✅ |
-| A8 | Bad flags exit 2 with generated help; runtime failure exits 1 | ✅ |
+| #   | Check                                                                                     | Status                            |
+| --- | ----------------------------------------------------------------------------------------- | --------------------------------- |
+| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                   | ✅                                |
+| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                         | ✅                                |
+| A3  | `pnpm run doctor` reports the whole environment in one screen                             | ✅                                |
+| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg` | ✅                                |
+| A5  | Modes switch live; hazard interrupts                                                      | ✅ (interrupt ladder unit-tested) |
+| A6  | Nothing the model "thinks" can be spoken                                                  | ✅ (D3/D4, `ollama.test.ts`)      |
+| A7  | Repeated identical frames produce one sentence, not a loop                                | ✅                                |
+| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                             | ✅                                |
 
 ---
 
@@ -126,54 +131,54 @@ any future source. The original bullets:
 
 ### M1 — The implementation is a library
 
-* `@web3web4/privatic-core` holds the entire engine and is consumable by any Node host.
-* No terminal, HTTP, keyboard or `process.exit` knowledge inside core.
-* Host seams are injected, not assumed: logger level + sink
+- `@web3web4/privatic-core` holds the entire engine and is consumable by any Node host.
+- No terminal, HTTP, keyboard or `process.exit` knowledge inside core.
+- Host seams are injected, not assumed: logger level + sink
   (`setLogLevel`/`setLogSink`), `FrameSink` for frame archival, event
   subscription for output, `EngineOptions` as plain data.
-* The published surface is explicit: an `exports` map with `.`, `/modes`,
+- The published surface is explicit: an `exports` map with `.`, `/modes`,
   `/types`, `/package.json`; `sideEffects: false`; **1 runtime dependency**
   (`sharp`).
 
 ### M2 — Two hosts consume it, neither privileged
 
-* `packages/cli` reproduces the original tool's behaviour (help text byte-stable
+- `packages/cli` reproduces the original tool's behaviour (help text byte-stable
   apart from the npm→pnpm wording the new toolchain requires).
-* `apps/web` is a first-class second host: same engine, different I/O.
-* Hosts never import each other; both go through the published subpaths.
+- `apps/web` is a first-class second host: same engine, different I/O.
+- Hosts never import each other; both go through the published subpaths.
 
 ### M3 — Web application on Next.js
 
-* App Router, no auth (PoC), no client-side secrets, no external services.
-* One engine per server process shared by every tab — the camera and the local
+- App Router, no auth (PoC), no client-side secrets, no external services.
+- One engine per server process shared by every tab — the camera and the local
   model are single-tenant.
-* Server pushes state over SSE (`/api/events`) with a heartbeat; commands come
+- Server pushes state over SSE (`/api/events`) with a heartbeat; commands come
   back as small JSON `POST`s (`/api/command`); the latest frame is an in-memory
   WebP served at `/api/frame.jpg`.
-* Speech in the browser via `speechSynthesis` — the server's `/usr/bin/say`
+- Speech in the browser via `speechSynthesis` — the server's `/usr/bin/say`
   would talk at whoever sits at the machine, and a tab is what the user has open.
-* Configured by `PRIVATIC_*` environment variables: a `next start` process has
+- Configured by `PRIVATIC_*` environment variables: a `next start` process has
   no flag parser.
 
 ### M4 — pnpm + Turborepo
 
-* `pnpm-workspace.yaml` (`packages/*`, `apps/*`), `packageManager` pinned so
+- `pnpm-workspace.yaml` (`packages/*`, `apps/*`), `packageManager` pinned so
   `corepack enable` reproduces the toolchain, `pnpm-lock.yaml` committed.
-* `turbo.json` task graph: `build` (`dependsOn ^build`, cached outputs `dist/**`
+- `turbo.json` task graph: `build` (`dependsOn ^build`, cached outputs `dist/**`
   and `.next/**` minus `.next/cache/**`), `typecheck`/`test` (`^build`), `dev`
   (persistent, uncached).
-* Root scripts are user-facing aliases (`demo`, `start`, `once`, `doctor`,
+- Root scripts are user-facing aliases (`demo`, `start`, `once`, `doctor`,
   `devices`, `web`) over `pnpm --filter`; `build`/`dev`/`typecheck`/`test`/`clean`
   run through turbo.
 
 ### M5 — Simple, organised, expandable
 
-* Small files with one job each; contracts in one place (`types.ts`,
+- Small files with one job each; contracts in one place (`types.ts`,
   `shared/protocol.ts`); composition roots obvious (`main.ts`,
   `server/session.ts`).
-* New host = implement `FrameSource` + a speech adapter + a render loop; nothing
+- New host = implement `FrameSource` + a speech adapter + a render loop; nothing
   in core changes. The web app is the proof of that claim.
-* New assist mode = **2 edits** in core (the `AssistMode` union + one `MODES`
+- New assist mode = **2 edits** in core (the `AssistMode` union + one `MODES`
   row), 0 in either host: CLI help, key bindings, tab-cycle and the web mode bar
   are all derived from `MODES`/`MODE_ORDER` (D15/D16).
 
@@ -186,30 +191,30 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 
 ### M7 — Plan → implement → review → test → review again, and no Git operations
 
-* Every claim in these docs is backed by a command that was actually run
+- Every claim in these docs is backed by a command that was actually run
   (`VERIFICATION.md`).
-* Review passes were performed after the tests went green; they found and fixed
+- Review passes were performed after the tests went green; they found and fixed
   real defects (see `HANDOVER.md` "Bugs found and fixed along the way" — eleven of
   them, including four pre-existing core defects fixed under D27).
-* **No Git-mutating command was run** — no add, commit, branch, checkout, stash,
+- **No Git-mutating command was run** — no add, commit, branch, checkout, stash,
   reset or push. Read-only inspection (`git show`, `git log`, `git status`,
   `git diff`) was used to prove moved files were byte-identical to the original
   implementation.
 
 ### Acceptance criteria (re-architecture)
 
-| # | Check | Status |
-|---|---|---|
-| B1 | `pnpm install && pnpm build` green | ✅ turbo 3/3 tasks |
-| B2 | `pnpm typecheck` green in all packages including tests | ✅ 4/4 tasks |
-| B3 | `pnpm test` green | ✅ 292 tests (core 136 · cli 38 · web 118) |
-| B4 | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅ |
-| B5 | CLI behaviour unchanged (help text, exit codes, flag aliases) | ✅ 38 CLI tests |
-| B6 | Web app runs the real engine and streams captions to a browser | ✅ curl + Playwright |
-| B7 | Web app releases the camera on `SIGTERM`/`Ctrl-C` | ✅ `instrumentation.ts` + SIGTERM test |
-| B8 | No stray `ffmpeg` / `say` / `next-server` after runs | ✅ process check empty |
-| B9 | No auth code, no third-party requests from the web app | ✅ |
-| B10 | Repository untouched by Git operations | ✅ |
+| #   | Check                                                               | Status                                     |
+| --- | ------------------------------------------------------------------- | ------------------------------------------ |
+| B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 3/3 tasks                         |
+| B2  | `pnpm typecheck` green in all packages including tests              | ✅ 4/4 tasks                               |
+| B3  | `pnpm test` green                                                   | ✅ 294 tests (core 136 · cli 40 · web 118) |
+| B4  | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅                                         |
+| B5  | CLI behaviour unchanged (help text, exit codes, flag aliases)       | ✅ 40 CLI tests                            |
+| B6  | Web app runs the real engine and streams captions to a browser      | ✅ curl + Playwright                       |
+| B7  | Web app releases the camera on `SIGTERM`/`Ctrl-C`                   | ✅ `instrumentation.ts` + SIGTERM test     |
+| B8  | No stray `ffmpeg` / `say` / `next-server` after runs                | ✅ process check empty                     |
+| B9  | No auth code, no third-party requests from the web app              | ✅                                         |
+| B10 | Repository untouched by Git operations                              | ✅                                         |
 
 ---
 
@@ -217,52 +222,52 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 
 These were repeated by the user across turns and outrank convenience.
 
-* **S1 — Double-check and test.** Never report something as working without
+- **S1 — Double-check and test.** Never report something as working without
   having run it. Prefer the smallest command that actually exercises the change,
   then re-check with the real thing (a browser, a live webcam frame).
-* **S2 — Shut down everything you start.** After any run:
+- **S2 — Shut down everything you start.** After any run:
   `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
   must be empty. Kill by PID; **never** `killall`/`pkill` by name — it silences
   VoiceOver and other apps, which the user complained about specifically.
-* **S3 — Nothing the model "thinks" may ever be spoken.** Chain-of-thought must
+- **S3 — Nothing the model "thinks" may ever be spoken.** Chain-of-thought must
   be stripped at the client, and the fallback must be silence, not a leak.
-* **S4 — Keep the dependency count honest.** Core stays at 1 runtime dependency;
+- **S4 — Keep the dependency count honest.** Core stays at 1 runtime dependency;
   it is the reason a mobile port is a port.
-* **S5 — No Git operations.** Not commits of the work, not branch changes, not
+- **S5 — No Git operations.** Not commits of the work, not branch changes, not
   cleanup. If a step seems to need one, stop and ask.
-* **S6 — Don't stop until finished.** Finish the whole deliverable — code,
+- **S6 — Don't stop until finished.** Finish the whole deliverable — code,
   tests, both review passes, documentation — rather than only the interesting part.
 
 ---
 
 ## 4. Non-goals (explicit)
 
-* User authentication, accounts, multi-tenancy, session persistence across
+- User authentication, accounts, multi-tenancy, session persistence across
   restarts (PoC; see D21).
-* HTTPS / public deployment of the web app. localhost only.
-* Database, ORM, queue, or any stateful service. In-memory only.
-* Publishing `@web3web4/privatic-core` to a registry — the `exports` map is correct for
+- HTTPS / public deployment of the web app. localhost only.
+- Database, ORM, queue, or any stateful service. In-memory only.
+- Publishing `@web3web4/privatic-core` to a registry — the `exports` map is correct for
   it, but no publish pipeline exists.
-* Mobile builds. The interfaces and the web host prove the port is possible; the
+- Mobile builds. The interfaces and the web host prove the port is possible; the
   Swift/Kotlin work is out of scope.
-* Accessibility certification of the web HUD. It uses real buttons, keyboard
+- Accessibility certification of the web HUD. It uses real buttons, keyboard
   shortcuts, `aria-live` captions and honours `prefers-reduced-motion`, but it
   has had no screen-reader pass and no automated audit.
-* Replacing `ffmpeg` or Ollama with alternatives.
+- Replacing `ffmpeg` or Ollama with alternatives.
 
 ## 5. Known gaps carried forward
 
-* No camera but this Mac's built-in one has ever been tested. The previous
+- No camera but this Mac's built-in one has ever been tested. The previous
   "network camera unverified" gap was resolved by deleting the code (X1/D28):
   what is left is either tested against hardware or needs no hardware.
-* Four suspected latent core bugs found during review are now fixed, each with a
+- Four suspected latent core bugs found during review are now fixed, each with a
   regression test (D27). `HANDOVER.md` records what they were and the one place
   where the fix deliberately deviates from the original behaviour.
-* `apps/web/next-env.d.ts` is generated by Next, is included by
+- `apps/web/next-env.d.ts` is generated by Next, is included by
   `apps/web/tsconfig.json`, and is matched by neither `.gitignore` — so it shows
   as untracked rather than ignored. Harmless either way (Next owns the file and
   rewrites it on every build), but whoever sets up the first commit should decide
   whether to ignore or track it.
-* Turbopack emits Edge-runtime warnings for `process.arch` (core health check)
+- Turbopack emits Edge-runtime warnings for `process.arch` (core health check)
   and `process.exit` (shutdown hook) reached from `instrumentation.ts`. They are
   warnings, not errors; the build exits 0.

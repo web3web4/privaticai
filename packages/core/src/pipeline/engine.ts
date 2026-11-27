@@ -9,7 +9,14 @@
 import { EventEmitter } from 'node:events';
 import { createLogger } from '../logger.js';
 import { Deduper } from './dedup.js';
-import { isBareNone, isNone, MODES, normalize, resolvePrompt, systemPrompt } from '../vision/prompts.js';
+import {
+  isBareNone,
+  isNone,
+  MODES,
+  normalize,
+  resolvePrompt,
+  systemPrompt,
+} from '../vision/prompts.js';
 import type { OllamaVision } from '../vision/ollama.js';
 import type { AssistMode, Description, Frame, FrameSource } from '../types.js';
 
@@ -139,7 +146,10 @@ export class Engine extends EventEmitter {
     if (this.running) return;
     this.running = true;
     void this.tick();
-    this.timer = setInterval(() => void this.tick(), Math.max(500, this.opts.analyzeIntervalSec * 1000));
+    this.timer = setInterval(
+      () => void this.tick(),
+      Math.max(500, this.opts.analyzeIntervalSec * 1000),
+    );
   }
 
   stop(): void {
@@ -237,7 +247,12 @@ export class Engine extends EventEmitter {
       if (text) this.noResults++;
       else this.empties++;
       if (announceSilent) {
-        this.emit('silent', { mode, frameSeq: frame.seq, reason: text ? 'no-result' : 'empty', latencyMs });
+        this.emit('silent', {
+          mode,
+          frameSeq: frame.seq,
+          reason: text ? 'no-result' : 'empty',
+          latencyMs,
+        });
       }
       return;
     }

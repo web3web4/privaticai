@@ -34,7 +34,11 @@ class FakeVision {
   hold = false;
   private resolvers: (() => void)[] = [];
 
-  async describe(opts: { system: string; prompt: string; jpeg: Buffer }): Promise<{ text: string; latencyMs: number }> {
+  async describe(opts: {
+    system: string;
+    prompt: string;
+    jpeg: Buffer;
+  }): Promise<{ text: string; latencyMs: number }> {
     this.calls.push(opts);
     const reply = this.replies.shift();
     if (this.hold) {
@@ -119,7 +123,9 @@ async function runFor(ms: number): Promise<void> {
  */
 function modeOf(call: { system: string } | undefined): AssistMode | 'unknown' {
   if (!call) return 'unknown';
-  return (Object.keys(MODES) as AssistMode[]).find((m) => systemPrompt(m) === call.system) ?? 'unknown';
+  return (
+    (Object.keys(MODES) as AssistMode[]).find((m) => systemPrompt(m) === call.system) ?? 'unknown'
+  );
 }
 
 let previousSink: ReturnType<typeof setLogSink>;
@@ -260,7 +266,10 @@ describe('Engine.describeNow', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.replies.push({ text: 'A chair directly in your path' }, { text: 'A red mug on the counter' });
+    vision.replies.push(
+      { text: 'A chair directly in your path' },
+      { text: 'A red mug on the counter' },
+    );
     const { engine, events } = makeEngine(source, vision, { mode: 'guide' });
 
     await engine.describeNow('hazard');
@@ -334,7 +343,9 @@ describe('Engine.description event', () => {
     await engine.describeNow();
 
     const d = events.descriptions[0]!;
-    expect(d.text, 'markdown, quotes and "I see" framing are stripped').toBe('A red MUG on the desk.');
+    expect(d.text, 'markdown, quotes and "I see" framing are stripped').toBe(
+      'A red MUG on the desk.',
+    );
     expect(d.frameSeq).toBe(11);
     expect(d.capturedAt).toBe(frame.capturedAt);
     expect(d.spokenAt).toBe(startedAt);
@@ -650,7 +661,10 @@ describe('Engine.dedup', () => {
       { text: 'There is a box in front of you' }, // reworded, must be kept
       { text: 'There is a box in front of you' }, // exact repeat, must be dropped
     );
-    const { engine, events } = makeEngine(source, vision, { mode: 'hazard', dedupWindowMs: 20_000 });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'hazard',
+      dedupWindowMs: 20_000,
+    });
 
     await engine.describeNow();
     source.push(2);
@@ -658,7 +672,10 @@ describe('Engine.dedup', () => {
     source.push(3);
     await engine.describeNow();
 
-    expect(events.descriptions.map((d) => d.text)).toEqual(['A box blocks your path ahead', 'A box in front of you']);
+    expect(events.descriptions.map((d) => d.text)).toEqual([
+      'A box blocks your path ahead',
+      'A box in front of you',
+    ]);
   });
 
   it('throttles utterances closer together than the minimum speech gap', async () => {
@@ -861,7 +878,11 @@ describe('Engine.stats', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine } = makeEngine(source, vision, { mode: 'read', dedupWindowMs: 20_000, frameSink: () => {} });
+    const { engine } = makeEngine(source, vision, {
+      mode: 'read',
+      dedupWindowMs: 20_000,
+      frameSink: () => {},
+    });
 
     vision.replies.push(
       { text: 'STOP painted on a red octagon' }, // described

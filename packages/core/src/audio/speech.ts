@@ -51,12 +51,10 @@ function collect(cmd: string, args: string[], parse: (out: string) => string[]):
 function macEngine(): SpeechEngine | null {
   if (process.platform !== 'darwin') return null;
   const voices = collect('/usr/bin/say', ['-v', '?'], (out) =>
-    out
-      .split('\n')
-      .flatMap((line) => {
-        const m = /^\s*(.+?)\s{2,}/.exec(line)?.[1]?.trim();
-        return m && !/^Voices/i.test(m) ? [m] : [];
-      }),
+    out.split('\n').flatMap((line) => {
+      const m = /^\s*(.+?)\s{2,}/.exec(line)?.[1]?.trim();
+      return m && !/^Voices/i.test(m) ? [m] : [];
+    }),
   );
   return {
     id: 'say',
@@ -81,7 +79,11 @@ function linuxEngine(): SpeechEngine | null {
         return name ? [name] : [];
       }),
   );
-  const make = (cmd: string, voiceArgs: (v: string) => string[], voices: string[]): SpeechEngine | null =>
+  const make = (
+    cmd: string,
+    voiceArgs: (v: string) => string[],
+    voices: string[],
+  ): SpeechEngine | null =>
     trySync(cmd, ['--version'])
       ? {
           id: cmd,
@@ -112,8 +114,18 @@ function windowsEngine(): SpeechEngine | null {
   return {
     id: 'powershell-sapi',
     label: 'Windows System.Speech',
-    voices: collect('powershell', ['-NoProfile', '-Command', '(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }'], (out) =>
-      out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+    voices: collect(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        '(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }',
+      ],
+      (out) =>
+        out
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean),
     ),
     speak(text, { voice, rate }) {
       const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {

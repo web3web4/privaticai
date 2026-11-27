@@ -1,11 +1,10 @@
 # Backlog
 
-Next work worth doing, in the order that pays off. Detailed items live in
-[docs/BACKLOG.md](../../docs/BACKLOG.md); this list tracks work that needs its
-own task-plan artifact when picked up.
+One-line index of the artifacts currently in `task-plans/todo/`, so anyone can
+see what's pending without opening each file. Detailed next work lives in
+[docs/BACKLOG.md](../../docs/BACKLOG.md); small independent observations live in
+[scratch.md](./scratch.md).
 
-- `AGENTS.md` to the org template — required sections, `## Commands` heading
-  kept in sync with the root `package.json` scripts. [AGENTS.md](../../AGENTS.md)
-- Org tooling: `.github/workflows/` (the template `agents-md-check`,
-  `secret-scan`, `deploy-check`) and installed `skills/`.
-- `dotenv-cli` + a single root `.env.local`, per the org env-loading standard.
+_No artifacts in `todo/` right now._ Picked-up work gets a line here in the form
+`` `filename.md` [category] [priority] [status] — description ``, added when the
+artifact is created and removed when it leaves `todo/`.

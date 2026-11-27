@@ -109,7 +109,10 @@ function group(items: CheckItem[], name: string): CheckItem[] {
 
 function find(items: CheckItem[], re: RegExp): CheckItem {
   const hit = items.find((i) => re.test(i.text));
-  if (!hit) throw new Error(`no ${JSON.stringify(re)} item in:\n${items.map((i) => `${i.status} ${i.text}`).join('\n')}`);
+  if (!hit)
+    throw new Error(
+      `no ${JSON.stringify(re)} item in:\n${items.map((i) => `${i.status} ${i.text}`).join('\n')}`,
+    );
   return hit;
 }
 
@@ -121,7 +124,9 @@ function status(items: CheckItem[], re: RegExp): CheckStatus {
 function healthy(): void {
   ffmpeg.find.mockResolvedValue(BIN);
   ffmpeg.version.mockResolvedValue('9.0.2');
-  ffmpeg.devices.mockResolvedValue([{ index: 0, name: 'FaceTime HD Camera' } satisfies VideoDevice]);
+  ffmpeg.devices.mockResolvedValue([
+    { index: 0, name: 'FaceTime HD Camera' } satisfies VideoDevice,
+  ]);
   ffmpeg.format.mockReturnValue('avfoundation');
   speech.detect.mockReturnValue(engine());
   tags.has('qwen3-vl:2b-instruct', 'llama3.2:3b');
@@ -365,7 +370,13 @@ describe('speech', () => {
 
 describe('isVisionModel', () => {
   it('accepts the tags of known vision families', () => {
-    for (const tag of ['qwen3-vl:2b-instruct', 'llava:7b', 'gemma3:4b', 'moondream', 'pixtral:12b']) {
+    for (const tag of [
+      'qwen3-vl:2b-instruct',
+      'llava:7b',
+      'gemma3:4b',
+      'moondream',
+      'pixtral:12b',
+    ]) {
       expect(isVisionModel(tag), tag).toBe(true);
     }
   });

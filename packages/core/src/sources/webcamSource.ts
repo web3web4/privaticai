@@ -57,7 +57,17 @@ export class WebcamSource extends FfmpegStreamSource {
     const fps = String(this.mode?.maxFps ?? this.opts.fps);
     const size = this.mode ? ['-video_size', `${this.mode.width}x${this.mode.height}`] : [];
     if (process.platform === 'darwin') {
-      return ['-f', 'avfoundation', '-framerate', fps, '-pixel_format', 'uyvy422', ...size, '-i', this.input];
+      return [
+        '-f',
+        'avfoundation',
+        '-framerate',
+        fps,
+        '-pixel_format',
+        'uyvy422',
+        ...size,
+        '-i',
+        this.input,
+      ];
     }
     if (process.platform === 'linux') {
       return ['-f', 'v4l2', '-framerate', fps, '-input_format', 'mjpeg', ...size, '-i', this.input];
@@ -71,9 +81,7 @@ export class WebcamSource extends FfmpegStreamSource {
    */
   protected override videoFilter(): string {
     const scale = `scale='min(${this.opts.width},iw)':-2`;
-    return this.mode && this.mode.maxFps > this.opts.fps
-      ? `fps=${this.opts.fps},${scale}`
-      : scale;
+    return this.mode && this.mode.maxFps > this.opts.fps ? `fps=${this.opts.fps},${scale}` : scale;
   }
 
   /**

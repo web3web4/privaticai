@@ -205,16 +205,30 @@ function engineOptions(cfg: Config): EngineOptions {
   };
 }
 
-async function buildSource(cfg: ReturnType<typeof loadConfig>, bin: Binaries | null): Promise<FrameSource> {
+async function buildSource(
+  cfg: ReturnType<typeof loadConfig>,
+  bin: Binaries | null,
+): Promise<FrameSource> {
   const ffmpegPath = bin?.ffmpeg ?? 'ffmpeg';
   switch (cfg.source) {
     case 'demo':
-      return new DemoSource({ intervalSec: Math.max(0.5, cfg.analyzeIntervalSec), width: Math.min(cfg.frameWidth, 640) });
+      return new DemoSource({
+        intervalSec: Math.max(0.5, cfg.analyzeIntervalSec),
+        width: Math.min(cfg.frameWidth, 640),
+      });
     case 'file':
-      return new FileFrameSource({ dir: cfg.device, intervalSec: Math.max(0.5, cfg.analyzeIntervalSec) });
+      return new FileFrameSource({
+        dir: cfg.device,
+        intervalSec: Math.max(0.5, cfg.analyzeIntervalSec),
+      });
     case 'webcam':
     default:
-      return new WebcamSource({ ffmpegPath, device: cfg.device, width: cfg.frameWidth, fps: cfg.captureFps });
+      return new WebcamSource({
+        ffmpegPath,
+        device: cfg.device,
+        width: cfg.frameWidth,
+        fps: cfg.captureFps,
+      });
   }
 }
 

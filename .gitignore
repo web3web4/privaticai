@@ -10,12 +10,20 @@ out/
 # turborepo
 .turbo/
 
+# Local environment overrides
+.env
+.env.*
+!.env.example
+
 # logs
 /*.log
 pnpm-debug.log*
 
 # browser-tool scratch
 .playwright-mcp/
+
+# editor / multi-root workspace files (machine-local paths)
+*.code-workspace
 
 # os noise
 .DS_Store

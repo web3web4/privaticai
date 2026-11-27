@@ -113,7 +113,8 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     // The one mode whose prompt the user supplies (--question). The fixed
     // frame below teaches the "not in view -> none" contract so a question
     // with no visible answer stays silent instead of being guessed.
-    system: 'Answer only from what is visible. If the image does not answer the question, reply with the single word: none',
+    system:
+      'Answer only from what is visible. If the image does not answer the question, reply with the single word: none',
     prompt:
       'Answer the question at the end of this message using only what is visible. One short sentence. If the image does not answer it, say: none',
   },
@@ -131,9 +132,10 @@ export const MODES: Record<AssistMode, ModeSpec> = {
 export const MODE_ORDER = Object.keys(MODES) as AssistMode[];
 
 /** keyboard key -> mode, used by the live key handler. */
-export const MODE_BY_KEY = Object.fromEntries(
-  MODE_ORDER.map((m) => [MODES[m].key, m]),
-) as Record<string, AssistMode>;
+export const MODE_BY_KEY = Object.fromEntries(MODE_ORDER.map((m) => [MODES[m].key, m])) as Record<
+  string,
+  AssistMode
+>;
 
 /**
  * True when `value` names a mode. Hosts that accept a mode from an untrusted
@@ -150,7 +152,10 @@ export function isAssistMode(value: unknown): value is AssistMode {
 export function resolvePrompt(mode: AssistMode, question: string): string {
   if (mode === 'ask') {
     const q = question.trim();
-    return q || 'Describe anything in view that answers an everyday question: objects and their state, colour, or position.';
+    return (
+      q ||
+      'Describe anything in view that answers an everyday question: objects and their state, colour, or position.'
+    );
   }
   return MODES[mode].prompt;
 }
@@ -166,9 +171,15 @@ export function systemPrompt(mode: AssistMode): string {
  * blind user is useless, so this is filtered in every mode.
  */
 export function isBareNone(text: string): boolean {
-  const t = text.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
-  if (t === 'none' || t === 'no' || t === 'nothing' || t === 'no text' || t === 'no ne') return true;
-  if (t === 'theres nothing' || t === 'there is nothing' || t === 'there is nothing here') return true;
+  const t = text
+    .toLowerCase()
+    .replace(/[^a-z ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (t === 'none' || t === 'no' || t === 'nothing' || t === 'no text' || t === 'no ne')
+    return true;
+  if (t === 'theres nothing' || t === 'there is nothing' || t === 'there is nothing here')
+    return true;
   // "none" only means "nothing" when it is the whole answer; "none of the doors
   // are open, one is on the left" carries real information and must be spoken.
   return /^none\b/.test(t) && t.split(' ').length <= 3;
@@ -177,12 +188,15 @@ export function isBareNone(text: string): boolean {
 /** True when the model signalled "nothing to report" for a silent-capable mode. */
 export function isNone(text: string): boolean {
   if (isBareNone(text)) return true;
-  const t = text.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const t = text
+    .toLowerCase()
+    .replace(/[^a-z ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (/^no (readable )?(text|doors?|people|person|hazards?|obstacles?)\b/.test(t)) return true;
   // `ask` answers that the thing simply is not in view — a legitimate silence.
   return /^(i )?cannot|can'?t (see|tell|determine)/.test(t) && t.split(' ').length <= 8;
 }
-
 
 /**
  * Clean model output for speech: strip markdown, quotes, preamble like
@@ -200,7 +214,10 @@ export function normalize(raw: string): string {
   // Strip the "viewing a photo" framing. Instruct variants sometimes slip into
   // first person ("i'm sitting in a chair"), which would be nonsense spoken at a
   // blind user, so a leading first-person verb goes too.
-  t = t.replace(/^(i can see|i see|the (image|photo|picture|frame) (shows|depicts|contains)|there (is|are|seems to be|appears to be))\s+(that\s+)?/i, '');
+  t = t.replace(
+    /^(i can see|i see|the (image|photo|picture|frame) (shows|depicts|contains)|there (is|are|seems to be|appears to be))\s+(that\s+)?/i,
+    '',
+  );
   const FIRST_PERSON =
     /^(?:i(?:['’]m|\s+am)?|it(?:['’]s|\s+is))\s+(?=(?:sit|stand|li|lean|hold|wear|smil|look|talk|walk|pos|kneel|crouch|bend|read|show|sat|stoo|held|wore)[a-z]*\b)/i;
   t = t.replace(FIRST_PERSON, '');

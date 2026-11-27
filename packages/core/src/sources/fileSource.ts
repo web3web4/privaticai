@@ -49,9 +49,7 @@ export class FileFrameSource implements FrameSource {
       }
       throw err;
     }
-    this.files = entries
-      .filter((f) => IMG_EXT.has(path.extname(f).toLowerCase()))
-      .sort();
+    this.files = entries.filter((f) => IMG_EXT.has(path.extname(f).toLowerCase())).sort();
     if (this.files.length === 0) {
       throw new Error(`No images (*.jpg/*.png/*.webp) found in ${this.opts.dir}`);
     }

@@ -111,7 +111,9 @@ export class OllamaVision {
    */
   async ping(): Promise<boolean> {
     try {
-      const res = await fetch(`${this.cfg.baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
+      const res = await fetch(`${this.cfg.baseUrl}/api/tags`, {
+        signal: AbortSignal.timeout(4000),
+      });
       if (!res.ok) {
         log.warn(`ping failed: Ollama ${res.status}`);
         return false;
@@ -157,7 +159,14 @@ export class OllamaVision {
     let reserve = this.cfg.thinkingReserve ?? THINKING_RESERVE;
     for (let attempt = 0; ; attempt++) {
       try {
-        const text = await this.generate(opts.system, opts.prompt, opts.jpeg, numPredict, reserve, deadline);
+        const text = await this.generate(
+          opts.system,
+          opts.prompt,
+          opts.jpeg,
+          numPredict,
+          reserve,
+          deadline,
+        );
         return { text, latencyMs: Date.now() - t0 };
       } catch (e) {
         if (e instanceof VisionTimeoutError) throw new Error(timedOut());
@@ -176,7 +185,7 @@ export class OllamaVision {
         const previous = numPredict + reserve;
         reserve *= 2;
         log.warn(
-          `model spent all ${previous} output tokens thinking; retrying with ${numPredict + reserve}`
+          `model spent all ${previous} output tokens thinking; retrying with ${numPredict + reserve}`,
         );
       }
     }
@@ -236,7 +245,9 @@ export class OllamaVision {
       const thought = (data?.thinking ?? '').trim();
       if (answer) {
         if (thought && this.thinkCount++ < 1) {
-          log.debug(`model emits chain-of-thought (${thought.length} chars); kept out of the answer`);
+          log.debug(
+            `model emits chain-of-thought (${thought.length} chars); kept out of the answer`,
+          );
         }
         return answer;
       }

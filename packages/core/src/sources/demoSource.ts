@@ -16,7 +16,11 @@ const log = createLogger('demo-src');
 /** Minimal RGB raster + PNG encoder (PNG is accepted directly by Ollama). */
 class Canvas {
   data: Buffer;
-  constructor(public w: number, public h: number, rgb: [number, number, number]) {
+  constructor(
+    public w: number,
+    public h: number,
+    rgb: [number, number, number],
+  ) {
     this.data = Buffer.alloc(w * h * 3);
     this.fillRect(0, 0, w, h, rgb);
   }

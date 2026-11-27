@@ -18,19 +18,22 @@ interface Props {
 
 export function ModeBar({ modes, current, disabled, onSelect }: Props) {
   return (
-    <div className="mode-bar" role="group" aria-label="Assist mode">
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Assist mode">
       {modes.map((mode) => (
         <button
           key={mode.key}
           type="button"
-          className={mode.key === current ? 'mode is-current' : 'mode'}
+          className={
+            'flex items-center gap-[0.5em] ' +
+            (mode.key === current ? 'border-accent bg-[rgba(77,163,255,0.16)] font-[650]' : '')
+          }
           aria-pressed={mode.key === current}
           disabled={disabled}
           title={`${mode.hint} (key ${mode.keyHint})`}
           onClick={() => onSelect(mode.key)}
         >
-          <span className="mode-label">{mode.label}</span>
-          <kbd>{mode.keyHint}</kbd>
+          <span>{mode.label}</span>
+          <kbd className="opacity-80">{mode.keyHint}</kbd>
         </button>
       ))}
     </div>

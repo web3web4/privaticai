@@ -1,190 +1,216 @@
-# AGENTS.md — read this first
+# PrivaticEye — Context for AI Agents
 
-Entry point for AI agents (and new humans) picking up this project. It tells you
-what the project is, the exact commands, the machine it was built on, the rules
-that keep it working, and where the deep docs live.
-
-## What this is (30 seconds)
+## Project Overview
 
 **PrivaticEye** is a working POC of assistive vision for a blind person:
 
-```
+```text
 camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one short sentence ──► speech
                                    │
                      terminal HUD ◄┴► web HUD (Next.js + SSE)
 ```
 
-* **pnpm + Turborepo monorepo.** The implementation is a **library**; the two
-  hosts are consumers of it. TypeScript, Node >= 20, no framework in core.
-* Everything is **local**: no cloud API, no account, no telemetry.
-* One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera
-  swappable, and every shipped source is something the machine can reach
-  directly: `webcam` (built-in / USB capture device), `file` (folder replay),
-  `demo` (synthetic frames, zero permissions needed). No network cameras, no
-  credentials.
-* Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web
-  app uses the browser's `speechSynthesis`. Core never speaks.
-* It runs on this Mac today. Windows/Linux work by construction (per-OS capture
-  + per-OS TTS tables). Mobile is a porting exercise, not a rewrite: implement
-  `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web
-  app is the worked example).
+- **`packages/core`** (`@web3web4/privatic-core`) — the engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.**
+- **`packages/cli`** (`privaticai`) — terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`.
+- **`apps/web`** (`@web3web4/privatic-web`) — Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`.
 
-## The three packages
+The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
-| Path | Name | Role |
-|---|---|---|
-| `packages/core` | `@web3web4/privatic-core` | engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.** |
-| `packages/cli` | `privaticai` | terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`. |
-| `apps/web` | `@web3web4/privatic-web` | Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`. |
+Everything is **local-first**: no cloud API, no account, no telemetry. Local-first, not local-only — the org cloud stack (Supabase, Vercel) stays out because the requirement is on-device operation, and the reasons are recorded in `agents-instructions/architecture-reference.md`. One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera swappable, and every shipped source is something the machine can reach directly: `webcam` (built-in / USB capture device), `file` (folder replay), `demo` (synthetic frames, zero permissions needed). No network cameras, no credentials.
 
-Hosts import core through the published subpaths only: `@web3web4/privatic-core`,
-`@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
+Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app uses the browser's `speechSynthesis`. Core never speaks.
 
-## Commands that matter
+## Project Status
 
-```bash
-corepack enable             # gets pnpm 10 from "packageManager"
-pnpm install                # once
-pnpm build                  # core -> dist/, cli -> dist/, next build
-pnpm doctor                 # ffmpeg + Ollama + vision model + devices + TTS   <- start here
-pnpm devices                # list capture devices and exit
-pnpm demo                   # synthetic frames: no camera, no permissions
-pnpm start                  # live webcam (device 0), spoken narration
-pnpm once                   # one frame -> one sentence -> exit
-pnpm typecheck              # tsc --noEmit (strict + noUncheckedIndexedAccess) + next
-pnpm test                   # vitest across the three packages (292 tests)
-pnpm web                    # next dev for the web app
-pnpm clean                  # rm -rf dist/.next/.turbo (keeps node_modules)
-```
+The POC is complete and runs end to end on macOS arm64 (see "Environment This Was Verified On" at the bottom). Typecheck, build, lint, format and 294 tests are green as of 2026-11-27. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `docs/BACKLOG.md`; current state and open questions live in `docs/HANDOVER.md`.
 
-Flags after a pnpm script need `run` and a separator:
+## Project Type
 
-```bash
-pnpm run start -- --mode person --interval 3
-pnpm run once  -- --plain --mute
-```
+`Development — TypeScript`
 
-Fast self-test of the pipeline without a camera or speakers (used constantly):
+## Architecture & Stack
 
-```bash
-node packages/cli/dist/main.js --demo --once --plain --mute    # exit 0 = a sentence was produced
+See [`agents-instructions/architecture-reference.md`](agents-instructions/architecture-reference.md) for tech stack, engineering patterns, and architectural decisions. Only read that file when the task involves stack choices, new dependencies, or architecture.
+
+The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D29, including the traps).
+
+## Development Rules
+
+- **Code quality**: Strict TypeScript everywhere — `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`. No `any`. No new runtime dependency in `packages/core` (see Non-negotiables).
+- **Validation**: boundary input is validated with Zod before domain logic sees it — every web request body and env setting (`apps/web/src/server/http.ts`, `server/settings.ts`) and every CLI env value (`packages/cli/src/config.ts`). CLI argv parsing stays hand-rolled and strict so bad flags exit 2 with the generated help; the `FLAGS` table still drives `helpText()`. Do not add a validation library to core.
+- **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
+- **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode bar are all derived from it. Never add an `if (mode === …)` branch in a host.
+- **One-shot vs sticky mode**: `engine.describeNow(modeOverride)` does **not** change the standing mode and must not emit a `mode` event; only `setMode()` does. `apps/web/test/session.test.ts` locks this.
+- **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats` (this caused a HUD tagline stuck on "starting…").
+- **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
+- **Testing**: Vitest per package (`pnpm test` runs 294 tests: core 136 · cli 40 · web 118). Investigate production code first before assuming a failing test is wrong.
+- **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
+- **No legacy context in docs**: Documentation reflects the current state. Do not reference deprecated features or past architectures. Write for someone brand new to the codebase.
+- **Documentation location**:
+  - Persistent architecture/requirements/verification docs → `docs/`
+  - Static agent guidance → `agents-instructions/`
+  - Ephemeral agent planning/logs → `task-plans/` (not gitignored)
+  - All other `.md` files should only be created inside `task-plans/` or `docs/` unless the task explicitly requires otherwise.
+- **No backward compatibility**: the POC has no external consumers. Never add shims, compat layers, aliasing or transitional adapters — implement the cleanest design.
+- **Specs vs. code**: `docs/REQUIREMENTS.md` is the requirements source of truth. If code deviates from it but the code is better, propose updating the document — don't "fix" working code.
+
+### Non-negotiables
+
+1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts` or `packages/core/src/vision/prompts.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one.
+2. **Keep the core runtime dependency count at 1** (`sharp`). That single dependency is what makes the mobile port a port instead of a rewrite (D14). Do not add a dependency to a host without saying so.
+3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
+4. **Shut down everything you start.** After any run, check
+   `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+   and clean up your own PIDs. A leftover `ffmpeg` holds the FaceTime camera and makes the next run hang silently; a leftover `/usr/bin/say` keeps talking out loud. **Never `killall say` / `killall espeak-ng` / `pkill`** — that silences other apps, including VoiceOver. Kill by PID and let `packages/core/src/audio/speech.ts` own its children.
+
+## AI Agent Workflow (The "task-plans" system)
+
+Plans, task breakdowns, investigation notes, and progress logs are not chat output. They are Markdown artifacts under `task-plans/[status]/[category]/`. Status is `todo`/`doing`/`done`. This project's categories are `features`, `fixes`, and `analysis`.
+
+- **The skill owns the process — read it before you act on it**: Before planning a non-trivial task, creating, moving, or completing an artifact, or resuming earlier work, read [`task-plans`](.agents/skills/task-plans/SKILL.md) in full. Its Procedure 0 decides whether the task needs an artifact. Do not work from memory and do not skim: if you have not opened the file this session, you do not know the rules. It is installed by `npx skills` and shared across repos — never edit it in place; project-specific rules belong in this file.
+- **The deliverable is the artifact, not the chat reply**: When the user asks for a plan, review, audit, or analysis, the deliverable is the artifact file. Reply with a link to it and a short summary.
+- **Never scan `task-plans/` for work** — not `todo/`, not `doing/`. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, ask the user to point to it — do not search for it, and do not create a duplicate.
+- **Park stray findings in `scratch.md`**: Notice a bug, idea, reusable pattern, or architectural insight while doing unrelated work? Append one short entry to `task-plans/todo/scratch.md` and continue the current task. Do not investigate it, and do not open an artifact for it.
+- **Complete verified work**: Move an artifact to `done/` as soon as its plan, validation, and outcome are complete. Do not wait for a commit; Git approval is a separate rule.
+
+## Reasoning & Pushback
+
+- **Fact-based, not agreeable**: If a request relies on a flawed assumption or conflicts with project conventions/architecture, challenge it directly. Do not execute a bad plan just to be helpful.
+- **Critical plan evaluation**: Plans, architecture docs, and prior agent artifacts are inputs, not gospel. Verify claims against actual code and data before executing. When you spot gaps, conflicts, or suboptimal choices — flag them before executing and propose an alternative. Do not over-flag cosmetic or subjective concerns — focus on issues that would cause bugs, data inconsistencies, or architectural drift.
+- **No silent omissions**: If an edge case, requirement, or code block is being skipped, explicitly state what was omitted and why.
+- **Verify, don't assume**: after every change run `pnpm typecheck` plus at least one `--demo --once --plain --mute`. A command that fails is reported with its exact output — not deleted from the docs, and not worked around by editing unrelated code.
+
+## Writing Style
+
+Applies to everything you write — chat replies, docs, code comments, commit messages, and `task-plans/` artifacts.
+
+- **Plain English**: Write for non-native readers. One idea per sentence. Prefer the common word (`use` not `utilize`, `about` not `regarding`, `start` not `commence`). No idioms or metaphors. Keep technical and domain terms exact — never simplify `idempotent`, `nonce` or `RSC` into an approximation.
+- **Direct sentences**: Subject → verb → object, active voice. Avoid passive constructions and long clauses stacked before the subject.
+- **Zero filler**: Skip formalities like pleasantries and apologies. Focus on actionable steps and code.
+- **Copyable text as code blocks**: When asked to provide a piece of text for direct use (a template, message, example, form field value, very concise prompt, etc.) rather than to answer a question, wrap it in a fenced Markdown code block.
+- **Files over chat for durable output**: Anything meant to persist — docs, specs, plans, code, analysis — lives in a file you link to, never pasted whole into a reply. Before you send a reply, look at what you drafted: a Markdown heading, a table, a list of findings, or more than about 10 lines means write it to a file instead. Reply with the link, at most five lines of summary, and any question you need answered. Short answers, status lines, confirmations, and clarifying questions stay in chat. This does not override "Copyable text as code blocks" above, which covers short text the user will paste elsewhere.
+- **Analysis is a deliverable**: A review, audit, verdict, critique, comparison, gap analysis, root-cause finding, or post-implementation summary is durable output. Write it into the artifact it assesses, or a new one under `task-plans/[status]/analysis/`, then summarise it in chat. A question asked in chat still gets a written answer when the answer is long-form. No finding may exist only in the conversation.
+
+## Dev Scripts
+
+The repo has no `scripts/` directory; the fast loops below are the daily drivers.
+
+Fast self-test of the whole pipeline without a camera or speakers — needs `pnpm build` first:
+
+```sh
+node packages/cli/dist/main.js --demo --once --plain --mute     # exit 0 = a sentence was produced
 node packages/cli/dist/main.js --demo --duration 12 --interval 1 --plain --mute
 ```
 
-Live run that will not make noise:
+Live run against the real camera that will not make noise:
 
-```bash
+```sh
 node packages/cli/dist/main.js --source webcam --duration 20 --plain --mute
 ```
 
-Web, self-contained (no camera needed):
+Web host, self-contained (no camera needed):
 
-```bash
+```sh
 pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start
 curl -s localhost:3000/api/state | head -c 400
 curl -sN --max-time 6 localhost:3000/api/events | head
 curl -s 'localhost:3000/api/health?refresh=1'
 ```
 
-Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s`
-social, `h` hazard, `a` ask, `tab` next mode, `space` describe now, `m` mute,
-`q` quit. `ask` answers the `--question` you started with.
+Flags after a pnpm script need `run` and a separator:
 
-Exit codes: `0` ok, `1` runtime failure (no frames / no output), `2` bad flags.
+```sh
+pnpm run start -- --mode person --interval 3
+pnpm run once  -- --plain --mute
+```
 
-## Environment this was verified on
+Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s` social, `h` hazard, `a` ask, `tab` next mode, `space` describe now, `m` mute, `q` quit. `ask` answers the `--question` you started with. CLI exit codes: `0` ok, `1` runtime failure (no frames / no output), `2` bad flags.
 
-| | |
-|---|---|
-| Date | 2026-11-24 |
-| OS / arch | macOS (darwin) arm64, MacBook Pro M4 Pro |
-| Node | v22.22.0 (`engines` allow >= 20.9) |
-| pnpm / turbo | 10.32.1 (`packageManager`) / turbo 2.11.13 |
-| Next.js / React | 16.4.6 / 19.3.1 (no `next lint` in 16) |
-| Ollama | 0.33.3 at `http://127.0.0.1:11434` |
-| Default model | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB) |
-| ffmpeg | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests | 292 (core 136 · cli 38 · web 118), vitest 4.1.12 |
+## Commands
 
-## Rules for agents working here
+Quality gates. Run all of these from the repo root before completing any task, and fix every failure.
 
-1. **Verify, don't assume.** After every change run `pnpm typecheck` plus at
-   least one `--demo --once --plain --mute`. `docs/VERIFICATION.md` has the full
-   matrix to re-run. Typecheck matters even when tests pass: vitest does not
-   typecheck JSX, so a component edit can be green in vitest and broken.
-2. **Shut down everything you start.** After any run, check:
-   `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
-   A leftover `ffmpeg` holds the FaceTime camera and makes the next run hang
-   silently; a leftover `/usr/bin/say` keeps talking out loud. The user has
-   complained about this specifically. Kill by PID, never by name.
-3. **Never `killall say` / `killall espeak-ng`.** That silences other apps,
-   including VoiceOver. Kill by PID and let `packages/core/src/audio/speech.ts`
-   own its children.
-4. **Nothing the model "thinks" may ever be spoken.** Read
-   `docs/DESIGN-DECISIONS.md` D3/D4 before touching
-   `packages/core/src/vision/ollama.ts` or `packages/core/src/vision/prompts.ts`.
-5. Keep the core runtime dependency count at **1** (`sharp`) — portability to
-   mobile is the reason. Do not add a dependency to a host without saying so.
-6. `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS`
-   table and is the single source of truth for CLI flags/env/defaults; update
-   the table in the same change as the flag. Web env vars are documented in
-   `apps/web/src/server/settings.ts` and README section 1 — keep both in step.
-7. Adding an assist mode means exactly **two** edits (see `docs/HANDOVER.md`
-   gotchas and `docs/DESIGN-DECISIONS.md` D15/D16): the `AssistMode` union in
-   `packages/core/src/types.ts` and one `MODES` entry in
-   `packages/core/src/vision/prompts.ts`. `MODES` is typed
-   `Record<AssistMode, ModeSpec>`, so a missing entry is a compile error, and
-   `MODE_ORDER` / `MODE_BY_KEY` / CLI help + keys + tab-cycle / the web mode bar
-   are all derived from it. Never add an `if (mode === …)` branch in a host.
-8. **Core owns no process concerns.** No `process.exit`, no signal handlers, no
-   stdout writing, no `console.log` in `packages/core/src` (only
-   `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in
-   `main.ts`, the web app via `apps/web/src/instrumentation.ts` →
-   `server/shutdown.ts`.
-9. **One-shot vs sticky mode.** `engine.describeNow(modeOverride)` does **not**
-   change the standing mode and must not emit a `mode` event; only `setMode()`
-   does. `apps/web/test/session.test.ts` locks this.
-10. **UI reads live values from `stats`, not `settings`.** `state.settings.*` is
-    configuration captured at startup; `stats.*` is pushed with every event. A
-    value the user can change at runtime must come from `stats` (this caused a
-    HUD tagline stuck on "starting…").
-11. **No Git operations** unless the user explicitly asks. This repo *is* a Git
-    repository (the earlier docs' "not a git repository" line was stale); read
-    only (`git show`, `git log`, `git status`) is fine.
+```sh
+pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 4 tasks
+pnpm build              # core -> dist/, cli -> dist/, next build, 3 tasks
+pnpm test               # vitest across the three packages (294 tests)
+pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
+pnpm format             # prettier --write; pnpm format:check to verify
+pnpm lint:md            # markdownlint-cli2 over all Markdown
+pnpm run once -- --demo --plain --mute   # end-to-end smoke: one frame -> one sentence, exit 0
+```
 
-## Gotchas that cost hours
+Environment loading follows the org `dotenv-cli` standard: the host scripts load a single root `.env.local` (shell env wins; missing file is fine). Root `.env.example` documents every variable.
 
-* `apps/web/src` uses **extensionless** relative imports (`'./session'`).
-  Turbopack does not map `.js` → `.ts` in the server/instrumentation graph, so a
-  `./session.js` specifier fails to resolve at build time. Vitest tests under
-  `apps/web/test` *do* use `.js` specifiers — that asymmetry is intentional.
-* `next start` serves `.next`. After editing `apps/web/src`, rebuild and
-  restart, or you are testing the old bundle.
-* `tsc` does not delete the output of a deleted input. After removing a source
-  file, `pnpm clean` and rebuild, and grep the build output — stale `dist/`
-  files once kept a removed feature greppable in the shipped build.
-* The Environment panel is inside a `<details>` element, so it is invisible to
-  DOM/accessibility searches until "Details" is expanded.
-* A background health check fires when the first tab subscribes, so "last event"
-  assertions in web tests need a `settle()` tick first (`apps/web/test/session.test.ts`).
-* Turbopack prints Edge-runtime warnings about `process.arch` / `process.exit`
-  from the instrumentation graph. They are warnings; the build exits 0.
-* pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig`
-  filters it. `pnpm exec privatic` does not work (the bin is not linked at the
-  root) — use the root scripts or `node packages/cli/dist/main.js`.
+Environment self-check (ffmpeg + Ollama + vision model + devices + TTS). Use `run`:
 
-## Documentation map
+```sh
+pnpm run doctor    # or: node packages/cli/dist/main.js --doctor
+```
 
-| File | Answers |
-|---|---|
-| [README.md](./README.md) | What a user sees: install, flags, web env vars, examples, troubleshooting |
-| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md) | What was asked for, acceptance criteria, standing instructions |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | How it is built: data flow, packages, contracts, port to mobile |
-| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps) |
-| [docs/VERIFICATION.md](./docs/VERIFICATION.md) | What was tested, with real observed output, and how to re-run it |
-| [docs/BACKLOG.md](./docs/BACKLOG.md) | Suggested next work, ordered |
-| [docs/HANDOVER.md](./docs/HANDOVER.md) | Current state, open questions, gotchas that cost hours |
-| [docs/NAMING.md](./docs/NAMING.md) | Launch naming: rationale, availability evidence, brand vocabulary |
-| [task-plans/](./task-plans/) | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md` |
+> **Name collision:** bare `pnpm doctor` invokes pnpm's own built-in command and never reaches the script. The root `doctor` script is written `pnpm --filter privaticai run doctor` so that `pnpm run doctor` works; the scoped form works too.
+>
+> **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in `.github/workflows/ci.yml`, and `.github/workflows/standards.yml` runs the vendored-skills drift check, the AGENTS.md structure check, markdownlint and `actionlint` — on every push to `main` and every pull request.
 
-Documentation current as of 2026-11-26 (typecheck 4/4, build 3/3, 292 tests green).
+Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`.
+
+## Git
+
+- **Git management**: The user manages Git. Do not stage, unstage, commit, amend, stash, push, or switch branches unless the user asks for that specific operation. But read-only commands (`git status`, `git diff`, `git log`, `git show`) are always fine.
+- **Staged files**: When the user has staged files, keep your later edits to them unstaged. This lets the user review your edits as a diff against the staged changes.
+- **Diff review**: Read committed changes with `git diff main...HEAD`, staged changes with `git diff --cached`, and unstaged changes with `git diff`. Then run `git status --short` and read any untracked files. Append `-- . ':!pnpm-lock.yaml'` to skip the lockfile.
+- **Branch**: `type/issue-number-description` — e.g. `feat/42-webcam-source`, `fix/87-speech-ducking`
+- **Commit and PR title**: `type(scope): description` — e.g. `chore(agents): reorganize instruction files`
+- **Types**: `feat`, `fix`, `chore`, `refactor`, `test`, `docs`
+
+When the user asks for **New PR Creation Data**, give each field below under a bold label, each in its own Markdown code block, paste-ready for the GitHub form. Keep every field very concise.
+
+- issue title
+- issue description
+- branch name
+- commit message
+- PR title
+- PR description
+
+## Environment This Was Verified On
+
+|                 |                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| Date            | 2026-11-24                                                                                                 |
+| OS / arch       | macOS (darwin) arm64, MacBook Pro M4 Pro                                                                   |
+| Node            | v22.22.0 (`engines` allow >= 20.9)                                                                         |
+| pnpm / turbo    | 10.32.1 (`packageManager`) / turbo 2.11.13                                                                 |
+| Next.js / React | 16.4.6 / 19.3.1                                                                                            |
+| Ollama          | 0.33.3 at `http://127.0.0.1:11434`                                                                         |
+| Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
+| ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
+| Tests           | 294 (core 136 · cli 40 · web 118), vitest 4.1.12                                                           |
+
+## Gotchas That Cost Hours
+
+- `apps/web/src` uses **extensionless** relative imports (`'./session'`). Turbopack does not map `.js` → `.ts` in the server/instrumentation graph, so a `./session.js` specifier fails to resolve at build time. Vitest tests under `apps/web/test` _do_ use `.js` specifiers — that asymmetry is intentional.
+- `next start` serves `.next`. After editing `apps/web/src`, rebuild and restart, or you are testing the old bundle.
+- `tsc` does not delete the output of a deleted input. After removing a source file, `pnpm clean` and rebuild, and grep the build output — stale `dist/` files once kept a removed feature greppable in the shipped build.
+- The Environment panel is inside a `<details>` element, so it is invisible to DOM/accessibility searches until "Details" is expanded.
+- A background health check fires when the first tab subscribes, so "last event" assertions in web tests need a `settle()` tick first (`apps/web/test/session.test.ts`).
+- Turbopack prints Edge-runtime warnings about `process.arch` / `process.exit` from the instrumentation graph. They are warnings; the build exits 0.
+- pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig` filters it. `pnpm exec privatic` does not work (the bin is not linked at the root), and neither does `pnpm --filter privaticai exec privatic` — use the root scripts or `node packages/cli/dist/main.js`. The same name-shadowing rule is why bare `pnpm doctor` never reaches the script — always `pnpm run doctor`.
+
+## Documentation Map
+
+| File                                                   | Answers                                                                          |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| [README.md](./README.md)                               | What a user sees: install, flags, web env vars, examples, troubleshooting        |
+| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md)         | What was asked for, acceptance criteria, standing instructions                   |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)         | How it is built: data flow, packages, contracts, port to mobile                  |
+| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps)                         |
+| [docs/VERIFICATION.md](./docs/VERIFICATION.md)         | What was tested, with real observed output, and how to re-run it                 |
+| [docs/BACKLOG.md](./docs/BACKLOG.md)                   | Suggested next work, ordered                                                     |
+| [docs/HANDOVER.md](./docs/HANDOVER.md)                 | Current state, open questions, gotchas that cost hours                           |
+| [docs/BRANDING.md](./docs/BRANDING.md)                 | Brand system in use: AI ⇄ Eye rule, slogans, voice rules, vocabulary             |
+| [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming history: candidate research, availability evidence               |
+| [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions |
+| [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                   |
+| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`   |
+
+Documentation current as of 2026-11-27 (typecheck 4/4, build 3/3, 294 tests green).

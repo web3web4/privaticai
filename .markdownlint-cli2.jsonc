@@ -1,0 +1,20 @@
+{
+  // Org standard: markdownlint over every committed markdown file.
+  // Config lives here so the CI job and `pnpm lint:md` agree.
+  "globs": ["**/*.md"],
+  "gitignore": true,
+  "config": {
+    "line-length": false,
+    "first-line-h1": false,
+    "heading-increment": false,
+    "no-inline-html": { "allowed_elements": ["details", "summary", "kbd", "samp", "sub", "sup"] },
+    "no-emphasis-as-heading": false,
+    "blanks-around-fences": false,
+    "table-pipe-style": false,
+    "table-column-style": false,
+    "no-duplicate-heading": { "siblings_only": true },
+    "no-bare-urls": false,
+    "emphasis-style": false,
+    "link-structure": false,
+  },
+}

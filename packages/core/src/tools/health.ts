@@ -8,7 +8,12 @@
 import { createLogger } from '../logger.js';
 import { detectSpeechEngine } from '../audio/speech.js';
 import { explainError } from '../errors.js';
-import { ffmpegVersion, findFfmpeg, listVideoDevices, platformCaptureFormat } from '../sources/ffmpeg.js';
+import {
+  ffmpegVersion,
+  findFfmpeg,
+  listVideoDevices,
+  platformCaptureFormat,
+} from '../sources/ffmpeg.js';
 import { isReasoningModel, OllamaVision, PREFERRED_MODEL } from '../vision/ollama.js';
 
 const log = createLogger('health');
@@ -71,7 +76,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
     const bin = await findFfmpeg();
     const version = await ffmpegVersion(bin);
     items.push({ status: 'ok', group: 'ffmpeg', text: `ffmpeg ${version} (${bin.ffmpeg})` });
-    items.push({ status: 'ok', group: 'ffmpeg', text: `capture format for this OS: ${platformCaptureFormat()}` });
+    items.push({
+      status: 'ok',
+      group: 'ffmpeg',
+      text: `capture format for this OS: ${platformCaptureFormat()}`,
+    });
     if (wantDevices) {
       const devices = await listVideoDevices(bin);
       items.push(
@@ -108,7 +117,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
     if (pulled.has(opts.model)) {
       items.push(
         isVisionModel(opts.model)
-          ? { status: 'ok', group: 'ollama', text: `model ${opts.model} is present and supports images` }
+          ? {
+              status: 'ok',
+              group: 'ollama',
+              text: `model ${opts.model} is present and supports images`,
+            }
           : {
               status: 'warn',
               group: 'ollama',
@@ -116,7 +129,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
               hint: 'make sure it is a VISION model (image-capable)',
             },
       );
-      if (isReasoningModel(opts.model) && opts.model !== PREFERRED_MODEL && pulled.has(PREFERRED_MODEL)) {
+      if (
+        isReasoningModel(opts.model) &&
+        opts.model !== PREFERRED_MODEL &&
+        pulled.has(PREFERRED_MODEL)
+      ) {
         items.push({
           status: 'warn',
           group: 'ollama',

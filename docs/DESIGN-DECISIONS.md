@@ -17,7 +17,7 @@ second-old scene to a blind person is worse than narrating nothing.
 tracks `lastAnalyzedFrameSeq` and skips unchanged frames. There is no buffer. A
 slow model therefore means fewer sentences, never older sentences.
 
-**Consequences.** Latency to the *current* reality stays bounded. The related
+**Consequences.** Latency to the _current_ reality stays bounded. The related
 rule inside the speech layer: if two utterances are already queued, a new normal
 one is **dropped** (`speech.ts say()`), because talking about the past competes
 with what the user can hear and touch right now.
@@ -51,26 +51,27 @@ everything else.
 
 **Context.** The first live version spoke sentences like "Okay, so the user wants
 me to describe this image...". Root cause was two-fold: the reasoning text comes
-back on a different field, **and** Ollama's `num_predict` counts *thinking*
+back on a different field, **and** Ollama's `num_predict` counts _thinking_
 tokens, so a small output limit truncated the answer while the thinking text was
 still streamed.
 
 **Decision.**
-* Use `/api/generate` (not `/api/chat`): the answer arrives in `response` and the
+
+- Use `/api/generate` (not `/api/chat`): the answer arrives in `response` and the
   reasoning in `thinking`, so they cannot be confused. Text-only models still
   answer 400 "...does not support images", which keeps unsupported-model
   detection working.
-* Send `think: false` **and** `thinking_budget: 0`, plus a terse anti-thinking
+- Send `think: false` **and** `thinking_budget: 0`, plus a terse anti-thinking
   line in the system prompt.
-* Size the output budget as `num_predict = answerTokens + reserve`, where
+- Size the output budget as `num_predict = answerTokens + reserve`, where
   `reserve` (`--thinking-reserve`) is headroom for models that think anyway.
-* If the answer comes back empty and the `thinking` field overflowed the reserve,
+- If the answer comes back empty and the `thinking` field overflowed the reserve,
   retry **once** with a doubled reserve; `ReasoningOverflowError` is thrown if it
   still fails. The retry is skipped when the remaining deadline is under 8 s.
 
 **Consequences.** Reasoning text is structurally unable to be spoken. The cost is
 one extra retry in rare cases. Verbose anti-thinking prose was measured to be
-*worse* than a single terse line, so the prompt stays terse (S2).
+_worse_ than a single terse line, so the prompt stays terse (S2).
 
 ---
 
@@ -98,19 +99,19 @@ locally.
 
 **Decision.** Benchmarked on this M4 Pro (warm model, best of 3, 768 px frame):
 
-| Model | Warm latency | Notes |
-|---|---|---|
-| **`qwen3-vl:2b-instruct`** | **0.27 - 0.34 s** | 1.9 GB, 0 thinking tokens -> default |
-| `qwen3-vl:4b-instruct` | 0.34 s best | better answers, but 15-20 s outliers seen |
-| `moondream` | 0.08 - 0.21 s | fastest, but output often garbled |
-| `qwen3-vl:4b` (reasoning) | 4-13 s | frequent thinking-token overflow |
-| `gemma3:1b` | - | **text-only**, rejects images |
+| Model                      | Warm latency      | Notes                                     |
+| -------------------------- | ----------------- | ----------------------------------------- |
+| **`qwen3-vl:2b-instruct`** | **0.27 - 0.34 s** | 1.9 GB, 0 thinking tokens -> default      |
+| `qwen3-vl:4b-instruct`     | 0.34 s best       | better answers, but 15-20 s outliers seen |
+| `moondream`                | 0.08 - 0.21 s     | fastest, but output often garbled         |
+| `qwen3-vl:4b` (reasoning)  | 4-13 s            | frequent thinking-token overflow          |
+| `gemma3:1b`                | -                 | **text-only**, rejects images             |
 
 **Consequences.** Narration is fast enough to feel live. Open question surfaced
 in `--doctor`: the reasoning variant gives richer descriptions at ~10x latency;
 if the user prefers that, `--model qwen3-vl:4b` plus automatic reserve tuning
-already handles it. Remember that per-process cold start reloads the model (~4 s)
-- do not read cross-process `--once` timings as warm latency.
+already handles it. Remember that per-process cold start reloads the model (~4 s);
+do not read cross-process `--once` timings as warm latency.
 
 ---
 
@@ -123,14 +124,15 @@ a changed hazard - is dangerous.
 
 **Decision.** `Deduper` in `pipeline/dedup.ts` (extracted from the engine so the
 rules can be read, and tested, on their own):
-* exact layer: `nearKey()`, a normalised bag-of-words key, matched against
+
+- exact layer: `nearKey()`, a normalised bag-of-words key, matched against
   `recent` within `--dedup-window` (default 20 s);
-* fuzzy layer: `contentWords()` sets compared with `sharesMostly()`, which counts
+- fuzzy layer: `contentWords()` sets compared with `sharesMostly()`, which counts
   a repeat when >= 75 % of the **smaller** set is shared (so a short repeat of a
   longer sentence is caught, and a genuinely new longer sentence is not);
-* `priority === 'high'` (hazard) skips the fuzzy layer: **over-warning beats
+- `priority === 'high'` (hazard) skips the fuzzy layer: **over-warning beats
   under-warning**;
-* digits are kept at any length so clock positions survive - "at 2 o'clock" must
+- digits are kept at any length so clock positions survive - "at 2 o'clock" must
   not be treated as a repeat of "at 3 o'clock".
 
 The engine owns the two `check(text, fuzzy)` calls and the `reset()` on mode
@@ -165,7 +167,7 @@ is never spoken (that was the original complaint: the voice said "None").
 
 **Context.** A model can stall. A sentence about a step that was there 20 s ago
 is a hazard in itself. Separately, the min-speech-gap throttle initially recorded
-a sentence as "already seen" *before* deciding to throttle it, permanently
+a sentence as "already seen" _before_ deciding to throttle it, permanently
 swallowing it.
 
 **Decision.** `--llm-timeout` (default 45 000 ms) is a hard deadline for the whole
@@ -187,7 +189,7 @@ flag yet (backlog).
 coding that would break other machines; omitting it breaks this one.
 
 **Decision.** `probeCaptureModes()` deliberately runs ffmpeg with
-`-video_size 2x2`, which fails *on purpose* and prints a "Supported modes:" table;
+`-video_size 2x2`, which fails _on purpose_ and prints a "Supported modes:" table;
 `parseCaptureModes()` reads it, `pickCaptureMode()` chooses the smallest mode that
 covers the requested width, and `-video_size` is only sent when the probe proves
 support.
@@ -278,8 +280,8 @@ has the last two. Everything else (frameworks, TTS libraries, RTSP clients) adds
 native or platform-specific risk to a project whose whole point is portability to
 Windows/Linux/mobile.
 
-**Decision.** Keep dependencies at `sharp`. ffmpeg is a *detected external
-binary*, not a bundled one: `FFMPEG_PATH` -> Homebrew paths -> PATH
+**Decision.** Keep dependencies at `sharp`. ffmpeg is a _detected external
+binary_, not a bundled one: `FFMPEG_PATH` -> Homebrew paths -> PATH
 (`.exe` on Windows). Speech uses the OS binaries directly.
 
 **Consequences.** `pnpm install` is small and predictable; the port surface is a
@@ -318,15 +320,15 @@ clock-position directions, no hedging, never answer "None" in prose).
 
 ## D16. `social` and `ask`: cover daily life, not just navigation
 
-**Context.** The brief says the app helps a blind person with *daily life and
-social interaction*; navigation is a small part. The original modes (`guide`,
+**Context.** The brief says the app helps a blind person with _daily life and
+social interaction_; navigation is a small part. The original modes (`guide`,
 `find`, `hazard`) were mostly wayfinding. Probing the model on real frames
 showed it is actually good at the social/daily-life questions: expression and
 mood ("thoughtful", 1.9 s), small label text (already handled by `read`), and
 short factual answers about colour/count/state (45-70 ms warm).
 
 **Decision.** Add `social` (how many people, what the closest person is doing,
-apparent expression/mood) and `ask` (answer the *user's* question, supplied with
+apparent expression/mood) and `ask` (answer the _user's_ question, supplied with
 `--question` / `PRIVATIC_QUESTION`). `ask` is one new concept, not N new modes:
 `resolvePrompt(mode, question)` in `prompts.ts` appends the question to a fixed
 frame that says "answer only from what is visible, else say none".
@@ -350,12 +352,13 @@ that duplicated every default already in the config defaults, and the key->mode
 map existed in both `main.ts` and `config.ts`.
 
 **Decision.**
-* `packages/cli/src/terminal.ts` owns "is colour available" (`isTTY` and not `NO_COLOR`) and
+
+- `packages/cli/src/terminal.ts` owns "is colour available" (`isTTY` and not `NO_COLOR`) and
   every escape sequence. Writers call `paint()` or `createAnsi()`.
-* `packages/cli/src/config.ts` holds a `FLAGS` table (name, arg, env, default, description,
+- `packages/cli/src/config.ts` holds a `FLAGS` table (name, arg, env, default, description,
   section). `helpText()` renders it; a flag that is not in the table does not
   exist and is not documented. Prose blocks are `HELP_SECTIONS`.
-* Per-mode metadata is single-sourced as of D15.
+- Per-mode metadata is single-sourced as of D15.
 
 **Consequences.** **Intentional behaviour change:** colour is now suppressed when
 stdout is not a TTY or `NO_COLOR` is set, where the banner and doctor previously
@@ -370,7 +373,7 @@ literal rather than a line of prose you can edit freely; that is the point.
 
 **Status: superseded by D28.** `rtspSource.ts`, `snapshotSource.ts` and
 `credentials.ts` were deleted, so neither mechanic exists. Kept (and numbered)
-because the *reason* still costs time if someone reintroduces an HTTP client with
+because the _reason_ still costs time if someone reintroduces an HTTP client with
 credentials: ffmpeg wants userinfo in the URL, `fetch()` refuses exactly that URL
 and wants an `Authorization` header. Do not "unify" the two again without
 re-reading this. The original entry follows verbatim.
@@ -387,16 +390,17 @@ HTTP server to point it at.
 **Decision.** `packages/core/src/sources/credentials.ts` keeps one policy ("`--username` /
 `--password` fill in a URL that carries none", "userinfo in the URL wins") with
 two exported mechanics:
-* `embedCredentials()` for rtsp — percent-encodes and inserts userinfo, because
+
+- `embedCredentials()` for rtsp — percent-encodes and inserts userinfo, because
   ffmpeg only reads credentials from the URL;
-* `extractCredentials()` for snapshot — returns a **credential-free** URL plus
+- `extractCredentials()` for snapshot — returns a **credential-free** URL plus
   the decoded username/password, which `snapshotSource.ts` turns into an
   `Authorization: Basic` header. Decoding/encoding matters: a password containing
   `@` or `:` would otherwise truncate the host.
 
 **Consequences.** Both URL shapes work for both sources. **Intentional behaviour
 change:** snapshot with URL-embedded credentials went from broken to working (a
-bug fix, not a regression). `redactUrl()` is still applied to the *original* URL
+bug fix, not a regression). `redactUrl()` is still applied to the _original_ URL
 wherever it is logged, so masking never depends on which branch ran. Do not
 "tidy" this into one function — if a future HTTP client accepts userinfo URLs,
 delete `extractCredentials()` and say why here.
@@ -413,14 +417,14 @@ The brief asked for a library and a web app, so the copy was never an option.
 
 **Decision.** Three packages, arrows pointing one way:
 
-* `packages/core` — `@web3web4/privatic-core`, the engine, sources, vision, prompts,
+- `packages/core` — `@web3web4/privatic-core`, the engine, sources, vision, prompts,
   dedup, speech, `checkEnvironment()`. Exactly one runtime dependency (`sharp`,
   D14). Never imports a host, never reads `process.argv`, never writes stdout,
   never calls `process.exit`.
-* `packages/cli` — flags, ANSI, raw-mode keys, `--save-frames`, doctor rendering.
-* `apps/web` — env settings, `WebSession`, HTTP/SSE routes, React HUD.
+- `packages/cli` — flags, ANSI, raw-mode keys, `--save-frames`, doctor rendering.
+- `apps/web` — env settings, `WebSession`, HTTP/SSE routes, React HUD.
 
-Everything a host used to *be* is now something a host *injects*: `Logger` via
+Everything a host used to _be_ is now something a host _injects_: `Logger` via
 `setLogSink()`, frame archiving via `FrameSink`, the vision client via
 `Engine`'s constructor, the environment report via `checkEnvironment()`'s return
 value. Turborepo wires the task graph (`build` depends on `^build`, so
@@ -480,7 +484,7 @@ subscriber can `ensure()` again.
 leaks a `ffmpeg` that blocks the next run. The `globalThis` property (rather than a
 module-level `let`) is what survives the dev-server module cache. Cost: state is
 process-global, which is exactly why there is no auth and no multi-user support
-yet (D25 / M6) — a real deployment needs a session *per user*, not per process.
+yet (D25 / M6) — a real deployment needs a session _per user_, not per process.
 
 ---
 
@@ -498,7 +502,7 @@ value has a `PRIVATIC_*`/`OLLAMA_*` env name documented in the README table.
 
 **Consequences.** `pnpm run dev` works with no camera, no permission dialog and
 no noise, and the demo scenes make dedup and latency visible on purpose (D2/D5).
-`settings.speak` is only a *first-run default*: the browser's own toggle wins
+`settings.speak` is only a _first-run default_: the browser's own toggle wins
 once the user touches it, and that override is persisted client-side. The CLI
 keeps its own interval default of 4 — the two hosts have different ergonomics and
 that difference is documented rather than unified.
@@ -534,7 +538,7 @@ dedupes by `seq` and the server throttles per subscriber instead.
 
 **Context.** Core already owns a mature speech stack (queue, interruption,
 per-OS engines, voice/rate). The tempting "reuse" is to run `/usr/bin/say` on the
-server. That speaks out of the *server's* speakers — silent for a remote tab, and
+server. That speaks out of the _server's_ speakers — silent for a remote tab, and
 double-speaking when the tab is on the same Mac. It also collides with VoiceOver.
 
 **Decision.** `apps/web/src/components/speech.ts` uses `SpeechSynthesis` and does
@@ -548,7 +552,7 @@ and ChromeOS users get good voices for free. Two traps are now locked by tests:
 calling `speechSupported()` during render caused a React hydration mismatch
 (error #418) because the server has no `speechSynthesis`, so it is set in a mount
 effect; and browsers refuse to speak before a user gesture, so the server default
-(D22) is applied as a *preference*, not as an autoplay. The hazard interrupt of
+(D22) is applied as a _preference_, not as an autoplay. The hazard interrupt of
 D10 has no browser equivalent — a warning waits for the current utterance to
 finish; documented in BACKLOG.
 
@@ -570,7 +574,7 @@ drive the camera — acceptable while the process is started by hand for a demo,
 unacceptable the moment it is exposed. Before that: authentication, a session per
 user (which requires undoing D21's process-global engine), `Authorization` on
 every route, and HTTPS. This is the one decision in this file that is a
-*ticket*, not a design.
+_ticket_, not a design.
 
 ---
 
@@ -580,7 +584,7 @@ every route, and HTTPS. This is the one decision in this file that is a
 mode and then returns to the standing mode — that is what the CLI's `space` and
 `f`/`p`/`s`/`h` keys rely on. The first `WebSession.describeNow()` wrote the
 override into the engine's current mode and broadcast a `mode` event, so clicking
-"Describe now → person" in the browser silently *left* the app in `person` mode.
+"Describe now → person" in the browser silently _left_ the app in `person` mode.
 Same button, different meaning in the two hosts.
 
 **Decision.** Both hosts mirror core: `describeNow(modeOverride)` never writes
@@ -608,7 +612,7 @@ would have caught, and one of the fixes was itself wrong the first time:
    manual describe, so one bad model answer muted the app until restart.
 2. The post-hazard cooldown guard in `tick()` ran even when `force` was set, so a
    key press or `describeNow()` inside the cooldown window was silently ignored.
-3. `ollama.ts` `ping()` treated *any* HTTP response as "Ollama is up", including
+3. `ollama.ts` `ping()` treated _any_ HTTP response as "Ollama is up", including
    `500` and `404`, so `--doctor` reported a healthy server that could not serve.
 4. The per-request deadline clamp was `Math.max(1_000, timeLeft)`: when less than
    a second remained it slept a second anyway and overran the caller's
@@ -626,13 +630,13 @@ would have caught, and one of the fixes was itself wrong the first time:
    back-off schedule.
 3. `ping()` requires a 2xx status.
 4. The clamp is `Math.max(0, timeLeft)` with an immediate abort at `timeLeft <=
-   0`, and an `AbortError` becomes a private `VisionTimeoutError` whose message
+0`, and an `AbortError` becomes a private `VisionTimeoutError` whose message
    `describe()` reports honestly instead of rethrowing the abort verbatim.
 
 **Consequences.** The loop now recovers by itself: after a park, a forced
 describe that succeeds re-arms the scheduled analysis. That last part is the
 lesson — the first version of fix 1 cleared the park only in the catch-and-reset
-path, so the engine stayed parked until a failure happened *again*. The
+path, so the engine stayed parked until a failure happened _again_. The
 regression test pushes a frame with a **new** `seq` (a same-`seq` tick returns
 early on the "nothing new" guard, which is what hid the defect from the first
 test). Three of the four were invisible to unit tests that stub the happy path;
@@ -658,7 +662,7 @@ the `--device`-looks-like-a-URL auto-detection, and `firstImage()`/`isPng()` in
 
 **Consequences.** `WebcamSource extends FfmpegStreamSource` and that base class
 **stays**: it is the exported extension point for any future stream-shaped device,
-and it is what keeps D11's redaction meaningful. Its `mjpeg` *output* format and
+and it is what keeps D11's redaction meaningful. Its `mjpeg` _output_ format and
 the v4l2 `-input_format mjpeg` grab are unrelated to IP cameras and were kept.
 Users who really want a network feed still have two honest routes: point ffmpeg
 at it themselves and pipe, or implement a `FrameSource` subclass — that is exactly
@@ -667,3 +671,51 @@ away from the machine, and no multi-camera setup. What was gained: ~110 fewer
 lines of source code, no credential handling to get wrong (D18), nothing on the
 LAN listening or dialing out, and every source in the repo is now one that was
 actually run against real hardware.
+
+## D29. Org engineering standards adopted in full; the org cloud stack stays out
+
+**Context.** The repo diverged from `web3web4/.github` on several points at once
+(no `dotenv-cli`, no ESLint/Prettier, hand-written CSS, hand-rolled env parsing,
+no CI quality matrix). The `agents-instructions/` reference called these
+"deliberate divergences", reading "local" as "local-only" and concluding the org
+stack did not apply. The brief is now explicit: comply with the company
+standards, and where a rule genuinely cannot apply, say why.
+
+**Decision.** Adopt everything that is applicable. `dotenv-cli` loads one root
+`.env.local` in the host wrapper scripts (`dotenv -e ../../.env.local`); a real
+shell environment still wins, a missing file is tolerated. ESLint 9 flat config
+and Prettier live at the root (the org preset is not published yet, so the root
+config _is_ the shared config), plus markdownlint and a `ci.yml` quality matrix
+(build · typecheck · lint · format:check · lint:md · test). Zod validates env
+input in both hosts and the web `command` body. The web HUD's 500-line
+hand-written stylesheet became Tailwind v4 utilities over a `@theme` token set.
+Zod and Tailwind went to the **hosts** only — core keeps exactly one runtime
+dependency (S4).
+
+**What stays out, and why.** Supabase and Vercel are _applicable-later_, not
+rejected: there is no account, database or deployment to attach them to while
+the product is a local-first POC, and attaching them anyway would add a network
+dependency the requirements forbid. Playwright (e2e) is applicable-later for the
+same reason — it needs a deployed target; the existing vitest + manual
+curl/Playwright-ad-hoc verification covers the current surface. Husky pre-commit
+hooks are optional in the org standard and CI enforces the same gates, so they
+were skipped to avoid a per-clone install step. The shared `@web3web4/eslint-config`
+is pending publication; when it appears, `eslint.config.mjs` becomes
+`import preset from '@web3web4/eslint-config'`. The opt-in `local-llm` standard
+is not adopted: it governs how coding agents delegate reasoning to a local
+endpoint on the developer's machine, which is a per-machine choice, and
+privaticai's product already _is_ the local-LLM use-case. Prettier formats this
+repo's Markdown (the org's "no Prettier for docs" note is scoped to the
+standards repo itself); markdownlint gates structure, Prettier keeps wrapping
+stable, and `format:check` covers both.
+
+**Consequences.** R1 is restated as local-**first** (the shipped path is
+offline) rather than local-only, because the standard it constrains is product
+behaviour, not tooling. `tailwindcss` and `@tailwindcss/postcss` are dev-only
+dependencies: the shipped CSS is compiled at build time, so a mobile or
+embedded port drops the toolchain and keeps the stylesheet. The whole repo was
+reformatted by Prettier in one pass, which makes that commit unreviewable by
+design — review the functional diffs instead. Element-level control styling
+(buttons, selects, inputs, focus ring, 44px targets) deliberately stays in
+`@layer base` rather than being repeated as utilities, so a new control is
+accessible by default.

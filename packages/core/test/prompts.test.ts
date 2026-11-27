@@ -78,7 +78,13 @@ describe('isBareNone', () => {
 
 describe('isNone', () => {
   it('accepts mode-shaped non-answers', () => {
-    for (const text of ['no text', 'No readable text', 'no people', 'no hazards', 'i cannot see any doors']) {
+    for (const text of [
+      'no text',
+      'No readable text',
+      'no people',
+      'no hazards',
+      'i cannot see any doors',
+    ]) {
       expect(isNone(text), text).toBe(true);
     }
   });

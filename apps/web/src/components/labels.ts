@@ -20,10 +20,7 @@ export { SOURCE_PENDING };
  * Where the frames are coming from, preferring the live value from `stats`
  * because `state` is only sent when a tab connects.
  */
-export function sourceLabel(
-  stats: StatsDto | null | undefined,
-  fallback?: string,
-): string {
+export function sourceLabel(stats: StatsDto | null | undefined, fallback?: string): string {
   // `||`, not `??`: an empty source id is as uninformative as a missing one.
   return stats?.source || fallback || SOURCE_PENDING;
 }

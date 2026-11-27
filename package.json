@@ -2,7 +2,7 @@
   "name": "privatic-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Monorepo for Privatic AI \u2014 private, on-device assistive vision by Web3Web4",
+  "description": "Monorepo for Privatic AI — private, on-device assistive vision by Web3Web4",
   "license": "MIT",
   "engines": {
     "node": ">=20.9.0"
@@ -13,18 +13,32 @@
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint:md": "markdownlint-cli2 \"**/*.md\"",
     "demo": "pnpm --filter privaticai demo",
     "start": "pnpm --filter privaticai start",
     "once": "pnpm --filter privaticai once",
-    "doctor": "pnpm --filter privaticai doctor",
+    "doctor": "pnpm --filter privaticai run doctor",
     "devices": "pnpm --filter privaticai devices",
     "web": "pnpm --filter @web3web4/privatic-web dev",
     "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^24.10.1",
+    "dotenv-cli": "^11.1.0",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.5.0",
+    "markdownlint-cli2": "^0.24.2",
+    "prettier": "^3.10.1",
     "turbo": "^2.11.13",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
   }
 }

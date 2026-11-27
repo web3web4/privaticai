@@ -128,7 +128,9 @@ export function useHud() {
           setStats(event.stats);
           break;
         case 'mode':
-          setState((prev) => (prev ? { ...prev, mode: event.mode, question: event.question } : prev));
+          setState((prev) =>
+            prev ? { ...prev, mode: event.mode, question: event.question } : prev,
+          );
           break;
         case 'health':
           setHealth(event.health);
@@ -229,7 +231,8 @@ export function useHud() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable))
+        return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const mapped = modes.find((m) => m.keyHint === e.key.toLowerCase());

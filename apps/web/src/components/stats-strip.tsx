@@ -14,20 +14,19 @@ interface Props {
 
 function Cell({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
-    <div className="stat" title={title}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
+    <div className="bg-panel px-[0.7rem] py-[0.55rem]" title={title}>
+      <dt className="text-[0.7rem] uppercase tracking-[0.06em] text-muted">{label}</dt>
+      <dd className="mt-[0.15rem] mb-0 font-[600] [font-variant-numeric:tabular-nums]">{value}</dd>
     </div>
   );
 }
 
 export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
   const link = !connected ? 'offline' : stats?.running ? 'live' : 'paused';
-  const latency =
-    stats?.lastLatencyMs != null ? `${Math.round(stats.lastLatencyMs)} ms` : '—';
+  const latency = stats?.lastLatencyMs != null ? `${Math.round(stats.lastLatencyMs)} ms` : '—';
 
   return (
-    <dl className="stats">
+    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-px overflow-hidden rounded-card border border-line bg-line">
       <Cell
         label="Link"
         value={link}

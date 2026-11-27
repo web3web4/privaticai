@@ -5,7 +5,14 @@
  * protocol in agreement about what the UI is allowed to do; adding a control
  * means adding one discriminant to `ClientCommand` and one case here.
  */
-import { applyCommand, badRequest, json, readJson, serverError, validateCommand } from '@/server/http';
+import {
+  applyCommand,
+  badRequest,
+  json,
+  readJson,
+  serverError,
+  validateCommand,
+} from '@/server/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

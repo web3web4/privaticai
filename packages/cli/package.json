@@ -15,18 +15,19 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').chmodSync('dist/main.js', 0o755)\"",
-    "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts",
-    "demo": "tsx src/main.ts --demo",
-    "once": "tsx src/main.ts --once",
-    "doctor": "tsx src/main.ts --doctor",
-    "devices": "tsx src/main.ts --devices",
+    "dev": "dotenv -e ../../.env.local -- tsx watch src/main.ts",
+    "start": "dotenv -e ../../.env.local -- tsx src/main.ts",
+    "demo": "dotenv -e ../../.env.local -- tsx src/main.ts --demo",
+    "once": "dotenv -e ../../.env.local -- tsx src/main.ts --once",
+    "doctor": "dotenv -e ../../.env.local -- tsx src/main.ts --doctor",
+    "devices": "dotenv -e ../../.env.local -- tsx src/main.ts --devices",
     "typecheck": "tsc -p tsconfig.typecheck.json",
     "test": "vitest run",
     "clean": "rm -rf dist .turbo *.tsbuildinfo"
   },
   "dependencies": {
-    "@web3web4/privatic-core": "workspace:*"
+    "@web3web4/privatic-core": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

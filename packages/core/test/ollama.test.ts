@@ -95,7 +95,9 @@ class StubOllama {
   }
 
   private nextReply(): Reply {
-    return this.replies.length > 1 ? this.replies.shift()! : (this.replies[0] ?? { body: { response: '' } });
+    return this.replies.length > 1
+      ? this.replies.shift()!
+      : (this.replies[0] ?? { body: { response: '' } });
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -162,7 +164,10 @@ function client(over: Partial<OllamaConfig> = {}): OllamaVision {
   return new OllamaVision(config({ baseUrl: stub.baseUrl, ...over }));
 }
 
-function describeFrame(over: Partial<OllamaConfig> = {}, prompt = 'what is in view?'): Promise<{ text: string; latencyMs: number }> {
+function describeFrame(
+  over: Partial<OllamaConfig> = {},
+  prompt = 'what is in view?',
+): Promise<{ text: string; latencyMs: number }> {
   return client(over).describe({ system: 'sys', prompt, jpeg: JPEG });
 }
 
@@ -232,7 +237,11 @@ describe('request shape', () => {
   it('sends the mode system prompt verbatim for every mode', async () => {
     stub.answer('ok');
     for (const mode of MODE_ORDER) {
-      await client().describe({ system: systemPrompt(mode), prompt: resolvePrompt(mode, 'the door?'), jpeg: JPEG });
+      await client().describe({
+        system: systemPrompt(mode),
+        prompt: resolvePrompt(mode, 'the door?'),
+        jpeg: JPEG,
+      });
       const body = stub.lastGenerate();
       expect(body.system, mode).toContain(MODES[mode].system ?? '');
       expect(body.prompt, mode).toBe(resolvePrompt(mode, 'the door?'));
@@ -294,7 +303,9 @@ describe('answer handling', () => {
 describe('reasoning overflow', () => {
   it('never returns chain-of-thought when the budget ran out', async () => {
     stub.thinkingOnly();
-    await expect(describeFrame({ thinkingReserve: 0 })).rejects.toThrow(/output tokens on reasoning/);
+    await expect(describeFrame({ thinkingReserve: 0 })).rejects.toThrow(
+      /output tokens on reasoning/,
+    );
   });
 
   it('retries once with doubled headroom and returns the answer', async () => {
@@ -344,7 +355,10 @@ describe('reasoning overflow', () => {
 
 describe('transport failures', () => {
   it('turns a non-2xx response into a readable error with the server message', async () => {
-    stub.queue({ status: 400, body: 'Multimodal data provided, but the model does not support images' });
+    stub.queue({
+      status: 400,
+      body: 'Multimodal data provided, but the model does not support images',
+    });
     await expect(describeFrame()).rejects.toThrow(/Ollama 400: Multimodal data provided/);
   });
 
@@ -360,9 +374,9 @@ describe('transport failures', () => {
   it('names the server when it cannot be reached', async () => {
     // Port 9 (discard) is never listening; nothing else is contacted.
     const dead = new OllamaVision(config({ baseUrl: 'http://127.0.0.1:9' }));
-    await expect(
-      dead.describe({ system: 's', prompt: 'p', jpeg: JPEG }),
-    ).rejects.toThrow(/Ollama not reachable at http:\/\/127\.0\.0\.1:9/);
+    await expect(dead.describe({ system: 's', prompt: 'p', jpeg: JPEG })).rejects.toThrow(
+      /Ollama not reachable at http:\/\/127\.0\.0\.1:9/,
+    );
   });
 
   it('reports its own timeout instead of an abort', async () => {

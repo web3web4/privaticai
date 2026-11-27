@@ -5,6 +5,7 @@
  * open: the HUD shows whatever comes back, so errors are returned as readable
  * JSON with an honest status code.
  */
+import { z } from 'zod';
 import { getSession } from './session';
 import type { AssistMode } from '@web3web4/privatic-core/types';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
@@ -13,7 +14,11 @@ import type { ClientCommand } from '../shared/protocol';
 export function json(body: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(body), {
     ...init,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...init?.headers },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...init?.headers,
+    },
   });
 }
 
@@ -44,28 +49,61 @@ export function parseMode(value: unknown): AssistMode | null {
   return isAssistMode(value) ? value : null;
 }
 
-/** Validate a POSTed command; returns an error string when it is not usable. */
+/**
+ * Field schemas. `modeField` allows an absent mode (the one-shot `describe`
+ * command); the `mode` command uses the strict variant, because silently
+ * dropping a bad standing mode would describe with the wrong one and look
+ * like it had worked.
+ */
+const modeField = z.custom<AssistMode>((v) => isAssistMode(v)).optional();
+const requiredModeField = z.custom<AssistMode>((v) => isAssistMode(v));
+
+const commandSchemas = {
+  mode: z.object({ mode: requiredModeField, question: z.string().optional() }),
+  describe: z.object({ mode: modeField }),
+  // Keep the caller's exact string (only non-blank is required), so a
+  // question is spoken exactly as typed.
+  question: z.object({ question: z.string().refine((v) => v.trim().length > 0) }),
+  run: z.object({ run: z.boolean() }),
+};
+
+/** Error a caller can act on, per command, matching the HUD's wording. */
+const commandErrors = {
+  mode: 'Unknown mode.',
+  describe: 'Unknown mode.',
+  question: 'A non-empty "question" string is required.',
+  run: '"run" must be true or false.',
+};
+
+/**
+ * Validate a POSTed command; returns an error string when it is not usable.
+ *
+ * Dispatch stays a switch because each command has its own honest message and
+ * its own schema; parsing inside each case lets TypeScript narrow the result
+ * to the exact `ClientCommand` variant without a cast.
+ */
 export function validateCommand(body: Record<string, unknown> | null): ClientCommand | string {
   if (!body || typeof body.type !== 'string') return 'Expected a JSON body with a "type" field.';
   switch (body.type) {
-    case 'mode':
-      const mode = parseMode(body.mode);
-      return mode
-        ? { type: 'mode', mode, question: typeof body.question === 'string' ? body.question : undefined }
-        : 'Unknown mode.';
-    case 'describe': {
-      // A one-shot mode is validated like any other: silently dropping a bad
-      // one would describe with the wrong mode and look like it had worked.
-      if (body.mode === undefined) return { type: 'describe' };
-      const oneShot = parseMode(body.mode);
-      return oneShot ? { type: 'describe', mode: oneShot } : 'Unknown mode.';
+    case 'mode': {
+      const p = commandSchemas.mode.safeParse(body);
+      return p.success
+        ? { type: 'mode', mode: p.data.mode, question: p.data.question }
+        : commandErrors.mode;
     }
-    case 'question':
-      return typeof body.question === 'string' && body.question.trim()
-        ? { type: 'question', question: body.question }
-        : 'A non-empty "question" string is required.';
-    case 'run':
-      return typeof body.run === 'boolean' ? { type: 'run', run: body.run } : '"run" must be true or false.';
+    case 'describe': {
+      const p = commandSchemas.describe.safeParse(body);
+      if (!p.success) return commandErrors.describe;
+      return p.data.mode ? { type: 'describe', mode: p.data.mode } : { type: 'describe' };
+    }
+    case 'question': {
+      const p = commandSchemas.question.safeParse(body);
+      return p.success ? { type: 'question', question: p.data.question } : commandErrors.question;
+    }
+    case 'run': {
+      const p = commandSchemas.run.safeParse(body);
+      return p.success ? { type: 'run', run: p.data.run } : commandErrors.run;
+    }
     case 'health':
       return { type: 'health' };
     default:

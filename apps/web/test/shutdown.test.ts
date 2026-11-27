@@ -28,7 +28,10 @@ afterEach(() => {
 
 describe('installShutdown', () => {
   it('installs exactly one listener per signal, however often it is called', () => {
-    const before = { SIGINT: process.listenerCount('SIGINT'), SIGTERM: process.listenerCount('SIGTERM') };
+    const before = {
+      SIGINT: process.listenerCount('SIGINT'),
+      SIGTERM: process.listenerCount('SIGTERM'),
+    };
     installShutdown();
     installShutdown(); // dev hot reload re-runs module init; listeners must not stack
     expect(process.listenerCount('SIGINT')).toBe(before.SIGINT + 1);

@@ -6,6 +6,7 @@
  * generated from it, so a new flag is a single entry and the documented
  * behaviour can never drift from the implemented behaviour.
  */
+import { z } from 'zod';
 import {
   isReasoningModel,
   MODE_ORDER,
@@ -79,11 +80,35 @@ export interface Config {
 }
 
 /**
+ * Environment variables the CLI reads, validated in one place. Every key
+ * `.catch()`es to the documented default: a broken env value is ignored
+ * rather than fatal, while a bad `--flag` value still throws (exit 2) in the
+ * strict argv parser below. The list is the contract — an unlisted or
+ * misspelled name must not move any setting (locked by the tests).
+ */
+const envText = (fallback: string) => z.string().catch(fallback);
+const envInt = (fallback: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? Number.parseInt(v, 10) : Number.NaN),
+    z.number().catch(fallback),
+  );
+
+const envSchema = z.object({
+  PRIVATIC_QUESTION: envText(''),
+  OLLAMA_URL: envText('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: envText(PREFERRED_MODEL),
+  PRIVATIC_THINKING_RESERVE: envInt(THINKING_RESERVE_DEFAULT),
+  PRIVATIC_THINKING_BUDGET: envInt(0),
+  PRIVATIC_TTS_VOICE: envText(''),
+});
+
+/**
  * Every default lives in the flag table that writes it (see `FLAGS`), except
  * the ones no flag can produce. `defaults()` reads env at call time so an env
  * var set after import is still honoured.
  */
 function baseDefaults(): Config {
+  const env = envSchema.parse(process.env);
   return {
     source: 'webcam',
     device: '0',
@@ -91,16 +116,16 @@ function baseDefaults(): Config {
     captureFps: 15,
     analyzeIntervalSec: 4,
     mode: 'guide',
-    question: process.env.PRIVATIC_QUESTION ?? '',
+    question: env.PRIVATIC_QUESTION,
     hazardCheckEvery: 2,
     runSeconds: 0,
-    ollamaUrl: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434',
-    model: process.env.OLLAMA_MODEL ?? PREFERRED_MODEL,
+    ollamaUrl: env.OLLAMA_URL,
+    model: env.OLLAMA_MODEL,
     llmTimeoutMs: 45_000,
-    thinkingReserve: int(process.env.PRIVATIC_THINKING_RESERVE ?? '', THINKING_RESERVE_DEFAULT),
-    thinkingBudget: int(process.env.PRIVATIC_THINKING_BUDGET ?? '', 0),
+    thinkingReserve: env.PRIVATIC_THINKING_RESERVE,
+    thinkingBudget: env.PRIVATIC_THINKING_BUDGET,
     speak: true,
-    voice: process.env.PRIVATIC_TTS_VOICE ?? '',
+    voice: env.PRIVATIC_TTS_VOICE,
     speechRate: 185,
     dedup: true,
     dedupWindowMs: 20_000,
@@ -261,10 +286,7 @@ const FLAGS: FlagDef[] = [
     min: 1000,
     max: 600_000,
     arg: '<ms>',
-    help: [
-      'per-frame deadline, default: 45000',
-      '(a late answer is dropped, never spoken late)',
-    ],
+    help: ['per-frame deadline, default: 45000', '(a late answer is dropped, never spoken late)'],
   },
   {
     name: 'thinking-budget',
@@ -305,11 +327,29 @@ const FLAGS: FlagDef[] = [
     arg: '<wpm>',
     help: 'speech rate, default: 185',
   },
-  { name: 'mute', alias: ['no-speak'], field: 'speak', kind: 'bool', on: false, help: 'analyse but do not speak' },
-  { name: 'no-dedup', field: 'dedup', kind: 'bool', on: false, help: 'repeat identical descriptions' },
+  {
+    name: 'mute',
+    alias: ['no-speak'],
+    field: 'speak',
+    kind: 'bool',
+    on: false,
+    help: 'analyse but do not speak',
+  },
+  {
+    name: 'no-dedup',
+    field: 'dedup',
+    kind: 'bool',
+    on: false,
+    help: 'repeat identical descriptions',
+  },
 
   // --- self-check / misc --------------------------------------------------
-  { name: 'doctor', field: 'doctor', kind: 'bool', help: 'check ffmpeg, Ollama, vision model, devices, speech' },
+  {
+    name: 'doctor',
+    field: 'doctor',
+    kind: 'bool',
+    help: 'check ffmpeg, Ollama, vision model, devices, speech',
+  },
   {
     name: 'list-devices',
     alias: ['devices'],
@@ -493,16 +533,10 @@ export function finishConfig(cfg: Config, explicit: Set<string> = new Set()): Co
   // when the user left it alone.
   const reserveWasSet =
     explicit.has('thinkingReserve') || process.env.PRIVATIC_THINKING_RESERVE !== undefined;
-  if (!reserveWasSet) cfg.thinkingReserve = isReasoningModel(cfg.model) ? THINKING_RESERVE_DEFAULT : 0;
+  if (!reserveWasSet)
+    cfg.thinkingReserve = isReasoningModel(cfg.model) ? THINKING_RESERVE_DEFAULT : 0;
 
   return cfg;
-}
-
-/** Lenient int for env vars (a broken env value falls back to the default;
- * argv values are strictly checked by the numeric flags instead). */
-function int(s: string | undefined, fallback: number): number {
-  const n = Number.parseInt(String(s ?? ''), 10);
-  return Number.isFinite(n) ? n : fallback;
 }
 
 /* ------------------------------------------------------------------------ *
@@ -545,7 +579,16 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
   },
   {
     title: 'MODEL / TIMING',
-    names: ['model', 'ollama', 'interval', 'width', 'fps', 'llm-timeout', 'thinking-budget', 'thinking-reserve'],
+    names: [
+      'model',
+      'ollama',
+      'interval',
+      'width',
+      'fps',
+      'llm-timeout',
+      'thinking-budget',
+      'thinking-reserve',
+    ],
   },
   { title: 'SPEECH', names: ['voice', 'rate', 'mute', 'no-dedup'] },
   {

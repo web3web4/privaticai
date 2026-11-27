@@ -56,7 +56,9 @@ export class Hud {
     const time = new Date(d.spokenAt).toLocaleTimeString([], { hour12: false });
     const tag = d.priority === 'high' ? red('!') : cyan('›');
     if (this.interactive) {
-      this.writeLine(`${dim(time)} ${tag} ${bold(d.text)} ${dim(`[${d.mode} ${(d.latencyMs / 1000).toFixed(1)}s]`)}`);
+      this.writeLine(
+        `${dim(time)} ${tag} ${bold(d.text)} ${dim(`[${d.mode} ${(d.latencyMs / 1000).toFixed(1)}s]`)}`,
+      );
     } else {
       log.info(`${d.text}  [${d.mode} ${(d.latencyMs / 1000).toFixed(1)}s]`);
     }

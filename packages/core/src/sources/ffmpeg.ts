@@ -147,9 +147,29 @@ export async function probeCaptureModes(
   const fmt = opts.format ?? platformCaptureFormat();
   const inputArgs: string[] =
     fmt === 'avfoundation'
-      ? ['-f', 'avfoundation', '-framerate', String(opts.fps ?? 30), ...(opts.pixelFormat ? ['-pixel_format', opts.pixelFormat] : []), '-video_size', '2x2', '-i', input]
+      ? [
+          '-f',
+          'avfoundation',
+          '-framerate',
+          String(opts.fps ?? 30),
+          ...(opts.pixelFormat ? ['-pixel_format', opts.pixelFormat] : []),
+          '-video_size',
+          '2x2',
+          '-i',
+          input,
+        ]
       : ['-f', fmt, '-framerate', String(opts.fps ?? 30), '-video_size', '2x2', '-i', input];
-  const args = ['-hide_banner', '-loglevel', 'error', ...inputArgs, '-frames:v', '1', '-f', 'null', '-'];
+  const args = [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    ...inputArgs,
+    '-frames:v',
+    '1',
+    '-f',
+    'null',
+    '-',
+  ];
   try {
     // ffmpeg exits non-zero here (that is the point) and prints the mode table.
     const { stderr } = await execFileP(ffmpegPath, args, {
@@ -164,9 +184,15 @@ export async function probeCaptureModes(
 }
 
 /** Best device mode for a requested width: smallest that still covers it, else the biggest. */
-export function pickCaptureMode(modes: CaptureMode[], wantWidth: number, wantHeight?: number): CaptureMode | null {
+export function pickCaptureMode(
+  modes: CaptureMode[],
+  wantWidth: number,
+  wantHeight?: number,
+): CaptureMode | null {
   if (!modes.length) return null;
-  const usable = modes.filter((m) => m.width >= wantWidth && (!wantHeight || m.height >= wantHeight));
+  const usable = modes.filter(
+    (m) => m.width >= wantWidth && (!wantHeight || m.height >= wantHeight),
+  );
   const pool = usable.length ? usable : modes;
   const wantH = wantHeight ?? Math.round((wantWidth * 9) / 16);
   const dist = (m: CaptureMode) => Math.abs(m.width - wantWidth) * 2 + Math.abs(m.height - wantH);
@@ -192,4 +218,3 @@ export async function ffmpegVersion(bin: Binaries): Promise<string> {
     return 'unavailable';
   }
 }
-

@@ -21,25 +21,36 @@ export function FrameView({ seq, stats, connected }: Props) {
   const source = sourceLabel(stats);
 
   return (
-    <figure className="frame">
+    <figure className="m-0 overflow-hidden rounded-card border border-line bg-panel">
       {/* A snapshot refreshed by SSE is not a Next image-optimisation case. */}
       {seq ? (
         <img
           key={seq}
+          className="block h-auto w-full"
           src={`/api/frame.jpg?seq=${seq}`}
           alt="Most recent camera frame as described by the model"
         />
       ) : (
-        <div className="frame-empty" role="status">
+        <div
+          className="grid min-h-[240px] place-items-center p-8 text-center text-muted"
+          role="status"
+        >
           {connected ? 'Waiting for the first frame…' : 'Connecting to the server…'}
         </div>
       )}
-      <figcaption>
-        <span className="mono">{source}</span>
-        {seq ? <span className="mono">frame #{seq}</span> : null}
-        {stats && !stats.running ? <span className="badge badge-warn">paused</span> : null}
+      <figcaption className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
+        <span className="font-mono text-[0.75rem] text-muted">{source}</span>
+        {seq ? <span className="font-mono text-[0.75rem] text-muted">frame #{seq}</span> : null}
+        {stats && !stats.running ? (
+          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.72rem] text-warn">
+            paused
+          </span>
+        ) : null}
         {stats?.sourceError ? (
-          <span className="badge badge-error" title={stats.sourceError}>
+          <span
+            className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.72rem] text-error"
+            title={stats.sourceError}
+          >
             capture problem
           </span>
         ) : null}

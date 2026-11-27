@@ -35,9 +35,7 @@ export function flattenHealth(report: HealthReport, cached_: boolean): HealthDto
     problems: report.problems,
     items,
     notes: NOTES,
-    warnings: report.items
-      .filter((i) => i.status !== 'ok' && i.group !== 'speech')
-      .map(toWarning),
+    warnings: report.items.filter((i) => i.status !== 'ok' && i.group !== 'speech').map(toWarning),
   };
 }
 

@@ -6,7 +6,7 @@ leave the machine.
 
 The engine is a **library**. Two hosts consume it:
 
-```
+```text
                       ┌───────────────────────────────┐
    camera ──► JPEG ──►│  @web3web4/privatic-core      │──► one short sentence
                       │  capture · dedup · prompts    │        │
@@ -19,14 +19,27 @@ The engine is a **library**. Two hosts consume it:
                                                           + speechSynthesis
 ```
 
-| Package | Name | What it is |
-|---|---|---|
+| Package         | Name                      | What it is                                                                                                                                                       |
+| --------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/core` | `@web3web4/privatic-core` | the engine: frame sources, Ollama vision client, prompts, dedup, health checks. One runtime dependency (`sharp`). Knows nothing about terminals, HTTP or voices. |
-| `packages/cli` | `privaticai` | the original tool: flags, terminal HUD, keyboard control, OS text-to-speech. Installs the `privatic` command. |
-| `apps/web` | `@web3web4/privatic-web` | Next.js 16 App Router HUD: one shared engine, Server-Sent Events to every tab, on-screen captions, browser speech. |
+| `packages/cli`  | `privaticai`              | the original tool: flags, terminal HUD, keyboard control, OS text-to-speech. Installs the `privatic` command.                                                    |
+| `apps/web`      | `@web3web4/privatic-web`  | Next.js 16 App Router HUD: one shared engine, Server-Sent Events to every tab, on-screen captions, browser speech.                                               |
 
 Everything runs on `node`. The only external services are `ffmpeg` (camera
 capture) and [Ollama](https://ollama.com) (vision model), both local.
+
+> **Working on this repo with an AI agent?** [`AGENTS.md`](AGENTS.md) is the entry
+> point: commands, rules, and the gotchas that cost hours. Non-trivial work is
+> planned through [`task-plans/`](task-plans/) (`todo/` → `doing/` → `done/`), and
+> [`.env.example`](.env.example) documents environment variables and their scope.
+>
+> Agent skills live in `.agents/skills/` and their source is recorded in `skills-lock.json`.
+> Refresh them from the upstream org repo:
+>
+> ```sh
+> npx --yes skills add web3web4/.github --skill task-plans \
+>   --skill prompt-authoring-guide --copy -a github-copilot -y
+> ```
 
 ---
 
@@ -36,13 +49,13 @@ capture) and [Ollama](https://ollama.com) (vision model), both local.
 corepack enable                    # gets pnpm 10 from "packageManager"
 pnpm install                       # workspace install, once
 pnpm build                         # core -> dist/, cli -> dist/, web -> .next/
-pnpm doctor                        # ffmpeg + Ollama + vision model + devices + TTS
+pnpm run doctor                    # ffmpeg + Ollama + vision model + devices + TTS
 pnpm demo                          # synthetic frames: no camera, no permissions
 ```
 
-`pnpm doctor` should print `✓` for every row and end with
-`All checks passed.  Run: pnpm start`. If not, the fix is on the line below
-each `✗`.
+`pnpm run doctor` prints `✓` for each passing check (ffmpeg, capture format,
+capture devices, Ollama, vision model, text-to-speech) and a suggested fix
+below each `✗`. (Use `run`: bare `pnpm doctor` is pnpm's own built-in command.)
 
 **Then, with a real camera:**
 
@@ -62,13 +75,13 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 
 **Keyboard during a live run:**
 
-| Key | Action |
-|---|---|
+| Key                         | Action                                                            |
+| --------------------------- | ----------------------------------------------------------------- |
 | `g` `r` `f` `p` `s` `h` `a` | switch mode: guide · read · find · person · social · hazard · ask |
-| `tab` | next mode |
-| `space` | analyse the current frame now (interrupts the voice) |
-| `m` | mute / unmute |
-| `q` | quit |
+| `tab`                       | next mode                                                         |
+| `space`                     | analyse the current frame now (interrupts the voice)              |
+| `m`                         | mute / unmute                                                     |
+| `q`                         | quit                                                              |
 
 `ask` mode answers the question you started with: `pnpm run start -- --question "What colour is the door?"`
 
@@ -79,27 +92,35 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 The CLI takes nearly all of its configuration from flags; only these variables
 are read (the web app has its own table below).
 
-| Variable | Same as | Default |
-|---|---|---|
-| `OLLAMA_URL` | `--ollama` | `http://127.0.0.1:11434` |
-| `OLLAMA_MODEL` | `--model` | `qwen3-vl:2b-instruct` |
-| `PRIVATIC_QUESTION` | `--question` | empty |
-| `PRIVATIC_TTS_VOICE` | `--voice` | OS default |
-| `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0` |
-| `PRIVATIC_THINKING_BUDGET` | `--thinking-budget` | `0` |
-| `LOG_LEVEL` | no flag — env only | `info` (`error` \| `warn` \| `info` \| `debug`) |
-| `FFMPEG_PATH` | no flag — env only | auto-found on `PATH` and the Homebrew dirs |
-| `NO_COLOR` | no flag — env only | set to any value to disable ANSI |
+| Variable                    | Same as              | Default                                         |
+| --------------------------- | -------------------- | ----------------------------------------------- |
+| `OLLAMA_URL`                | `--ollama`           | `http://127.0.0.1:11434`                        |
+| `OLLAMA_MODEL`              | `--model`            | `qwen3-vl:2b-instruct`                          |
+| `PRIVATIC_QUESTION`         | `--question`         | empty                                           |
+| `PRIVATIC_TTS_VOICE`        | `--voice`            | OS default                                      |
+| `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0`            |
+| `PRIVATIC_THINKING_BUDGET`  | `--thinking-budget`  | `0`                                             |
+| `LOG_LEVEL`                 | no flag — env only   | `info` (`error` \| `warn` \| `info` \| `debug`) |
+| `FFMPEG_PATH`               | no flag — env only   | auto-found on `PATH` and the Homebrew dirs      |
+| `NO_COLOR`                  | no flag — env only   | set to any value to disable ANSI                |
 
-The web app is configured *only* by environment variables, because a
+The web app is configured _only_ by environment variables, because a
 `next start` process has no flag parser: `PRIVATIC_SOURCE`, `PRIVATIC_DEVICE`,
 `PRIVATIC_MODE`, `PRIVATIC_QUESTION`, `PRIVATIC_INTERVAL`,
 `PRIVATIC_HAZARD_EVERY`, `PRIVATIC_SPEAK`, `OLLAMA_URL`, `OLLAMA_MODEL`. Its
 defaults differ from the CLI's and are listed under [The web app](#the-web-app).
 
-A flag always beats the environment. Numbers from the environment are not
-range-checked (a broken shell profile shouldn't stop the app); numbers from argv
-are, and exit 2. Any name not in these tables is ignored.
+A flag always beats the environment. Env values are parsed with Zod in each
+host: an unparseable value falls back to the documented default instead of
+stopping the app, and numbers are not range-checked. Numbers from argv are
+range-checked and exit 2. Any name not in these tables is ignored.
+
+Both hosts load a single root `.env.local` through `dotenv-cli`
+(`dotenv -e ../../.env.local` in the host wrapper scripts — the root
+`demo`/`start`/`once`/`doctor`/`devices` scripts stay unwrapped because
+`pnpm run <script> -- --flag` injects a literal `--`). A real shell
+environment always wins over the file, and a missing file is tolerated.
+[`.env.example`](.env.example) documents every variable and its scope.
 
 ```bash
 OLLAMA_MODEL=qwen3-vl:8b pnpm run once -- --plain --mute   # env + flags together
@@ -111,11 +132,11 @@ OLLAMA_MODEL=qwen3-vl:8b pnpm run once -- --plain --mute   # env + flags togethe
 machine can reach directly — no network cameras to pair, no credentials to
 manage, nothing to discover on a LAN.
 
-| `--source` | Device (`--device`, alias `--file` / `--dir`) | Needs |
-|---|---|---|
+| `--source`             | Device (`--device`, alias `--file` / `--dir`)                       | Needs    |
+| ---------------------- | ------------------------------------------------------------------- | -------- |
 | `webcam` **(default)** | capture-device index (or OS device name); `0` = the built-in camera | `ffmpeg` |
-| `file` | folder of `.jpg`/`.png`/… images replayed in filename order | — |
-| `demo` | ignored — draws a synthetic scene | — |
+| `file`                 | folder of `.jpg`/`.png`/… images replayed in filename order         | —        |
+| `demo`                 | ignored — draws a synthetic scene                                   | —        |
 
 `pnpm devices` lists the capture devices. `--demo` (or `PRIVATIC_SOURCE=demo`)
 runs the whole pipeline with no camera and no permissions, which is what the
@@ -138,17 +159,17 @@ clicks, `space` and the mode buttons drive the same engine the CLI drives.
 The web server is configured entirely by environment variables, because a
 `next start` process has no flag parser:
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PRIVATIC_SOURCE` | `demo` | `demo` \| `webcam` \| `file` |
-| `PRIVATIC_DEVICE` | per source | webcam index for `webcam`, folder of images for `file` |
-| `PRIVATIC_MODE` | `guide` | starting assist mode |
-| `PRIVATIC_QUESTION` | "What is directly in front of me?" | question for `ask` mode |
-| `PRIVATIC_INTERVAL` | `5` | seconds between analyses |
-| `PRIVATIC_HAZARD_EVERY` | `0` | also run a hazard check every Nth analysis (0 = off) |
-| `PRIVATIC_SPEAK` | on | `0`/`false`/`no`/`off` starts with browser speech off |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | vision server |
-| `OLLAMA_MODEL` | `qwen3-vl:2b-instruct` | vision model |
+| Variable                | Default                            | Meaning                                                |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------ |
+| `PRIVATIC_SOURCE`       | `demo`                             | `demo` \| `webcam` \| `file`                           |
+| `PRIVATIC_DEVICE`       | per source                         | webcam index for `webcam`, folder of images for `file` |
+| `PRIVATIC_MODE`         | `guide`                            | starting assist mode                                   |
+| `PRIVATIC_QUESTION`     | "What is directly in front of me?" | question for `ask` mode                                |
+| `PRIVATIC_INTERVAL`     | `5`                                | seconds between analyses                               |
+| `PRIVATIC_HAZARD_EVERY` | `0`                                | also run a hazard check every Nth analysis (0 = off)   |
+| `PRIVATIC_SPEAK`        | on                                 | `0`/`false`/`no`/`off` starts with browser speech off  |
+| `OLLAMA_URL`            | `http://127.0.0.1:11434`           | vision server                                          |
+| `OLLAMA_MODEL`          | `qwen3-vl:2b-instruct`             | vision model                                           |
 
 ```bash
 PRIVATIC_SOURCE=webcam PRIVATIC_INTERVAL=3 pnpm web
@@ -161,15 +182,15 @@ Ollama, but only one may hold the camera.
 
 ### Assist modes
 
-| Key | Mode | Answers | Voice priority |
-|---|---|---|---|
-| `g` | **guide** | "Anything important about the scene in front of me?" | normal |
-| `r` | **read** | "Transcribe the most prominent text." | slow |
-| `f` | **find** | "Is the object I asked about visible? Say only yes or no, then its position." | normal |
-| `p` | **person** | "Describe each visible face: apparent gender, apparent age, apparent emotion. Say 'no people' if none." | normal |
-| `s` | **social** | "How many people are visible, and what are they doing?" | normal |
-| `h` | **hazard** | "Only report immediate physical danger in my path. Answer 'clear' if none." | urgent |
-| `a` | **ask** | Your own question, sent verbatim. | normal |
+| Key | Mode       | Answers                                                                                                 | Voice priority |
+| --- | ---------- | ------------------------------------------------------------------------------------------------------- | -------------- |
+| `g` | **guide**  | "Anything important about the scene in front of me?"                                                    | normal         |
+| `r` | **read**   | "Transcribe the most prominent text."                                                                   | slow           |
+| `f` | **find**   | "Is the object I asked about visible? Say only yes or no, then its position."                           | normal         |
+| `p` | **person** | "Describe each visible face: apparent gender, apparent age, apparent emotion. Say 'no people' if none." | normal         |
+| `s` | **social** | "How many people are visible, and what are they doing?"                                                 | normal         |
+| `h` | **hazard** | "Only report immediate physical danger in my path. Answer 'clear' if none."                             | urgent         |
+| `a` | **ask**    | Your own question, sent verbatim.                                                                       | normal         |
 
 Hazards outrank everything: while `--hazard-every N` is set, a hazard found on
 a background check interrupts the voice mid-sentence. Modes that return nothing
@@ -179,7 +200,7 @@ instead of a caption.
 
 ## 2. Repository layout
 
-```
+```text
 .
 ├── package.json                root scripts -> turbo; user-facing aliases
 ├── pnpm-workspace.yaml         packages/* + apps/*
@@ -193,12 +214,12 @@ instead of a caption.
 │   │   │   ├── sources/        webcam · file · demo + ffmpeg helpers
 │   │   │   ├── vision/         ollama client, prompts, output sanitiser
 │   │   │   ├── pipeline/       engine loop, dedup, hazard wording
-│   │   │   ├── tools/          checkEnvironment() — what `pnpm doctor` runs
+│   │   │   ├── tools/          checkEnvironment() — what `pnpm run doctor` runs
 │   │   │   └── audio/          OS speech engines (say / espeak-ng / powershell / speaky)
 │   │   └── test/               136 vitest tests
 │   └── cli/                    privaticai — terminal host, installs `privatic`
 │       ├── src/                main.ts (composition root), config.ts, terminal.ts, ui/
-│       └── test/               38 vitest tests
+│       └── test/               40 vitest tests
 ├── apps/
 │   └── web/                    @web3web4/privatic-web — Next.js host
 │       ├── src/
@@ -214,18 +235,18 @@ instead of a caption.
 
 ### Import rules (enforced by the package manifests)
 
-```
+```text
 apps/web    ──► @web3web4/privatic-core          (plus next/react)
 packages/cli──► @web3web4/privatic-core
 packages/core──► sharp                   (1 dependency)
 ```
 
-| Subpath | Contents |
-|---|---|
-| `@web3web4/privatic-core` | engine, sources, vision, logger, health, devices, speech |
-| `@web3web4/privatic-core/modes` | `MODES`, `MODE_ORDER`, `isAssistMode()` (the prompt/badge table) |
-| `@web3web4/privatic-core/types` | types only (`Frame`, `FrameSource`, `AssistMode`, …), 0 runtime exports |
-| `@web3web4/privatic-core/package.json` | for tooling that inspects the package |
+| Subpath                                | Contents                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `@web3web4/privatic-core`              | engine, sources, vision, logger, health, devices, speech                |
+| `@web3web4/privatic-core/modes`        | `MODES`, `MODE_ORDER`, `isAssistMode()` (the prompt/badge table)        |
+| `@web3web4/privatic-core/types`        | types only (`Frame`, `FrameSource`, `AssistMode`, …), 0 runtime exports |
+| `@web3web4/privatic-core/package.json` | for tooling that inspects the package                                   |
 
 Nothing else is importable: `package.json` `exports` lists only those, and
 `sideEffects: false` lets bundlers drop what a host does not use.
@@ -235,10 +256,10 @@ Nothing else is importable: `package.json` `exports` lists only those, and
 Capture and speech are selected per OS, and the web app adds a fourth platform:
 the browser.
 
-| | macOS | Windows | Linux | browser (web app) |
-|---|---|---|---|---|
-| Camera | `avfoundation` | `-f dshow` | v4l2 | — (server captures) |
-| Speech | `say` | SAPI `Add-Type -AssemblyName System.Speech` | `espeak-ng` | `window.speechSynthesis` |
+|        | macOS          | Windows                                     | Linux       | browser (web app)        |
+| ------ | -------------- | ------------------------------------------- | ----------- | ------------------------ |
+| Camera | `avfoundation` | `-f dshow`                                  | v4l2        | — (server captures)      |
+| Speech | `say`          | SAPI `Add-Type -AssemblyName System.Speech` | `espeak-ng` | `window.speechSynthesis` |
 
 Windows notes: list devices with `pnpm run devices` (names differ from indices)
 and pass the exact name: `pnpm run start -- --device "Integrated Camera"`.
@@ -254,13 +275,13 @@ that replaced the terminal and `/usr/bin/say` with a browser and
 
 ### Model latency budget (measured on Apple M4 Pro)
 
-| Model | ~Cold | ~Warm | Quality |
-|---|---|---|---|
-| `qwen3-vl:2b-instruct` **(default)** | ~2 s | < 1 s | good; non-thinking, so the latency floor stays low |
-| `qwen3-vl:8b` | ~3–4 s | ~3 s | best local text rendering |
-| `minicpm-v4.6:8b` | ~4 s | ~2 s | very good |
-| `qwen2.5vl:3b` | ~5 s | ~4 s | good; thinking traces need stripping |
-| `llama3.2-vision:11b` | ~5–8 s | ~2 s | strong but slow cold |
+| Model                                | ~Cold  | ~Warm | Quality                                            |
+| ------------------------------------ | ------ | ----- | -------------------------------------------------- |
+| `qwen3-vl:2b-instruct` **(default)** | ~2 s   | < 1 s | good; non-thinking, so the latency floor stays low |
+| `qwen3-vl:8b`                        | ~3–4 s | ~3 s  | best local text rendering                          |
+| `minicpm-v4.6:8b`                    | ~4 s   | ~2 s  | very good                                          |
+| `qwen2.5vl:3b`                       | ~5 s   | ~4 s  | good; thinking traces need stripping               |
+| `llama3.2-vision:11b`                | ~5–8 s | ~2 s  | strong but slow cold                               |
 
 Warm = steady state at 1 frame/10 s. The default `qwen3-vl:2b-instruct` is the
 right answer for an alertness aid: ~2 s cold on an M-class GPU, and it stays
@@ -288,24 +309,24 @@ flowchart LR
     W --> WEB
 ```
 
-* **Decoupled capture** — every source honours `waitForFirstFrame(timeout)`
+- **Decoupled capture** — every source honours `waitForFirstFrame(timeout)`
   (macOS can take ~2 s to deliver frames after the permission grant) and never
   blocks the engine. Each source also owns its child process and kills only
   what it started.
-* **Host as subscriber** — the engine `EventEmitter`s `description`, `silent`,
+- **Host as subscriber** — the engine `EventEmitter`s `description`, `silent`,
   `error` and `vision-unsupported`. The CLI renders ANSI and calls OS speech;
   the web app forwards the same events as JSON over SSE. Neither imports the
   other.
-* **Interruptible speech** — `priority: 'high'` (hazard) kills the current
+- **Interruptible speech** — `priority: 'high'` (hazard) kills the current
   utterance, because danger outranks narration; `slow` reads text more
   deliberately.
-* **Silence is visible** — when a mode says nothing, hosts still get a `silent`
+- **Silence is visible** — when a mode says nothing, hosts still get a `silent`
   event with a reason (`no-result` / `empty`), so the user can tell "checked
   and clear" from "broken".
-* **Duplicate suppression** — normalised-text key + a 20 s sliding window and a
+- **Duplicate suppression** — normalised-text key + a 20 s sliding window and a
   2.5 s minimum speech gap, since an unchanged scene should not repeat.
   Toggle with `--no-dedup`.
-* **One log stream** — the core logs through `logger.ts`, whose level filter and
+- **One log stream** — the core logs through `logger.ts`, whose level filter and
   sink the host injects (`setLogLevel`, `setLogSink`). The CLI pretty-prints to
   stderr; the web app forwards `warn`+ records into the HUD log box. Library
   code never writes to stdout directly, so hosts keep the terminal clean.
@@ -355,15 +376,18 @@ new host needs no config parser.
 
 Root (workspace):
 
-| Command | Effect |
-|---|---|
-| `pnpm dev` | watch mode for every package (turbo `--parallel`) |
-| `pnpm build` | compile core + CLI + `next build` |
-| `pnpm typecheck` | all packages, including tests and `next-env.d.ts` |
-| `pnpm test` | 292 vitest tests across the three packages |
-| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm doctor` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …` |
-| `pnpm web` | `next dev` for the web app |
-| `pnpm clean` | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
+| Command                                                                       | Effect                                                                                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`                                                                    | watch mode for every package (turbo `--parallel`)                                                      |
+| `pnpm build`                                                                  | compile core + CLI + `next build`                                                                      |
+| `pnpm typecheck`                                                              | all packages, including tests and `next-env.d.ts`                                                      |
+| `pnpm test`                                                                   | 294 vitest tests across the three packages                                                             |
+| `pnpm lint` / `pnpm lint:fix`                                                 | ESLint (flat config at the repo root) over the whole workspace                                         |
+| `pnpm format` / `pnpm format:check`                                           | Prettier write / check                                                                                 |
+| `pnpm lint:md`                                                                | markdownlint over every tracked Markdown file                                                          |
+| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm run doctor` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …` (doctor needs `run` — bare `pnpm doctor` is pnpm's built-in) |
+| `pnpm web`                                                                    | `next dev` for the web app                                                                             |
+| `pnpm clean`                                                                  | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`)                               |
 
 Fast self-test of the pipeline without a camera or speakers — used constantly
 during development:
@@ -381,12 +405,12 @@ node packages/cli/dist/main.js --source webcam --duration 20 --plain --mute
 
 ## 6. Roadmap to mobile (from the POC's goal: "run on any platform")
 
-| Target | Camera → `FrameSource` | Speech → `SpeechEngine` | Notes |
-|---|---|---|---|
-| iOS | `AVCaptureSession` still-image output | `AVSpeechSynthesizer` + ducking (`AVAudioSession`) | the `FrameSource` port is the whole camera story |
-| Android | `CameraX` ImageAnalysis → JPEG | `TextToSpeech` + `AUDIO_FOCUS_TRANSIENT` | foreground service for continuous capture |
-| Browser / PWA | `getUserMedia` on the client, or the server-side `webcam` source as shipped | **`speechSynthesis` — already shipped in `apps/web`** | the server holds the camera; captions stream over SSE |
-| Raspberry Pi kiosk | `v4l2` (already supported) | `espeak-ng` (already supported) | run `pnpm start -- --plain` headless |
+| Target             | Camera → `FrameSource`                                                      | Speech → `SpeechEngine`                               | Notes                                                 |
+| ------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
+| iOS                | `AVCaptureSession` still-image output                                       | `AVSpeechSynthesizer` + ducking (`AVAudioSession`)    | the `FrameSource` port is the whole camera story      |
+| Android            | `CameraX` ImageAnalysis → JPEG                                              | `TextToSpeech` + `AUDIO_FOCUS_TRANSIENT`              | foreground service for continuous capture             |
+| Browser / PWA      | `getUserMedia` on the client, or the server-side `webcam` source as shipped | **`speechSynthesis` — already shipped in `apps/web`** | the server holds the camera; captions stream over SSE |
+| Raspberry Pi kiosk | `v4l2` (already supported)                                                  | `espeak-ng` (already supported)                       | run `pnpm start -- --plain` headless                  |
 
 The web app is the second host and the pattern for a third: the camera→model
 pipeline, prompts and failure ladder are portable by construction; per-platform
@@ -394,33 +418,35 @@ work is limited to the two small interfaces plus UI.
 
 ## 7. Troubleshooting
 
-| Symptom | Cause & fix |
-|---|---|
-| `Ollama is not running at http://127.0.0.1:11434` | start Ollama (`ollama serve`), then `pnpm doctor` |
-| `Model "X" cannot read images` | pull the default: `ollama pull qwen3-vl:2b-instruct` |
-| `No frames arrived` (webcam) | wrong index → `pnpm devices`; macOS camera permission for your terminal app |
-| Speech silent | `pnpm doctor` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision |
-| Model replies with a chain of thought | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4 |
-| Every frame reads identical | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard |
-| `Unknown option "--"` | you passed flags without `run` + `--`; use `pnpm run start -- --once` |
-| Web page shows "waiting for the first frame" forever | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm doctor` |
-| Web captions appear but the browser is silent | click **Voice on** — browsers block `speechSynthesis` until a user gesture |
-| Camera still held after `Ctrl-C` on `pnpm web` | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID |
-| The next run hangs silently | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID |
+| Symptom                                              | Cause & fix                                                                                                                       |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `Ollama is not running at http://127.0.0.1:11434`    | start Ollama (`ollama serve`), then `pnpm run doctor`                                                                             |
+| `Model "X" cannot read images`                       | pull the default: `ollama pull qwen3-vl:2b-instruct`                                                                              |
+| `No frames arrived` (webcam)                         | wrong index → `pnpm devices`; macOS camera permission for your terminal app                                                       |
+| Speech silent                                        | `pnpm run doctor` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision |
+| Model replies with a chain of thought                | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4                 |
+| Every frame reads identical                          | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard                             |
+| `Unknown option "--"`                                | you passed flags without `run` + `--`; use `pnpm run start -- --once`                                                             |
+| Web page shows "waiting for the first frame" forever | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm run doctor`                  |
+| Web captions appear but the browser is silent        | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                        |
+| Camera still held after `Ctrl-C` on `pnpm web`       | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                               |
+| The next run hangs silently                          | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                 |
 
 ## 8. Documentation map
 
-| File | Answers |
-|---|---|
-| `AGENTS.md` | entry point for AI agents: commands, rules, gotchas |
-| `docs/REQUIREMENTS.md` | what was asked for, acceptance criteria, standing instructions |
-| `docs/ARCHITECTURE.md` | how it is built: data flow, packages, contracts, port to mobile |
-| `docs/DESIGN-DECISIONS.md` | why it is built this way (ADR-style, includes the traps) |
-| `docs/VERIFICATION.md` | what was tested, with real observed output, and how to re-run it |
-| `docs/BACKLOG.md` | suggested next work, ordered |
-| `docs/HANDOVER.md` | current state, open questions, gotchas that cost hours |
-| `docs/NAMING.md` | launch naming: rationale, availability evidence, brand vocabulary |
-| `task-plans/` | task-plan artifacts (`todo/` → `done/`) and the backlog index |
+| File                       | Answers                                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `AGENTS.md`                | entry point for AI agents: commands, rules, gotchas                                                                            |
+| `docs/REQUIREMENTS.md`     | what was asked for, acceptance criteria, standing instructions                                                                 |
+| `docs/ARCHITECTURE.md`     | how it is built: data flow, packages, contracts, port to mobile                                                                |
+| `docs/DESIGN-DECISIONS.md` | why it is built this way (ADR-style, includes the traps)                                                                       |
+| `docs/VERIFICATION.md`     | what was tested, with real observed output, and how to re-run it                                                               |
+| `docs/BACKLOG.md`          | suggested next work, ordered                                                                                                   |
+| `docs/HANDOVER.md`         | current state, open questions, gotchas that cost hours                                                                         |
+| `docs/BRANDING.md`         | brand system in use: AI ⇄ Eye rule, slogans, voice rules, vocabulary                                                           |
+| `docs/archive/NAMING.md`   | archived naming history: candidate research, availability evidence (2026-11-26)                                                |
+| `task-plans/`              | task-plan artifacts (`todo/` → `done/`) and the backlog index                                                                  |
+| `agents-instructions/`     | static agent guidance: tech stack, engineering patterns, architectural decisions, deliberate divergences from the org standard |
 
 ## 9. License
 

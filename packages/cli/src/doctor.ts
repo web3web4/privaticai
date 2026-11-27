@@ -5,7 +5,12 @@
  * looks like. Colour goes straight to stdout, piped output goes through the
  * logger so it interleaves sanely with the rest of the log.
  */
-import { checkEnvironment, createLogger, type CheckItem, type HealthReport } from '@web3web4/privatic-core';
+import {
+  checkEnvironment,
+  createLogger,
+  type CheckItem,
+  type HealthReport,
+} from '@web3web4/privatic-core';
 import type { Config } from './config.js';
 import { colorsEnabled, paint } from './terminal.js';
 

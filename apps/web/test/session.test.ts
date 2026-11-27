@@ -148,7 +148,11 @@ describe('WebSession commands', () => {
     await session.setMode('hazard');
     expect(engine.setMode).toHaveBeenCalledWith('hazard');
     expect(session.state().mode).toBe('hazard');
-    expect(events.at(-1)).toEqual({ type: 'mode', mode: 'hazard', question: ENV.PRIVATIC_QUESTION });
+    expect(events.at(-1)).toEqual({
+      type: 'mode',
+      mode: 'hazard',
+      question: ENV.PRIVATIC_QUESTION,
+    });
   });
 
   it('describeNow is one-shot and must not look like a mode change', async () => {

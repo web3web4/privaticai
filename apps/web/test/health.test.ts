@@ -79,8 +79,18 @@ describe('flattenHealth', () => {
       report({
         problems: 1,
         items: [
-          { status: 'problem', group: 'vision', text: 'Ollama is not answering.', hint: 'Start it with `ollama serve`.' },
-          { status: 'warn', group: 'ffmpeg', text: 'ffmpeg not found.', hint: 'Install it for camera capture.' },
+          {
+            status: 'problem',
+            group: 'vision',
+            text: 'Ollama is not answering.',
+            hint: 'Start it with `ollama serve`.',
+          },
+          {
+            status: 'warn',
+            group: 'ffmpeg',
+            text: 'ffmpeg not found.',
+            hint: 'Install it for camera capture.',
+          },
           { status: 'ok', group: 'runtime', text: 'Node v22.22.0' },
         ],
       }),
@@ -94,7 +104,10 @@ describe('flattenHealth', () => {
 
   it('keeps a hint-less warning as-is instead of appending " undefined"', () => {
     const dto = flattenHealth(
-      report({ problems: 1, items: [{ status: 'problem', group: 'model', text: 'Model missing.' }] }),
+      report({
+        problems: 1,
+        items: [{ status: 'problem', group: 'model', text: 'Model missing.' }],
+      }),
       false,
     );
     expect(dto.warnings).toEqual(['Model missing.']);

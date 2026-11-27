@@ -46,7 +46,9 @@ describe('JpegStreamParser', () => {
 
   it('discards leading garbage before the first SOI', () => {
     const { frames, parser } = collect();
-    parser.push(Buffer.concat([Buffer.from('--multipart/x-mixed-replace;boundary=x\n'), jpeg(3), jpeg(4)]));
+    parser.push(
+      Buffer.concat([Buffer.from('--multipart/x-mixed-replace;boundary=x\n'), jpeg(3), jpeg(4)]),
+    );
 
     expect(frames).toHaveLength(1);
     expect(frames[0]![0]).toBe(0xff);

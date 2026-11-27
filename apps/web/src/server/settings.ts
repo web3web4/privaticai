@@ -12,6 +12,7 @@
  *   privatic --source webcam --device 0 --interval 3   ->
  *   PRIVATIC_SOURCE=webcam PRIVATIC_DEVICE=0 PRIVATIC_INTERVAL=3 pnpm web
  */
+import { z } from 'zod';
 import { PREFERRED_MODEL } from '@web3web4/privatic-core';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
 import type { AssistMode } from '@web3web4/privatic-core/types';
@@ -40,39 +41,57 @@ export interface WebSettings {
 }
 
 /**
+ * Per-key schemas for the environment map. Every key `.catch()`es to its
+ * documented default: a bad value is ignored, never fatal — the same graceful
+ * fallback the CLI applies to env-derived settings, expressed once in Zod.
+ */
+const text = (fallback: string) => z.string().trim().min(1).catch(fallback);
+const number = (fallback: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() ? Number(v) : Number.NaN),
+    z.number().catch(fallback),
+  );
+
+const envSchema = z.object({
+  PRIVATIC_SOURCE: z.string().trim().toLowerCase().pipe(z.enum(WEB_SOURCE_KINDS)).catch('demo'),
+  PRIVATIC_DEVICE: text('').catch(''),
+  PRIVATIC_INTERVAL: number(5).transform((v) => Math.max(1, v)),
+  PRIVATIC_QUESTION: text('What is directly in front of me?'),
+  PRIVATIC_MODE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => (isAssistMode(v) ? v : 'guide'))
+    .catch('guide'),
+  PRIVATIC_HAZARD_EVERY: number(0).transform((v) => Math.max(0, Math.trunc(v))),
+  OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) => v.replace(/\/$/, '')),
+  OLLAMA_MODEL: text(PREFERRED_MODEL),
+  PRIVATIC_SPEAK: z
+    .string()
+    .trim()
+    .transform((v) => !/^(0|false|no|off)$/i.test(v))
+    .catch(true),
+});
+
+/**
  * Reads the environment. Pure, so the unit tests can hand in a fake `env`.
  *
  * Typed as a plain map rather than `NodeJS.ProcessEnv`: in Next's types
  * `NODE_ENV` is required there, which would force every test to invent it.
  * `process.env` still satisfies this.
  */
-export function readSettings(
-  env: Record<string, string | undefined> = process.env,
-): WebSettings {
-  const rawMode = (env.PRIVATIC_MODE ?? '').trim().toLowerCase();
-  const pick = (name: string, fallback: string): string => {
-    const v = env[name];
-    return v && v.trim() ? v.trim() : fallback;
-  };
-  const number = (name: string, fallback: number): number => {
-    const raw = env[name];
-    if (!raw) return fallback;
-    const v = Number(raw);
-    return Number.isFinite(v) ? v : fallback;
-  };
-  const rawSource = (env.PRIVATIC_SOURCE ?? '').trim().toLowerCase();
+export function readSettings(env: Record<string, string | undefined> = process.env): WebSettings {
+  const v = envSchema.parse(env);
   return {
-    sourceKind: WEB_SOURCE_KINDS.includes(rawSource as WebSourceKind)
-      ? (rawSource as WebSourceKind)
-      : 'demo',
-    device: pick('PRIVATIC_DEVICE', ''),
-    intervalSec: Math.max(1, number('PRIVATIC_INTERVAL', 5)),
-    question: pick('PRIVATIC_QUESTION', 'What is directly in front of me?'),
-    mode: isAssistMode(rawMode) ? rawMode : 'guide',
-    hazardCheckEvery: Math.max(0, Math.trunc(number('PRIVATIC_HAZARD_EVERY', 0))),
-    ollamaUrl: pick('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/$/, ''),
-    model: pick('OLLAMA_MODEL', PREFERRED_MODEL),
-    speakDefault: !/^(0|false|no|off)$/i.test((env.PRIVATIC_SPEAK ?? '').trim()),
+    sourceKind: v.PRIVATIC_SOURCE,
+    device: v.PRIVATIC_DEVICE,
+    intervalSec: v.PRIVATIC_INTERVAL,
+    question: v.PRIVATIC_QUESTION,
+    mode: v.PRIVATIC_MODE,
+    hazardCheckEvery: v.PRIVATIC_HAZARD_EVERY,
+    ollamaUrl: v.OLLAMA_URL,
+    model: v.OLLAMA_MODEL,
+    speakDefault: v.PRIVATIC_SPEAK,
   };
 }
 

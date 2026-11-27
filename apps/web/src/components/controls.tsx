@@ -21,11 +21,11 @@ export function Controls({ hud }: { hud: Hud }) {
   };
 
   return (
-    <div className="controls">
-      <div className="control-row">
+    <div className="flex flex-col items-start gap-[0.6rem]">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="primary"
+          className="border-accent bg-accent font-[650] text-[#06121f]"
           onClick={() => hud.setRunning(!running)}
           disabled={!hud.connected}
         >
@@ -36,7 +36,7 @@ export function Controls({ hud }: { hud: Hud }) {
         </button>
         <button
           type="button"
-          className={hud.speech.speak ? 'is-on' : ''}
+          className={hud.speech.speak ? 'border-ok text-ok' : ''}
           aria-pressed={hud.speech.speak}
           onClick={hud.toggleMute}
         >
@@ -44,11 +44,12 @@ export function Controls({ hud }: { hud: Hud }) {
         </button>
       </div>
 
-      <form className="ask" onSubmit={submitQuestion}>
+      <form className="flex w-[min(460px,100%)] items-center gap-2" onSubmit={submitQuestion}>
         <label htmlFor="question">Ask</label>
         <input
           id="question"
           type="text"
+          className="min-w-0 flex-1"
           value={question}
           placeholder={hud.state?.question ?? 'What is directly in front of me?'}
           onChange={(e) => setQuestion(e.target.value)}
@@ -59,10 +60,10 @@ export function Controls({ hud }: { hud: Hud }) {
       </form>
 
       {hud.speechSupported ? (
-        <details className="speech-settings">
+        <details className="w-full [&>summary]:min-h-[40px] [&>summary]:cursor-pointer [&>summary]:text-muted">
           <summary>Voice settings</summary>
-          <div className="speech-grid">
-            <label>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-[0.6rem] pt-2">
+            <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
               Rate
               <input
                 type="range"
@@ -72,9 +73,11 @@ export function Controls({ hud }: { hud: Hud }) {
                 value={hud.speech.rate}
                 onChange={(e) => hud.updateSpeech({ rate: Number(e.target.value) })}
               />
-              <span className="mono">{hud.speech.rate.toFixed(2)}×</span>
+              <span className="font-mono text-[0.75rem] text-muted">
+                {hud.speech.rate.toFixed(2)}×
+              </span>
             </label>
-            <label>
+            <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
               Pitch
               <input
                 type="range"
@@ -84,9 +87,11 @@ export function Controls({ hud }: { hud: Hud }) {
                 value={hud.speech.pitch}
                 onChange={(e) => hud.updateSpeech({ pitch: Number(e.target.value) })}
               />
-              <span className="mono">{hud.speech.pitch.toFixed(2)}</span>
+              <span className="font-mono text-[0.75rem] text-muted">
+                {hud.speech.pitch.toFixed(2)}
+              </span>
             </label>
-            <label>
+            <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
               Voice
               <select
                 value={hud.speech.voice}
@@ -103,7 +108,7 @@ export function Controls({ hud }: { hud: Hud }) {
           </div>
         </details>
       ) : (
-        <p className="muted">This browser has no speech engine; captions only.</p>
+        <p className="m-0 text-muted">This browser has no speech engine; captions only.</p>
       )}
     </div>
   );

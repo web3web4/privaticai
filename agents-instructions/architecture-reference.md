@@ -1,0 +1,60 @@
+# Architecture & Stack Reference
+
+> Only read this file when the task involves tech stack choices, new dependencies, or architectural decisions. Do NOT parse this every session.
+>
+> This file is the **constraint summary**. The reasoning and the measurements live in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) and [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md) — read those before contradicting anything here.
+
+## Tech Stack
+
+- **Monorepo**: pnpm workspaces + Turborepo. Three packages: `packages/core` (library), `packages/cli` (terminal host), `apps/web` (Next.js host).
+- **Language**: TypeScript everywhere, `strict` + `noUncheckedIndexedAccess`. `apps/web` adds `jsx: react-jsx`.
+- **Backend / runtime**: Node >= 20.9. `packages/core` is a plain library — no framework, no server of its own.
+- **Frontend**: Next.js 16 App Router + React 19, **Tailwind CSS v4** (PostCSS plugin `@tailwindcss/postcss`; design tokens in `@theme` inside `apps/web/src/app/globals.css`, component styling as utility classes; `color-scheme: dark`). Element-level accessibility rules (focus rings, 44px controls, `kbd`, reduced motion) stay in `@layer base`. Server-side modules use **extensionless** relative imports; the Vitest suite under `apps/web/test` uses `.js` specifiers. That asymmetry is required by Turbopack.
+- **Inference**: local Ollama **`/api/generate`** (`stream: false`, base64 JPEG in `images`, `think: false`, `keep_alive` `'3m'` by default / `'5m'` from both hosts, `num_predict` plus a thinking reserve). Plain-text answer, JSON only at the API boundary. No cloud API. Deliberately _not_ `/api/chat` — see D3/D4/D5 and the comment at `packages/core/src/vision/ollama.ts:186`.
+- **Frame capture**: `ffmpeg` as a spawned child process writing JPEG to stdout; discovered from `FFMPEG_PATH`, then the well-known Homebrew/system paths, then `PATH` (`packages/core/src/sources/ffmpeg.ts`).
+- **Testing**: Vitest, one config per package, all three `environment: 'node'` (136 + 40 + 118 tests). `packages/core` sets `isolate: true` because vision stubs bind ephemeral ports. `apps/web` has **no jsdom on purpose** — React components are tested through the pure logic in `labels.ts`, and `speech.ts` only touches `window.speechSynthesis`, which its test stubs.
+- **Speech**: OS engines in core (`say` / PowerShell / `espeak-ng` / `speech-dispatcher`), `speechSynthesis` in the browser.
+- **Deployment**: none. Local-first by requirement R1: no account, no telemetry, no external API. The web server binds `127.0.0.1`.
+- **Linting**: ESLint 9 flat config (`eslint.config.mjs`) + Prettier at the root — `pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check`. Markdown is linted by markdownlint-cli2 (`pnpm lint:md`), workflows by `actionlint`. CI runs all of them.
+- **Validation**: Zod in both hosts — the web server validates every request body and every env setting (`apps/web/src/server/http.ts`, `settings.ts`), the CLI validates every env value through a schema (`packages/cli/src/config.ts`). CLI argv parsing stays hand-rolled and strict so bad flags exit 2 with the generated help text; the `FLAGS` table still drives `helpText()` (rule 6 in [`AGENTS.md`](../AGENTS.md)). Core itself stays validation-free.
+
+## Divergences from the org preferred stack
+
+Adopted as of the standards-alignment change (see `task-plans/done/features/2026-11-27-0741-adopt-web3web4-standards-full.md`): `dotenv-cli` env loading, ESLint + Prettier, Zod boundary validation, Tailwind CSS, markdownlint, and a full CI quality matrix.
+
+Remaining, each with a reason:
+
+- **No Supabase / no cloud DB / no auth** — applicable-later. Local-first operation is a requirement (`docs/REQUIREMENTS.md` R1); the current application has no accounts. The project is local-first, not local-only: revisit when accounts are actually specced.
+- **No Vercel deployment** — applicable-later. There is no deployment target (R1: runs on the user's own machine, binds `127.0.0.1`); the org deploy pattern only makes sense once a hosted surface exists.
+- **No Playwright e2e** — applicable-later. The HUD is verified locally with a built server plus DOM checks; camera-dependent flows cannot run headless in CI without a synthetic source, and `--demo` covers the pipeline.
+- **Shared ESLint preset pending publication** — the org config `@web3web4/eslint-config` is not published yet, so `eslint.config.mjs` in this repo _is_ the shared config; switch it to `extends` the preset the moment it exists on npm.
+- **No Husky pre-commit hooks** — the org template lists Husky as an optional example; CI enforces every gate, and this repo's gates run in well under a minute there.
+- **`local-llm` standard not adopted** — opt-in and not applicable to this repo. `engineering-standards/local-llm.md` governs how coding _agents_ delegate reasoning to a local endpoint on the developer's machine; privaticai's product _is_ a local-LLM application and its agent-side work (typed contracts, doc-embedded prompts) is already compliant. Installing `local-llm-delegation` would change the skills-drift workflow's `skills:` input for no repo benefit; it stays a per-machine choice (documented in `README.md`).
+
+## Standard Engineering Patterns
+
+- **Env Variables**: org standard `dotenv-cli`. A single root `.env.local` (ignored, documented by root `.env.example`) is loaded by the host wrapper scripts via `dotenv -e ../../.env.local`; shell environment wins over the file, missing file is tolerated. The root `demo`/`start`/`once` scripts stay unwrapped because `pnpm run <script> -- --flag` injects a literal `--` that `loadConfig` filters. Env _values_ are schema-validated (Zod) in each host before use.
+- **Dependencies**: `packages/core` has exactly **one** runtime dependency, `sharp`. That number is what makes the mobile port a port instead of a rewrite (D14). Never raise it without saying so in the PR. Hosts may take dependencies; say so.
+- **Process ownership**: `packages/core` owns no process concerns — no `process.exit`, no signal handlers, no stdout writing, no `console.log` (only `logger.ts`'s default sink). Each host installs its own shutdown.
+- **Logging**: use `createLogger()` in `packages/core/src/logger.ts`; `redactUrl()` in `packages/core/src/sources/ffmpeg.ts` strips URL credentials. `--plain` never changes the log level (D12).
+- **Adding an assist mode**: exactly two edits — the `AssistMode` union and one `MODES` entry. Everything else (key bindings, tab order, CLI help, CLI keys, web mode bar) is derived (D15/D16). Never add `if (mode === …)` in a host.
+- **UI data flow**: `state.settings.*` is startup config; `stats.*` is pushed with every event. Anything the user can change at runtime must be read from `stats`.
+
+## Key Architectural Decisions
+
+Full list in [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md) (D1–D29). The ones an agent is most likely to trip over:
+
+- **D1** — analyse the newest frame, never queue frames. Stale narration is worse than no narration.
+- **D2** — one `FrameSource` contract; every shipped source is something the machine reaches directly (`webcam`, `file`, `demo`). No network cameras (D28).
+- **D3/D4** — chain-of-thought must never reach the speaker; `thinking_budget` is advisory, so a second guard is required wherever model text is emitted.
+- **D6/D13** — high-priority hazards bypass fuzzy de-duplication, but exact-key suppression and the minimum speech gap still apply when de-duplication is enabled; the background hazard pass is silent on "nothing".
+- **D10** — interrupting speech kills only our own child process. Never `killall` a speech engine: it silences other apps, including VoiceOver.
+- **D19/D20** — the engine is a library and hosts are interchangeable; `checkEnvironment()` returns a report and hosts decide how to render it.
+- **D21** — one engine per process, cached on `globalThis`; the whole server process owns the camera.
+- **D23/D24** — server→browser is SSE, browser→server is POST; speech stays in the browser.
+- **D26** — `describeNow(mode?)` is one-shot and must not emit a `mode` event; only `setMode()` is sticky.
+
+## Pre-commit & CI
+
+- **CI**: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in parallel on push and PR. [`.github/workflows/standards.yml`](../.github/workflows/standards.yml) runs the shared web3web4 standards (`skills-drift`, `agents-md`), `markdownlint` and `actionlint`. The same commands are local gates and are listed under `## Commands` in [`AGENTS.md`](../AGENTS.md).
+- **Markdown**: `pnpm lint:md` (markdownlint-cli2, config `.markdownlint-cli2.jsonc`, honours `.gitignore`) gates all Markdown in CI.

@@ -180,7 +180,11 @@ describe('json helpers', () => {
 
 describe('readJson', () => {
   const post = (body: string, type = 'application/json') =>
-    new Request('http://x/api/command', { method: 'POST', body, headers: { 'content-type': type } });
+    new Request('http://x/api/command', {
+      method: 'POST',
+      body,
+      headers: { 'content-type': type },
+    });
 
   it('returns the parsed object', async () => {
     expect(await readJson(post('{"type":"run","run":true}'))).toEqual({ type: 'run', run: true });

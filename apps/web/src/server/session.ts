@@ -133,9 +133,7 @@ export class WebSession {
     // ffmpeg is only mandatory for the live camera; the other sources fail
     // loudly on their own, and demo/file must work on a machine without it.
     const needFfmpeg = s.sourceKind === 'webcam';
-    const bin: Binaries | null = needFfmpeg
-      ? await findFfmpeg().catch(() => null)
-      : null;
+    const bin: Binaries | null = needFfmpeg ? await findFfmpeg().catch(() => null) : null;
     if (needFfmpeg && !bin) {
       throw new Error('ffmpeg was not found — install it or set FFMPEG_PATH');
     }

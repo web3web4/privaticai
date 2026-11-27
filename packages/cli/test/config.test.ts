@@ -53,7 +53,9 @@ describe('loadConfig: source and device', () => {
   it('accepts every documented source', () => {
     for (const source of SOURCES) {
       // `file` needs a folder (checked by finishConfig), so pair it with one.
-      const cfg = loadConfig(source === 'file' ? ['--source', source, '--device', './shots'] : ['--source', source]);
+      const cfg = loadConfig(
+        source === 'file' ? ['--source', source, '--device', './shots'] : ['--source', source],
+      );
       expect(cfg.source).toBe(source);
     }
   });
@@ -269,12 +271,30 @@ describe('environment variables', () => {
 
   it('lets the command line win over the environment', () => {
     process.env.OLLAMA_URL = 'http://env-host:11434';
-    expect(loadConfig(['--ollama', 'http://flag-host:11434']).ollamaUrl).toBe('http://flag-host:11434');
+    expect(loadConfig(['--ollama', 'http://flag-host:11434']).ollamaUrl).toBe(
+      'http://flag-host:11434',
+    );
   });
 
   it('tolerates a broken numeric env value by using the default', () => {
     process.env.PRIVATIC_THINKING_RESERVE = 'lots';
     expect(Number.isFinite(bare().thinkingReserve)).toBe(true);
+  });
+
+  it('falls back to the documented default for every bad env value', () => {
+    // The env schema `.catch()`es each key; nothing here may throw or leak
+    // a NaN into the config.
+    process.env.PRIVATIC_THINKING_RESERVE = ' ';
+    process.env.PRIVATIC_THINKING_BUDGET = '-';
+    process.env.PRIVATIC_QUESTION = '   ';
+    expect(bare().thinkingReserve).toBe(512);
+    expect(bare().thinkingBudget).toBe(0);
+    expect(bare().question).toBe('   ');
+  });
+
+  it('accepts a well-formed numeric env value', () => {
+    process.env.PRIVATIC_THINKING_BUDGET = '1024';
+    expect(bare().thinkingBudget).toBe(1024);
   });
 
   it('reads only the documented names, and nothing else', () => {
