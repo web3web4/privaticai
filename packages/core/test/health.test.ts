@@ -16,6 +16,7 @@ import type { CheckItem, CheckStatus, HealthOptions } from '../src/tools/health.
 import type { Binaries, VideoDevice } from '../src/sources/ffmpeg.js';
 import type { SpeechEngine } from '../src/audio/speech.js';
 import type { SpeechVoice } from '../src/audio/languages.js';
+import type { LocalTashkeelStatus } from '../src/vision/ichkilTashkeel.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
 /* ------------------------------------------------------------------------ *
@@ -33,6 +34,8 @@ const ffmpeg = vi.hoisted(() => ({
 
 const speech = vi.hoisted(() => ({ detect: vi.fn() }));
 
+const voweller = vi.hoisted(() => ({ status: vi.fn() }));
+
 vi.mock('../src/sources/ffmpeg.js', () => ({
   findFfmpeg: ffmpeg.find,
   ffmpegVersion: ffmpeg.version,
@@ -41,6 +44,20 @@ vi.mock('../src/sources/ffmpeg.js', () => ({
 }));
 
 vi.mock('../src/audio/speech.js', () => ({ detectSpeechEngine: speech.detect }));
+
+vi.mock('../src/vision/ichkilTashkeel.js', () => ({ localTashkeelStatus: voweller.status }));
+
+/** The local voweller as a healthy machine has it: installed, not yet loaded. */
+function vowellerState(over: Partial<LocalTashkeelStatus> = {}): LocalTashkeelStatus {
+  return {
+    installed: true,
+    ready: false,
+    failed: false,
+    loading: false,
+    detail: '',
+    ...over,
+  };
+}
 
 /** Fake `say`-style engine; `speak` is never called by a health check. */
 function engine(id = 'say', voices: SpeechVoice[] = ENGLISH_VOICES): SpeechEngine {
@@ -58,7 +75,7 @@ const ENGLISH_VOICES: SpeechVoice[] = [
 
 interface TagsReply {
   status?: number;
-  models?: string[];
+  models?: (string | { name: string; capabilities?: string[] })[];
 }
 
 class StubTags {
@@ -84,12 +101,21 @@ class StubTags {
     this.reply = { models };
   }
 
+  /** Same, with the server's own capability list for each model. */
+  hasCapabilities(...models: { name: string; capabilities?: string[] }[]): void {
+    this.reply = { models };
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     for await (const _chunk of req) void _chunk; // drain
     this.urls.push(req.url ?? '');
     this.authorized.push(req.headers.authorization !== undefined);
     res.writeHead(this.reply.status ?? 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ models: (this.reply.models ?? []).map((name) => ({ name })) }));
+    res.end(
+      JSON.stringify({
+        models: (this.reply.models ?? []).map((m) => (typeof m === 'string' ? { name: m } : m)),
+      }),
+    );
   }
 
   async close(): Promise<void> {
@@ -144,6 +170,7 @@ beforeEach(async () => {
   previousSink = setLogSink(() => {});
   tags = await StubTags.start();
   healthy();
+  voweller.status.mockReturnValue(vowellerState());
 });
 
 afterEach(async () => {
@@ -169,10 +196,10 @@ describe('report shape', () => {
     expect(report.checkedAt).toBeGreaterThanOrEqual(before);
   });
 
-  it('groups the lines ffmpeg -> ollama -> speech', async () => {
+  it('groups the lines ffmpeg -> ollama -> speech -> tashkeel', async () => {
     const { items } = await checkEnvironment(options());
     const seen = [...new Set(items.map((i) => i.group))];
-    expect(seen).toEqual(['ffmpeg', 'ollama', 'speech']);
+    expect(seen).toEqual(['ffmpeg', 'ollama', 'speech', 'tashkeel']);
     expect(items.length).toBeGreaterThanOrEqual(4);
   });
 
@@ -308,6 +335,23 @@ describe('ollama', () => {
     expect(candidates.hint).toMatch(/--model/);
   });
 
+  it('believes the server over its own name table', async () => {
+    // The table calls `gemma3:4b` vision-capable; this server says it is not.
+    tags.hasCapabilities(
+      { name: 'future-vision:1', capabilities: ['completion', 'vision'] },
+      { name: 'gemma3:4b', capabilities: ['completion'] },
+    );
+    const { items } = await checkEnvironment(options({ model: 'pixtral' }));
+    expect(find(items, /is not pulled/).status).toBe('problem');
+    const candidates = find(items, /vision models already here/);
+    expect(candidates.text).toContain('future-vision:1');
+    expect(candidates.text).not.toContain('gemma3:4b');
+
+    tags.hasCapabilities({ name: 'future-vision:1', capabilities: ['completion', 'vision'] });
+    const own = await checkEnvironment(options({ model: 'future-vision:1' }));
+    expect(find(own.items, /model future-vision:1 is present/).status).toBe('ok');
+  });
+
   it('recommends the preferred model when the server has nothing usable', async () => {
     tags.has('llama3.2:3b');
     const { items } = await checkEnvironment(options({ model: 'qwen3-vl:2b-instruct' }));
@@ -414,6 +458,44 @@ describe('speech', () => {
 /* ------------------------------------------------------------------------ *
  * Model classification (pure)
  * ------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------------ *
+ * Arabic voweller
+ * ------------------------------------------------------------------------ */
+
+describe('local Arabic voweller', () => {
+  it('reports the installed engine without loading it', async () => {
+    const { items } = await checkEnvironment(options());
+    expect(group(items, 'tashkeel')).toHaveLength(1);
+    expect(status(items, /voweller/)).toBe('ok');
+    expect(find(items, /voweller/).text).toContain('loaded on the first Arabic run');
+  });
+
+  it('suggests installing the package when it is missing', async () => {
+    voweller.status.mockReturnValue(vowellerState({ installed: false }));
+    const { items } = await checkEnvironment(options());
+    expect(status(items, /voweller/)).toBe('warn');
+    expect(find(items, /voweller/).hint).toContain('ichkil');
+    // A missing optional engine is a suggestion, never a reason to refuse to run.
+    expect(checkEnvironment(options()).then((r) => r.problems)).resolves.toBe(0);
+  });
+
+  it('says so when a load failed, and keeps the text-model fallback in the line', async () => {
+    voweller.status.mockReturnValue(
+      vowellerState({ ready: false, failed: true, detail: 'onnx missing' }),
+    );
+    const { items } = await checkEnvironment(options());
+    const item = find(items, /voweller/);
+    expect(item.status).toBe('warn');
+    expect(item.text).toContain('onnx missing');
+  });
+
+  it('stays silent when a text model is the chosen engine', async () => {
+    const { items } = await checkEnvironment(options({ tashkeelEngine: 'llm' }));
+    expect(group(items, 'tashkeel')).toHaveLength(0);
+    expect(voweller.status).not.toHaveBeenCalled();
+  });
+});
 
 describe('isVisionModel', () => {
   it('accepts the tags of known vision families', () => {

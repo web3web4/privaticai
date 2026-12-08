@@ -9,8 +9,10 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
+import type { ModelInfo, TashkeelEngine } from '@web3web4/privatic-core/types';
 import { connectionAdvice } from '../shared/connection';
-import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
+import { WEB_SOURCE_KINDS, type TashkeelLocalDto, type WebSourceKind } from '../shared/protocol';
 import { useHud } from './use-hud';
 import { useSources } from './use-sources';
 
@@ -140,71 +142,262 @@ function Note({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted
   );
 }
 
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * Warning for the model in use when the server says it cannot take an image.
+ *
+ * The server's own `capabilities` beat the name table, so this is the one place
+ * the page can promise the failure instead of guessing from the tag. An unknown
+ * flag stays quiet: a server that does not report capabilities must not stop a
+ * working model.
+ */
+function visionWarning(models: ModelInfo[], current: string | undefined): ReactNode {
+  if (!current) return null;
+  const chosen = models.find((m) => m.name === current);
+  if (!chosen || chosen.vision !== false) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-[0.75rem] text-muted">{label}</span>
-      <span className="break-words text-[0.85rem] font-[600]">{children}</span>
-    </div>
+    <Note tone="warn">
+      <code>{current}</code> is a text-only model: it cannot take an image, so every frame fails.
+      Choose a vision model, or use this one as the vowelling model below.
+    </Note>
   );
 }
 
 /**
- * The Arabic vowelling pass: whether it runs, and which model does it.
+ * The Arabic vowelling pass: whether it runs, and what does it.
  *
  * This is the only place the page answers "is the text I hear actually voweled".
- * The pass is fixed at startup, so the values come from the startup snapshot and
- * are labelled as such; the page does not offer a switch it cannot honour.
+ * Every control here takes effect on the next Arabic sentence. The two engines
+ * are a chain, not a choice of one: whichever is not selected stays as the
+ * fallback, and an unvoweled sentence is still spoken when both fail.
  */
 function TashkeelSection({
   enabled,
   model,
+  engine,
+  local,
   installed,
-  modelsError,
+  onToggle,
+  onSelect,
+  onEngine,
 }: {
   enabled: boolean;
   model: string;
-  installed: string[] | null;
-  modelsError: string | null;
+  engine: TashkeelEngine;
+  local: TashkeelLocalDto;
+  installed: ModelInfo[] | null;
+  onToggle: (on: boolean) => void;
+  onSelect: (model: string) => void;
+  onEngine: (engine: TashkeelEngine) => void;
 }) {
-  const missing = installed !== null && !installed.includes(model);
+  const missing = installed !== null && !installed.some((m) => m.name === model);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = field(event, 'tashkeelModel');
+    if (next) onSelect(next);
+  }
+
+  function chooseEngine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = field(event, 'tashkeelEngine');
+    if (next === 'ichkil' || next === 'llm') onEngine(next);
+  }
+
   return (
     <Section
       title="Arabic pronunciation"
       description="A second text-only pass adds the short vowels, shadda and hamza writing that make an Arabic sentence pronounceable."
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Labelled label="Status">
-          {enabled ? (
-            <span className="text-ok">On for Arabic</span>
-          ) : (
-            <span className="text-warn">Off</span>
-          )}
-        </Labelled>
-        <Labelled label="Vowelling model">
-          <span className="font-mono text-[0.8rem]">{model}</span>
-        </Labelled>
+      <div className="flex flex-col gap-2">
+        <span className="text-[0.75rem] text-muted">Status</span>
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[0.85rem]">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={enabled}
+            onChange={(event) => onToggle(event.currentTarget.checked)}
+          />
+          <span className="font-[600]">{enabled ? 'On for Arabic' : 'Off'}</span>
+        </label>
       </div>
+
+      <form onSubmit={chooseEngine} className="flex flex-col gap-2" key={engine}>
+        <label htmlFor="tashkeelEngine" className="text-[0.8rem] font-[600]">
+          Vowelled by
+        </label>
+        <select name="tashkeelEngine" id="tashkeelEngine" defaultValue={engine}>
+          <option value="ichkil">Local vowelling model &mdash; no camera delay, no Ollama</option>
+          <option value="llm">Text model through Ollama</option>
+        </select>
+        <div>
+          <button type="submit">Vowel with this</button>
+        </div>
+      </form>
+
+      <div className="flex flex-col gap-2" key={model}>
+        <label htmlFor="tashkeelModel" className="text-[0.8rem] font-[600]">
+          {engine === 'ichkil' ? 'Fallback vowelling model' : 'Vowelling model'}
+        </label>
+        <form onSubmit={submit} className="flex flex-col gap-2">
+          <input
+            type="text"
+            name="tashkeelModel"
+            id="tashkeelModel"
+            list="tashkeel-model-names"
+            placeholder="command-r7b-arabic"
+            defaultValue={model}
+          />
+          <datalist id="tashkeel-model-names">
+            {(installed ?? []).map((model) => (
+              <option key={model.name} value={model.name} />
+            ))}
+          </datalist>
+          <div>
+            <button type="submit">Use model</button>
+          </div>
+        </form>
+      </div>
+
       {!enabled && (
         <Note>
-          Arabic is spoken exactly as the vision model writes it. Set{' '}
-          <code>PRIVATIC_TASHKEEL=1</code> before starting the server to add the pass.
+          Arabic is spoken exactly as the vision model writes it. Turn the switch on to add the
+          pass; it then applies to the next Arabic sentence.
+        </Note>
+      )}
+
+      {enabled && engine === 'ichkil' && !local.installed && (
+        <Note tone="warn">
+          The local vowelling model is not installed on this machine, so Arabic falls back to{' '}
+          <code>{model}</code>. Install it in the repo with{' '}
+          <code>pnpm --filter @web3web4/privatic-core add ichkil</code> and restart this server. The
+          first Arabic sentence after that downloads about 22 MB once.
+        </Note>
+      )}
+      {enabled && engine === 'ichkil' && local.installed && local.loading && (
+        <Note>
+          The local vowelling model is loading; the first Arabic sentence may take a moment.
+        </Note>
+      )}
+      {enabled && engine === 'ichkil' && local.failed && (
+        <Note tone="warn">
+          The local vowelling model could not start{local.detail ? `: ${local.detail}` : ''}. Arabic
+          falls back to <code>{model}</code>.
+        </Note>
+      )}
+      {enabled && engine === 'ichkil' && local.ready && (
+        <Note>
+          The local vowelling model is loaded and answers in a few milliseconds. Hazard warnings
+          skip the pass, so they stay fast.
         </Note>
       )}
       {enabled && missing && (
         <Note tone="warn">
-          <code>{model}</code> is not installed at this address, so every Arabic sentence is spoken
-          as written. Install it with <code>ollama pull {model}</code>, or point{' '}
-          <code>PRIVATIC_TASHKEEL_MODEL</code> at a model you have.
+          <code>{model}</code> is not installed at this address
+          {engine === 'ichkil' && local.ready
+            ? ', so a sentence the local model cannot vowel is spoken as written.'
+            : ', so every Arabic sentence is spoken as written.'}{' '}
+          Install it with <code>ollama pull {model}</code>, or choose a model you have.
         </Note>
       )}
-      {enabled && !missing && !modelsError && (
+      {enabled && !missing && engine === 'ichkil' && local.ready && (
         <Note>
           Applied to Arabic sentences before they are spoken, and the words are kept in place even
           if the pass answers badly. Hazard warnings skip it, so they stay fast. Other languages are
-          unaffected.
+          unaffected. This model is only asked when the local vowelling model cannot answer.
         </Note>
       )}
+      {enabled && !missing && !(engine === 'ichkil' && local.ready) && (
+        <Note>
+          Applied to Arabic sentences before they are spoken, and the words are kept in place even
+          if the pass answers badly. Hazard warnings skip it, so they stay fast. Other languages are
+          unaffected. A model trained for Arabic, such as <code>command-r7b-arabic</code> or{' '}
+          <code>aya-expanse:8b</code>, vowels more accurately than a general one.
+        </Note>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Which settings this machine remembers, and the two ways of forgetting them.
+ *
+ * The server's file is shared by every browser and by the command line, so
+ * forgetting it is one action; what a browser holds on its own — the voice
+ * choice, the endpoint and its token — is another, and one must not do the
+ * other's job.
+ */
+function MemorySection({
+  file,
+  speak,
+  onSpeak,
+  onReset,
+  onClearBrowser,
+}: {
+  file: string | null;
+  speak: boolean;
+  onSpeak: (on: boolean) => void;
+  onReset: () => void;
+  onClearBrowser: () => void;
+}) {
+  function reset() {
+    if (
+      !window.confirm(
+        'Forget every setting chosen on this page and go back to the values the server started with? The next start uses them too.',
+      )
+    ) {
+      return;
+    }
+    onReset();
+  }
+
+  function clearBrowser() {
+    if (
+      !window.confirm('Forget what this browser remembers: the voice choices and the endpoint?')
+    ) {
+      return;
+    }
+    onClearBrowser();
+  }
+
+  return (
+    <Section
+      title="Remembered settings"
+      description="Every change made on this page is kept on the machine that runs the server, so the next start behaves the same way."
+    >
+      <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[0.85rem]">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={speak}
+          onChange={(event) => onSpeak(event.currentTarget.checked)}
+        />
+        <span className="font-[600]">Read sentences out loud by default</span>
+      </label>
+      <Note>
+        This is the default for a browser that has never chosen. A browser whose own Voice toggle
+        you have used keeps its own choice until you clear what it remembers, below.
+      </Note>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <button type="button" onClick={reset} disabled={!file}>
+          Reset to server defaults
+        </button>
+        <span className="text-[0.75rem] text-muted">
+          {file
+            ? 'Deletes every remembered value and starts from the environment the server was launched with.'
+            : 'Remembering is switched off, so there is nothing to reset.'}
+        </span>
+      </div>
+      {file && <p className="mt-2 mb-0 break-all font-mono text-[0.75rem] text-muted">{file}</p>}
+
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <button type="button" onClick={clearBrowser}>
+          Clear this browser&rsquo;s settings
+        </button>
+        <span className="text-[0.75rem] text-muted">
+          Forgets the voice choices and the model address and token held in this browser tab.
+        </span>
+      </div>
     </Section>
   );
 }
@@ -364,13 +557,20 @@ export function SettingsForm() {
             />
             <datalist id="model-names">
               {(sources.models ?? []).map((model) => (
-                <option key={model} value={model} />
+                <option
+                  key={model.name}
+                  value={model.name}
+                  label={
+                    model.vision === false ? `${model.name} — cannot take an image` : undefined
+                  }
+                />
               ))}
             </datalist>
             {sources.modelsError && <Note tone="warn">{sources.modelsError}</Note>}
             {!sources.modelsError && sources.models && sources.models.length === 0 && (
               <Note>No model is installed at this address yet.</Note>
             )}
+            {visionWarning(sources.models, runtime?.model)}
             <div>
               <button type="submit">Use model</button>
             </div>
@@ -384,12 +584,16 @@ export function SettingsForm() {
         </div>
       </Section>
 
-      {hud.state && (
+      {hud.state && runtime && (
         <TashkeelSection
-          enabled={hud.state.settings.tashkeel}
-          model={hud.state.settings.tashkeelModel}
+          enabled={runtime.tashkeel}
+          model={runtime.tashkeelModel}
+          engine={runtime.tashkeelEngine}
+          local={runtime.tashkeelLocal}
           installed={sources.models}
-          modelsError={sources.modelsError}
+          onToggle={(on) => void hud.setTashkeel(on)}
+          onSelect={(model) => void hud.setTashkeelModel(model)}
+          onEngine={(engine) => void hud.setTashkeelEngine(engine)}
         />
       )}
 
@@ -471,6 +675,32 @@ export function SettingsForm() {
             {sources.recordPath}
           </p>
         )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const rows = Number(field(event, 'rows'));
+            if (Number.isInteger(rows) && rows >= 1) void hud.setHistoryLimit(rows);
+          }}
+          className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4"
+          key={runtime?.historyLimit}
+        >
+          <div className="flex min-w-[9rem] flex-col gap-2">
+            <label htmlFor="rows" className="text-[0.8rem] font-[600]">
+              Keep the last N analyses
+            </label>
+            <input
+              type="number"
+              name="rows"
+              id="rows"
+              min={1}
+              max={HISTORY_LIMIT_MAX}
+              step={1}
+              defaultValue={runtime?.historyLimit ?? ''}
+            />
+          </div>
+          <button type="submit">Save limit</button>
+        </form>
+        <Note>Older analyses are dropped when the record passes this number.</Note>
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <button type="button" onClick={() => void clearRecord()} disabled={!runtime?.recording}>
             Delete the record
@@ -482,6 +712,14 @@ export function SettingsForm() {
           </span>
         </div>
       </Section>
+
+      <MemorySection
+        file={runtime?.settingsFile ?? null}
+        speak={runtime?.speak ?? false}
+        onSpeak={(on) => void hud.setSpeakDefault(on)}
+        onReset={() => void hud.resetStoredSettings()}
+        onClearBrowser={() => void hud.clearBrowserSettings()}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one s
 - **`packages/core`** (`@web3web4/privatic-core`) — the engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.**
 - **`packages/cli`** (`privaticai`) — terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`.
 - **`packages/history`** (`@web3web4/privatic-history`) — the analysis record: every processed frame with the exact input and the output text, in a local SQLite file through `node:sqlite`. **Zero runtime dependencies.** Recording is opt-in and both hosts write the same store.
+- **`packages/settings`** (`@web3web4/privatic-settings`) — the setup: every setting the web page can change, in `~/.privatic/settings.db`, one row per key, also through `node:sqlite`. **Zero runtime dependencies.** Both hosts read it, so the setup is the same in the terminal and the browser.
 - **`apps/web`** (`@web3web4/privatic-web`) — Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`.
 
 The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
@@ -23,7 +24,7 @@ Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 589 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
+The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 669 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
 
 ## Project Type
 
@@ -33,7 +34,7 @@ The POC is complete and runs end to end on macOS arm64 (see "Verified Environmen
 
 See [`agents-instructions/architecture-reference.md`](agents-instructions/architecture-reference.md) for tech stack, engineering patterns, and architectural decisions. Only read that file when the task involves stack choices, new dependencies, or architecture.
 
-The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D34, including the traps).
+The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D37, including the traps).
 
 ## Development Rules
 
@@ -42,10 +43,11 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 - **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
 - **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode bar are all derived from it. Never add an `if (mode === …)` branch in a host.
 - **One-shot vs sticky mode**: `engine.describeNow(modeOverride)` does **not** change the standing mode and must not emit a `mode` event; only `setMode()` does. `apps/web/test/session.test.ts` locks this.
+- **The setup**: precedence is **flag > stored > environment**, in both hosts (`docs/DESIGN-DECISIONS.md` D36). `.env.local` is the first-run default; once the page has stored a value it wins, and `PRIVATIC_SETTINGS=0` is the only way back to the environment. A flag the user typed must never be undone by a stored row — a flag that writes a field only through `apply` needs `marks` in the `FLAGS` table. Never store the Bearer token or the record path, and keep `--settings-clear` (the setup) separate from `--history-clear` (the record).
 - **The record**: core only _emits_ — the `analysis` event carries the `AnalysisRecord` (declared in `packages/core/src/types.ts`, `text: null` until the call resolves) and `packages/history` is the only writer of the SQLite file. A host that records must `flush()` the forwarder before reading `count()`, and must swallow every record failure as one warning line: a broken record never stops an analysis. See D32.
 - **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats`, otherwise the UI shows the startup value forever — e.g. a tagline stuck on "starting…". In the web host those values are the `stats.runtime` block (`RuntimeDto` in `apps/web/src/shared/protocol.ts`), which is what the page header, the Settings page and the record panel read.
 - **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
-- **Testing**: Vitest per package (`pnpm test` runs 598 tests: core 284 · cli 70 · history 22 · web 221). Investigate production code first before assuming a failing test is wrong.
+- **Testing**: Vitest per package (`pnpm test` runs 669 tests: core 310 · cli 88 · history 22 · settings 14 · web 235). Investigate production code first before assuming a failing test is wrong.
 - **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
 - **No legacy context in docs or code**: Live documentation (`docs/`, `README.md`, `AGENTS.md`, `agents-instructions/`) and source comments describe only the current state — what the system is and does now. No deltas, no "used to", no "previously / no longer", no before-and-after baselines, no test-count growth, no "the bug found in the pass that…". Keep the _reasoning_ behind a decision; drop the _story_ of how it got there. History and historical hints belong exclusively to `task-plans/` artifacts. Write for someone brand new to the codebase. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
 - **Documentation location**:
@@ -63,7 +65,7 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 ### Non-negotiables
 
 1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts` or `packages/core/src/vision/prompts.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one.
-2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` count at **0** — the record is written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32). Do not add a dependency to a host without saying so.
+2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` and `packages/settings` counts at **0** — both files are written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32, D36). Do not add a dependency to a host without saying so.
 3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
 4. **Shut down everything you start.** After any run, check
    `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
@@ -99,7 +101,13 @@ Applies to everything you write — chat replies, docs, code comments, commit me
 
 ## Dev Scripts
 
-The repo has no `scripts/` directory; the fast loops below are the daily drivers.
+The repo has no `scripts/` directory; the fast loops below are the daily drivers. `tools/prompt-lab/` measures prompt changes on saved frames (needs `pnpm build`, a running web host for the frames, and Ollama):
+
+```sh
+node tools/prompt-lab/capture.mjs && node tools/prompt-lab/mkframes.mjs   # frames into tools/prompt-lab/data/ (git-ignored)
+node tools/prompt-lab/run.mjs <label> 2                                   # language x mode x frame, writes data/result-<label>.json
+node tools/prompt-lab/fails.mjs <label> <lang>                            # wrong or flagged answers for one language
+```
 
 Fast self-test of the whole pipeline without a camera or speakers — needs `pnpm build` first:
 
@@ -139,9 +147,9 @@ Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s` s
 Quality gates. Run all of these from the repo root before completing any task, and fix every failure.
 
 ```sh
-pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 6 tasks
-pnpm build              # core -> dist/, cli -> dist/, history -> dist/, next build, 4 tasks
-pnpm test               # vitest across the four packages (598 tests)
+pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 8 tasks
+pnpm build              # core/cli/history/settings -> dist/, next build, 5 tasks
+pnpm test               # vitest across the five packages (669 tests)
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
@@ -187,7 +195,7 @@ historical record: it is the current supported configuration.
 
 |                 |                                                                                                            |
 | --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Verified        | 2026-12-07                                                                                                 |
+| Verified        | 2026-12-08                                                                                                 |
 | OS / arch       | macOS (darwin) arm64, MacBook Pro M4 Pro                                                                   |
 | Node            | v22.22.0 (`engines` allow >= 20.9)                                                                         |
 | pnpm / turbo    | 10.32.1 (`packageManager`) / turbo 2.11.13                                                                 |
@@ -195,7 +203,7 @@ historical record: it is the current supported configuration.
 | Ollama          | 0.33.3 at `http://127.0.0.1:11434`                                                                         |
 | Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
 | ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests           | 598 (core 284 · cli 70 · history 22 · web 221), vitest 4.1.12                                              |
+| Tests           | 669 (core 310 · cli 88 · history 22 · settings 14 · web 235), vitest 4.1.12                                |
 
 ## Gotchas That Cost Hours
 
@@ -228,4 +236,4 @@ silently, a camera that stays busy, a host contract that bites — are in
 | [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                        |
 | [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                        |
 
-Documentation current as of 2026-12-07 (typecheck 6/6, build 4/4, lint, markdownlint 0 issues, 598 tests green).
+Documentation current as of 2026-12-08 (typecheck 8/8, build 5/5, lint, markdownlint 0 issues, 669 tests green).

@@ -435,8 +435,8 @@ value. Turborepo wires the task graph (`build` depends on `^build`, so
 pointing at the local core.
 
 **Consequences.** The library is importable from a REPL, an app server or a test
-without a terminal attached, which is why `packages/core/test` holds 234 of the
-repo's 598 tests — nearly all behaviour is testable without a TTY or a camera.
+without a terminal attached, which is why `packages/core/test` holds 293 of the
+repo's 669 tests — nearly all behaviour is testable without a TTY or a camera.
 Costs: three
 manifests and three tsconfigs instead of one; the core `exports` map must be kept
 honest (`.` , `./modes`, `./types`), and hosts import `@web3web4/privatic-core` rather
@@ -831,7 +831,8 @@ spelling the only one the user could hear, and the record stored the same
 damaged text.
 
 **Decision.** The answer is written, not folded. `LANG_RULES.ar` asks the model
-for full tashkeel and the seated hamza, rounded `ة` and `ى`; `normalize()` keeps
+for full tashkeel, the shadda on every doubled letter, the seated hamza, rounded
+`ة` and `ى`; `normalize()` keeps
 what comes back, and `writeArabic()` deletes only what stands for no sound:
 tatweel, and a vowel mark with no letter in front of it. Framing prefixes and
 non-answers are still recognised, so the patterns that used to rely on the
@@ -899,10 +900,9 @@ model has to clear the park, so `updateVision()` calls `resetVisionFailures()`.
 Live testing proved the cost of not doing it: the run looked alive — frames were
 pulled and `descriptions` climbed — while nothing was ever analysed again.
 
-`/settings` is a separate route so the HUD stays a HUD. Restarting is still the
-answer for three variables, `PRIVATIC_HISTORY_DB`, `PRIVATIC_HISTORY_LIMIT` and
-`PRIVATIC_TASHKEEL`: they are the location and the capacity of the file, and the
-startup shape of the engine, not a behaviour.
+`/settings` is a separate route so the HUD stays a HUD. One variable still
+needs a restart: `PRIVATIC_HISTORY_DB`, the location of the record file. It is a
+machine fact rather than a preference, so it is never stored — see D36.
 
 ---
 
@@ -993,3 +993,116 @@ be gated. Every alternative installed locally — `gpt-oss:20b`, `deepseek-r1:8b
 property of the voweller, and `--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`
 with a larger model is the only lever; the pipeline's job is to ask about every
 unfinished word and to never lose what it is given.
+
+A voweller built for the job rather than a larger general model is the other
+lever, and it is what the local engine in D37 is.
+
+---
+
+## D36. The setup you chose is the next setup: one settings file, both hosts
+
+**Context.** The web host can change everything while it runs (D34), but the
+change lasted only as long as the process. Closing the tab and starting again put
+the machine back to whatever `.env.local` said, so every session began by
+re-choosing the camera, the model, the language and the record. The CLI had the
+opposite problem: it could only be told at all by flags and variables, so the
+setup a person tuned in the browser was invisible to the terminal. Storing the
+setup in `.env.local` was the obvious idea and the wrong one — a program editing
+a file a person maintains by hand loses their comments and ordering, and the
+values are not the same shape in both hosts.
+
+**Decision.** `packages/settings` keeps one row per setting in
+`~/.privatic/settings.db`, written through `node:sqlite` like the record, again
+with **zero** runtime dependencies. `SETTINGS_KEYS` in `store.ts` is the whole
+vocabulary: source kind, device, model, vowelling model, vowelling on or off,
+Ollama URL, interval, hazard cadence, de-dup, language, mode, question, speech,
+recording, record capacity. Each key carries its own parser and bounds, and
+`load()` re-parses every row, so a value the file should not contain is reported
+as invalid rather than passed on. The store never throws — an unopenable file is
+a `failure` value the host turns into one note, exactly like the record.
+
+Both hosts read it, and the rule is one line: **flag > stored > environment >
+built-in default**. The environment is the first-run default; after that the
+page is the chooser. The CLI applies the stored rows over the parsed flags before
+any branch — so `--doctor` checks the stored model and `--language list` lists
+options for the stored model — and prints one note per row it applies. A row the
+CLI cannot honour is left alone and named: a stored `mode` means nothing to a
+`--once` run, and a stored `device` for a folder that no longer exists must not
+start a session. A flag the user typed always wins, including a flag whose effect
+is written through another field (`--demo` sets `source`, `--quiet` sets `speak`
+and the interval), which is what the `marks` field in the `FLAGS` table records.
+
+Two things are deliberately not stored. The `Authorization` token is a secret and
+never touches disk. `PRIVATIC_HISTORY_DB` is the location of the record: a path is
+a fact about the machine, and a stored one would let yesterday's setup erase or
+hide today's file on a different machine.
+
+**Clearing is two buttons.** `--settings-clear` / **Reset stored settings**
+forgets the setup; `--history-clear` / **Erase record** erases the record. They
+share a directory and nothing else, and one must never imply the other.
+
+**Consequences.** `PRIVATIC_SETTINGS=0` (or `PRIVATIC_SETTINGS_DB=off`) skips the
+file entirely — no read, no write — which is the escape hatch for a scripted run,
+a CI job, or a first look at the demo. Both tests and CI pass it. A second,
+parallel path exists for the bounds a browser needs: `@web3web4/privatic-settings/limits`
+is the one module in the package that does not import `node:sqlite`, so
+`HISTORY_LIMIT_MAX` has one owner and the client form can bundle it. `settings.ts`
+in the CLI is a thin overlay, not a second config system: it never validates a
+flag, and `finishConfig()` still owns every rule.
+
+---
+
+## D37. Arabic vowelling defaults to a local character model, with the text model as fallback
+
+**Context.** D35 raised completeness by asking a text model, and the guard made
+its answer safe, but the ceiling stayed the model's: 50–70% of the letters, 1–2 s
+per sentence, and a shadda it would not supply even when asked twice. The
+reported failure was not a missing mark though, it was a wrong one — `كَرْسِيّ`
+for `كُرْسِيّ`, a vowel on the wrong letter of a common word. A generative model
+guesses a word's vowels from its spelling; the wrong guess is fluent-looking and
+the guard cannot see it, because the letters are identical. Two dedicated tools
+were examined and rejected: CATT pins a GPU-only ONNX runtime and its install
+cannot be resolved on this machine, and Sadeed is a 1.5 B Transformers model that
+would put Python, Torch and a heavier dependency in a pipeline whose core ships
+one package. Ichkil is 5.6 M character-level parameters, ~22 MB of ONNX, and it
+labels characters rather than words — which removes the rewording risk instead of
+filtering it.
+
+**Decision.** `packages/core/src/vision/ichkilTashkeel.ts` owns the local engine;
+`tashkeel.ts` chooses between it and the text model through
+`TashkeelEngine = 'ichkil' | 'llm'` (`--tashkeel-engine` /
+`PRIVATIC_TASHKEEL_ENGINE` / the settings page), and `ichkil` becomes an **opt-in
+peer dependency** of core: `peerDependencies` + `peerDependenciesMeta.optional`,
+plus a `devDependency` so the tests and this machine can use it. Core's runtime
+dependency count stays at 1.
+
+Three properties make it safe to make the local model the default. It is **never
+loaded unasked**: `warmTashkeelEngine()` is the only path to a session, so a
+caption cannot trigger the 22 MB model download, and `localTashkeelStatus()`
+answers for the doctor and the UI with `import.meta.resolve('ichkil')` — a
+filesystem lookup — because importing the package pulls in ONNX Runtime and could
+start that download. It **never blocks a caption**: a caption that arrives before
+the session exists takes the text model, and every call races a 1.5 s ceiling
+against an inference that measures 1–4 ms. And it **cannot rewrite**: the marks
+still go through `vowelWords()`, and the model truncates past its 1024-character
+window instead of failing, so a length guard is mandatory — a truncated answer
+would silently drop the end of a sentence. Chosen engine first, the other engine
+second, the unmarked caption last.
+
+**Consequences.** The same caption the user reported comes back with the correct
+`كُرْسِيّ` in 3–5 ms, against 8.9 s for the text model on the same machine. Asked
+to vowel 62 words, Ichkil changed the letters of none, where unchecked text-model
+output had already corrupted four of eight in D35's measurement — that is what
+`isFaithful()` exists to catch, and here it has nothing to catch. The failure
+mode moved from "slow and sometimes wrong" to "absent": a machine that has not
+installed the package gets a Settings page that says so with the install command,
+a `--doctor` line, and the old behaviour. The engine is therefore stored in the
+settings file like any other choice, and the two engines are the only values —
+never `'off'`, because `PRIVATIC_TASHKEEL` already owns switching, and a setting
+that can be switched two ways is a setting that is switched wrong.
+
+`vowelLocally()` returns the caption's own words with the model's marks, so
+Ichkil's spacing, punctuation, and its own spelling normalisation (it writes
+`كُرْسِيٌّ` with a doubled yeh rather than the tatweel-free `كُرْسِيٌّ`) cannot
+leak into what the voice reads. ONNX Runtime keeps worker threads, so `stop()`
+releases the session; a leftover session holds the process open after quit.

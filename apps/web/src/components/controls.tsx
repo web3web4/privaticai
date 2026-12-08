@@ -57,12 +57,12 @@ export function Controls({ hud }: { hud: Hud }) {
             }}
           >
             {hud.languageChoices.map((option) => (
-              <option
-                key={option.code}
-                value={option.code}
-                disabled={!isLanguageUsable(option, hud.speechSupported, hud.speakable)}
-              >
+              <option key={option.code} value={option.code} disabled={!option.supports}>
                 {option.nativeName} ({option.name})
+                {option.supports && !option.known ? ' — untested' : ''}
+                {option.supports && hud.speechSupported && !hud.speakable.has(option.code)
+                  ? ' — captions only'
+                  : ''}
               </option>
             ))}
           </select>
@@ -143,18 +143,11 @@ export function Controls({ hud }: { hud: Hud }) {
 }
 
 /**
- * Whether this language can be picked. The model has to answer in it; a voice
- * is only required when the browser can speak at all, because a browser with no
- * speech engine still shows captions in any language the model supports.
+ * The line under the picker. Selection is gated only by `supports` — the model
+ * must answer in the language — so every other limitation is explained here:
+ * an unrecognised family is untested, and a language with no installed voice is
+ * captions-only. A browser with no speech engine shows captions anyway.
  */
-function isLanguageUsable(
-  option: LanguageOption,
-  speechSupported: boolean,
-  speakable: ReadonlySet<LanguageOption['code']>,
-): boolean {
-  return option.verified && (!speechSupported || speakable.has(option.code));
-}
-
 function languageNote(
   options: readonly LanguageOption[],
   current: LanguageOption['code'],
@@ -163,7 +156,10 @@ function languageNote(
 ): string {
   const option = options.find((o) => o.code === current);
   if (!option) return '';
-  if (!option.verified) return `The selected model cannot answer in ${option.name}.`;
+  if (!option.supports) return `The selected model cannot answer in ${option.name}.`;
+  if (!option.known) {
+    return `${option.name} is untested with this model — it may answer in English. See docs/SPEECH-LANGUAGES.md.`;
+  }
   if (speechSupported && !speakable.has(option.code)) {
     return `No installed voice speaks ${option.name} — captions only. See docs/SPEECH-LANGUAGES.md.`;
   }

@@ -27,3 +27,6 @@ pnpm-debug.log*
 
 # os noise
 .DS_Store
+
+# prompt-lab: personal webcam frames and run results
+tools/prompt-lab/data/

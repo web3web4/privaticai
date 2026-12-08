@@ -7,6 +7,11 @@
  * environment therefore describes how the server *starts*, and the settings
  * page changes those same values while it runs.
  *
+ * A value chosen on the page is stored in the settings file and re-applied at
+ * the next start, so from then on it outranks the variable of the same name.
+ * The variables are the first-run defaults; `PRIVATIC_SETTINGS=0` starts from
+ * them and ignores the file.
+ *
  * The names mirror the CLI flags one-for-one so that a working command line
  * translates to an env prefix without surprises:
  *   privatic --source webcam --device 0 --interval 3   ->
@@ -20,22 +25,34 @@
  * off by default because the record keeps camera images on disk.
  *
  * Arabic answers arrive without vowel marks, which a voice reads by guessing.
- * `PRIVATIC_TASHKEEL=0` keeps the text exactly as the vision model wrote it;
- * by default a text model adds the marks back first, and
- * `PRIVATIC_TASHKEEL_MODEL` names that model.
+ * `PRIVATIC_TASHKEEL=0` keeps the text exactly as the vision model wrote it.
+ * By default the marks come from a local model that has to be installed
+ * separately; `PRIVATIC_TASHKEEL_ENGINE=llm` asks a text model through Ollama
+ * instead, and `PRIVATIC_TASHKEEL_MODEL` names that model.
  *
  * `PRIVATIC_TOKEN` is the Bearer token for the AI endpoint, for a server that
  * sits outside the machine — a home-box behind a reverse proxy, a rented GPU.
- * It is a secret: never logged, never echoed back, never written to disk. It
- * reaches the browser through no DTO; a visitor types their own into the
- * settings page and only that tab holds it.
+ * It is a secret: never logged, never echoed back, never written to disk — not
+ * even to the settings file. It reaches the browser through no DTO; a visitor
+ * types their own into the settings page and only that tab holds it.
+ *
+ * `PRIVATIC_SETTINGS_DB` relocates the settings file (`off` switches it off)
+ * and `PRIVATIC_SETTINGS=0` starts from this environment alone. The record file
+ * is a machine fact rather than a preference, so its path is never stored and
+ * `PRIVATIC_HISTORY_DB` always decides it.
  */
 import { z } from 'zod';
-import { PREFERRED_MODEL, TASHKEEL_MODEL } from '@web3web4/privatic-core';
+import {
+  isTashkeelEngine,
+  PREFERRED_MODEL,
+  TASHKEEL_ENGINE,
+  TASHKEEL_MODEL,
+} from '@web3web4/privatic-core';
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
+import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
 import { isSpokenLanguage } from '@web3web4/privatic-core';
-import type { AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
+import type { AssistMode, SpokenLanguage, TashkeelEngine } from '@web3web4/privatic-core/types';
 import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
 
 export type { WebSourceKind };
@@ -57,10 +74,12 @@ export interface WebSettings {
   /** Run a hazard check every Nth analysis regardless of mode (0 = off). */
   hazardCheckEvery: number;
   /**
-   * Arabic only: add the vowel marks the vision model left out by asking a
-   * text model afterwards (`PRIVATIC_TASHKEEL=0` switches it off).
+   * Arabic only: add the vowel marks the vision model left out
+   * (`PRIVATIC_TASHKEEL=0` switches it off).
    */
   tashkeel: boolean;
+  /** Which engine adds the marks (`PRIVATIC_TASHKEEL_ENGINE`). */
+  tashkeelEngine: TashkeelEngine;
   /** Text model that writes the Arabic with tashkeel (`PRIVATIC_TASHKEEL_MODEL`). */
   tashkeelModel: string;
   ollamaUrl: string;
@@ -121,6 +140,12 @@ const envSchema = z.object({
     .trim()
     .transform((v) => v === '' || !/^(0|false|no|off)$/i.test(v))
     .catch(true),
+  PRIVATIC_TASHKEEL_ENGINE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => (isTashkeelEngine(v) ? v : TASHKEEL_ENGINE))
+    .catch(TASHKEEL_ENGINE),
   PRIVATIC_TASHKEEL_MODEL: text(TASHKEEL_MODEL),
   OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) => v.replace(/\/$/, '')),
   OLLAMA_MODEL: text(PREFERRED_MODEL),
@@ -140,7 +165,7 @@ const envSchema = z.object({
     .catch(false),
   PRIVATIC_HISTORY_DB: text('').catch(''),
   PRIVATIC_HISTORY_LIMIT: number(DEFAULT_MAX_ROWS).transform((v) =>
-    Math.min(100_000, Math.max(1, Math.trunc(v))),
+    Math.min(HISTORY_LIMIT_MAX, Math.max(1, Math.trunc(v))),
   ),
 });
 
@@ -162,6 +187,7 @@ export function readSettings(env: Record<string, string | undefined> = process.e
     language: v.PRIVATIC_LANGUAGE,
     hazardCheckEvery: v.PRIVATIC_HAZARD_EVERY,
     tashkeel: v.PRIVATIC_TASHKEEL,
+    tashkeelEngine: v.PRIVATIC_TASHKEEL_ENGINE,
     tashkeelModel: v.PRIVATIC_TASHKEEL_MODEL,
     ollamaUrl: v.OLLAMA_URL,
     model: v.OLLAMA_MODEL,

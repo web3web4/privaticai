@@ -33,6 +33,8 @@ const session = {
   ),
   setIntervalSec: vi.fn(async (intervalSec: number) => calls.push(`setIntervalSec:${intervalSec}`)),
   setModel: vi.fn(async (model: string) => calls.push(`setModel:${model}`)),
+  setTashkeelModel: vi.fn(async (model: string) => calls.push(`setTashkeelModel:${model}`)),
+  setTashkeelEngine: vi.fn(async (engine: string) => calls.push(`setTashkeelEngine:${engine}`)),
   setOllamaUrl: vi.fn(async (url: string, authorization?: string) =>
     calls.push(`setOllamaUrl:${url}:${authorization === undefined ? '-' : authorization}`),
   ),
@@ -40,6 +42,12 @@ const session = {
   setDedup: vi.fn(async (on: boolean) => calls.push(`setDedup:${on}`)),
   setRecord: vi.fn(async (on: boolean) => calls.push(`setRecord:${on}`)),
   clearRecord: vi.fn(async () => calls.push('clearRecord')),
+  setTashkeel: vi.fn(async (on: boolean) => calls.push(`setTashkeel:${on}`)),
+  setSpeak: vi.fn(async (on: boolean) => calls.push(`setSpeak:${on}`)),
+  setHistoryLimit: vi.fn(async (rows: number) => calls.push(`setHistoryLimit:${rows}`)),
+  resetSettings: vi.fn(async () => calls.push('resetSettings')),
+  // Not a command: awaited before every one, so it must not appear in `calls`.
+  ready: vi.fn(async () => undefined),
 };
 
 vi.mock('../src/server/session.js', () => ({ getSession: () => session }));
@@ -216,6 +224,17 @@ describe('validateCommand', () => {
       model: 'gemma3:4b',
     });
     expect(validateCommand({ type: 'model', model: '  ' })).toMatch(/model/i);
+    expect(validateCommand({ type: 'tashkeelModel', model: ' aya-expanse:8b ' })).toEqual({
+      type: 'tashkeelModel',
+      model: 'aya-expanse:8b',
+    });
+    expect(validateCommand({ type: 'tashkeelModel', model: '' })).toMatch(/model/i);
+    expect(validateCommand({ type: 'tashkeelEngine', engine: 'llm' })).toEqual({
+      type: 'tashkeelEngine',
+      engine: 'llm',
+    });
+    expect(validateCommand({ type: 'tashkeelEngine', engine: 'catt' })).toMatch(/engine/i);
+    expect(validateCommand({ type: 'tashkeelEngine' })).toMatch(/engine/i);
     // The trailing slash is stripped: the client appends /api/... itself.
     expect(validateCommand({ type: 'ollama', url: 'http://127.0.0.1:11434/' })).toEqual({
       type: 'ollama',
@@ -250,6 +269,30 @@ describe('validateCommand', () => {
     expect(validateCommand({ type: 'dedup', on: 'false' })).toMatch(/on/i);
     expect(validateCommand({ type: 'record', on: true })).toEqual({ type: 'record', on: true });
     expect(validateCommand({ type: 'clearRecord' })).toEqual({ type: 'clearRecord' });
+  });
+
+  it('validates the stored-setting commands', () => {
+    expect(validateCommand({ type: 'tashkeel', on: false })).toEqual({
+      type: 'tashkeel',
+      on: false,
+    });
+    expect(validateCommand({ type: 'speak', on: true })).toEqual({ type: 'speak', on: true });
+    expect(validateCommand({ type: 'tashkeel', on: 'false' })).toMatch(/on/i);
+    expect(validateCommand({ type: 'speak', on: 1 })).toMatch(/on/i);
+    expect(validateCommand({ type: 'historyLimit', rows: 500 })).toEqual({
+      type: 'historyLimit',
+      rows: 500,
+    });
+    // Same ceiling as PRIVATIC_HISTORY_LIMIT, so the page cannot accept a
+    // number the record would later clamp.
+    expect(validateCommand({ type: 'historyLimit', rows: 100_000 })).toEqual({
+      type: 'historyLimit',
+      rows: 100_000,
+    });
+    expect(validateCommand({ type: 'historyLimit', rows: 0 })).toMatch(/rows/i);
+    expect(validateCommand({ type: 'historyLimit', rows: 100_001 })).toMatch(/rows/i);
+    expect(validateCommand({ type: 'historyLimit', rows: 1.5 })).toMatch(/rows/i);
+    expect(validateCommand({ type: 'resetSettings' })).toEqual({ type: 'resetSettings' });
   });
 
   it('hands the endpoint credential to the session only when the command carries one', async () => {
@@ -298,22 +341,34 @@ describe('applyCommand', () => {
     await applyCommand({ type: 'source', kind: 'demo' });
     await applyCommand({ type: 'interval', intervalSec: 7 });
     await applyCommand({ type: 'model', model: 'gemma3:4b' });
+    await applyCommand({ type: 'tashkeelModel', model: 'aya-expanse:8b' });
+    await applyCommand({ type: 'tashkeelEngine', engine: 'llm' });
     await applyCommand({ type: 'ollama', url: 'http://localhost:11434' });
     await applyCommand({ type: 'hazard', every: 3 });
     await applyCommand({ type: 'dedup', on: false });
     await applyCommand({ type: 'record', on: true });
     await applyCommand({ type: 'clearRecord' });
+    await applyCommand({ type: 'tashkeel', on: false });
+    await applyCommand({ type: 'speak', on: true });
+    await applyCommand({ type: 'historyLimit', rows: 500 });
+    await applyCommand({ type: 'resetSettings' });
 
     expect(calls).toEqual([
       'setSource:webcam:1',
       'setSource:demo:-',
       'setIntervalSec:7',
       'setModel:gemma3:4b',
+      'setTashkeelModel:aya-expanse:8b',
+      'setTashkeelEngine:llm',
       'setOllamaUrl:http://localhost:11434:-',
       'setHazardCheckEvery:3',
       'setDedup:false',
       'setRecord:true',
       'clearRecord',
+      'setTashkeel:false',
+      'setSpeak:true',
+      'setHistoryLimit:500',
+      'resetSettings',
     ]);
   });
 

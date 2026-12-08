@@ -14,7 +14,7 @@ import {
   voiceNameForLanguage,
 } from '../audio/languages.js';
 import { explainError } from '../errors.js';
-import type { SpokenLanguage } from '../types.js';
+import type { ModelInfo, SpokenLanguage, TashkeelEngine } from '../types.js';
 import {
   ffmpegVersion,
   findFfmpeg,
@@ -27,6 +27,8 @@ import {
   PREFERRED_MODEL,
   redactEndpoint,
 } from '../vision/ollama.js';
+import { localTashkeelStatus } from '../vision/ichkilTashkeel.js';
+import { TASHKEEL_ENGINE } from '../vision/tashkeel.js';
 
 const log = createLogger('health');
 
@@ -79,10 +81,26 @@ export interface HealthOptions {
   timeoutMs?: number;
   /** `Authorization` header for a server behind a token gate. Never logged. */
   authorization?: string;
+  /**
+   * Which engine the caller intends to vowell Arabic with. The local one is
+   * optional, so the report says what this machine can actually do. Defaults to
+   * the engine a host uses when the user has not chosen.
+   */
+  tashkeelEngine?: TashkeelEngine;
 }
 
 export function isVisionModel(model: string): boolean {
   return KNOWN_VISION_MODELS.some((k) => model.startsWith(k));
+}
+
+/**
+ * Whether a listed model can take an image. Ollama's own `capabilities` flag
+ * wins; the name table is only the fallback for a server that reports no
+ * capabilities, since guessing from a tag is wrong often enough to matter
+ * (`gemma3:1b` is text-only, `moondream` is not).
+ */
+export function modelSupportsVision(model: ModelInfo): boolean {
+  return model.vision ?? isVisionModel(model.name);
 }
 
 export async function checkEnvironment(opts: HealthOptions): Promise<HealthReport> {
@@ -136,10 +154,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
   try {
     const models = await vision.listModels();
     items.push({ status: 'ok', group: 'ollama', text: `Ollama reachable at ${endpoint}` });
-    const pulled = new Set(models);
+    const pulled = new Set(models.map((m) => m.name));
+    const selected = models.find((m) => m.name === opts.model);
     if (pulled.has(opts.model)) {
       items.push(
-        isVisionModel(opts.model)
+        selected && modelSupportsVision(selected)
           ? {
               status: 'ok',
               group: 'ollama',
@@ -157,12 +176,12 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
       items.push(
         support.languages.includes(wanted)
           ? {
-              status: support.verified ? 'ok' : 'warn',
+              status: support.known ? 'ok' : 'warn',
               group: 'ollama',
-              text: support.verified
+              text: support.known
                 ? `${opts.model} answers in ${wanted}`
                 : `${opts.model} is an unknown model family — answering in ${wanted} is untested`,
-              ...(!support.verified
+              ...(!support.known
                 ? {
                     hint: 'try qwen3-vl or minicpm-v, which are known to answer in several languages',
                   }
@@ -194,7 +213,7 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
         text: `model ${opts.model} is not pulled`,
         hint: `ollama pull ${opts.model}`,
       });
-      const candidates = models.filter((m) => isVisionModel(m));
+      const candidates = models.filter((m) => modelSupportsVision(m)).map((m) => m.name);
       items.push(
         candidates.length
           ? {
@@ -255,6 +274,38 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
               : 'install a voice pack — see docs/SPEECH-LANGUAGES.md',
           },
     );
+  }
+
+  // ---- Arabic voweller --------------------------------------------------
+  // Reading the status must never import ONNX Runtime or start a 22 MB model
+  // download: it is a lookup, not a load.
+  if ((opts.tashkeelEngine ?? TASHKEEL_ENGINE) === 'ichkil') {
+    const voweller = localTashkeelStatus();
+    if (!voweller.installed) {
+      items.push({
+        status: 'warn',
+        group: 'tashkeel',
+        text: 'local Arabic voweller not installed — marks come from a text model',
+        hint: 'pnpm --filter @web3web4/privatic-core add ichkil  (or --tashkeel-engine llm)',
+      });
+    } else if (voweller.ready) {
+      items.push({ status: 'ok', group: 'tashkeel', text: 'local Arabic voweller ready' });
+    } else if (voweller.loading) {
+      items.push({ status: 'ok', group: 'tashkeel', text: 'local Arabic voweller loading' });
+    } else if (voweller.failed) {
+      items.push({
+        status: 'warn',
+        group: 'tashkeel',
+        text: `local Arabic voweller could not load: ${voweller.detail}`,
+        hint: 'marks come from a text model until it loads — docs/SPEECH-LANGUAGES.md',
+      });
+    } else {
+      items.push({
+        status: 'ok',
+        group: 'tashkeel',
+        text: 'local Arabic voweller installed, loaded on the first Arabic run',
+      });
+    }
   }
 
   const report: HealthReport = {

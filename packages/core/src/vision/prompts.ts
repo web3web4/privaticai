@@ -17,7 +17,7 @@ import type { AssistMode, Priority, SpokenLanguage } from '../types.js';
  * in the target language.
  */
 const SYSTEM = [
-  'You are a real-time vision assistant for a blind person. You see one camera frame.',
+  'You are a real-time vision assistant for a blind person. You see one camera frame that sees what the user sees.',
   'Speak directly to the user in second person ("you", "the").',
   'Rules:',
   '- Answer in ONE short sentence, max ~22 words.',
@@ -47,16 +47,16 @@ interface ModeText {
  */
 export const LANG_RULES: Record<SpokenLanguage, string> = {
   en: 'Answer in English. If the answer to the question is that nothing relevant is visible, reply with the single word: none',
-  de: 'Antworte auf Deutsch. Wenn die Antwort lautet, dass nichts Relevantes zu sehen ist, antworte mit dem einzelnen Wort: nichts',
-  ar: 'أجب باللغة العربية مشكّلة التشكيل الكامل مع الشدات على الحروف، واكتب الهمزة في كرسيّها (أ وإ وآ)، والتاء المربوطة (ة) لا الهاء، والألف المقصورة (ى) لا الياء، حتى يُنطق الكلام صحيحاً. إذا كانت الإجابة أنه لا يظهر شيء مهم، فأجب بكلمة واحدة: لا شيء',
-  tr: 'Türkçe yanıt ver. Eğer cevabı görünür bir şey olmadığıysa, tek kelimeyle yanıt ver: yok',
+  de: 'Antworte immer auf Deutsch, niemals auf Englisch. Wenn die Antwort lautet, dass nichts Relevantes zu sehen ist, antworte mit dem einzelnen Wort: nichts',
+  ar: 'أجب دائماً باللغة العربية فقط، مشكّلةً بالتشكيل الكامل والصحيح على الحروف، واكتب الشدّة (ّ) على كل حرف مضعّف دون استثناء، واكتب الهمزة في كرسيّها (أ وإ وآ)، والتاء المربوطة (ة) لا الهاء، والألف المقصورة (ى) لا الياء، حتى يُنطق الكلام صحيحاً. إذا كانت الإجابة أنه لا يظهر شيء مهم، فأجب بكلمة واحدة: لا شيء',
+  tr: 'Her zaman Türkçe yanıt ver, asla İngilizce değil. Eğer cevabı görünür bir şey olmadığıysa, tek kelimeyle yanıt ver: yok',
 };
 
 const TEXTS: Record<SpokenLanguage, Record<AssistMode, ModeText>> = {
   en: {
     guide: {
       prompt:
-        'Describe the scene in one short sentence: the main objects and where they are around the person.',
+        'Describe the scene in one short sentence of under 20 words: the main objects and where they are around the person. Always describe something, even a blank wall.',
     },
     read: {
       prompt:
@@ -94,97 +94,98 @@ const TEXTS: Record<SpokenLanguage, Record<AssistMode, ModeText>> = {
   de: {
     guide: {
       prompt:
-        'Beschreibe die Szene in einem kurzen Satz: die wichtigsten Objekte und wo sie sich um die Person herum befinden.',
+        'Beschreibe die Szene in einem kurzen Satz mit weniger als 20 Wörtern: die wichtigsten Objekte und wo sie sich um die Person herum befinden. Beschreibe immer etwas, auch eine leere Wand.',
     },
     read: {
       prompt:
-        'Lies jeden deutlich lesbaren Text vor (Schild, Etikett oder Bildschirm). Gib nur den Text wieder. Wenn es keinen lesbaren Text gibt, antworte: nichts',
+        'Lies jeden deutlich lesbaren Text vor (Schild, Etikett oder Bildschirm) und gib nur den Text wieder. Nur wenn kein lesbarer Text zu sehen ist, antworte mit dem einen Wort: nichts',
     },
     find: {
       prompt:
-        'Finde die nächste Tür oder den nächsten Eingang. Gib eine kurze Richtung in einem Satz an (Uhrzeit und Entfernung). Wenn es keine gibt, antworte: nichts',
+        'Finde die nächste Tür oder den nächsten Eingang und gib eine kurze Richtung in einem Satz an (Uhrzeit und Entfernung). Nur wenn keine Tür zu sehen ist, antworte mit dem einen Wort: nichts',
     },
     person: {
       prompt:
-        'Melde jede Person, die du siehst, und wo sie ist (Uhrzeit, ungefährer Abstand). Wenn keine Person zu sehen ist, antworte: nichts',
+        'Ist eine Person zu sehen? Dann sage in einem kurzen Satz, wo sie ist (Uhrzeit, ungefährer Abstand). Nur wenn niemand zu sehen ist, antworte mit dem einen Wort: nichts',
     },
     social: {
       prompt:
-        'Vielleicht spricht eine Person mit der blinden Person. Sage in einem kurzen Satz: wie viele Personen zu sehen sind, was die nächste Person tut und welcher Gesichtsausdruck oder welche Stimmung erkennbar ist. Wenn keine Person zu sehen ist, antworte: nichts',
+        'Vielleicht spricht eine Person mit dem Nutzer. Sage in einem kurzen Satz: wie viele Personen zu sehen sind, was die nächste Person tut und welchen Gesichtsausdruck oder welche Stimmung sie hat. Nur wenn niemand zu sehen ist, antworte mit dem einen Wort: nichts',
     },
     hazard: {
       prompt:
-        'Melde AUSSCHLIESSLICH eine unmittelbare Gefahr im Weg (Hindernis, Stufe, Flüssigkeit, Gegenstand, offene Tür). Ein dringender kurzer Satz. Wenn es keine Gefahr gibt, antworte: nichts',
-      system: 'Wenn es keine Gefahr gibt, antworte mit dem einzelnen Wort: nichts',
+        'Melde AUSSCHLIESSLICH eine unmittelbare Gefahr im Weg (Hindernis, Stufe, Flüssigkeit, Gegenstand, offene Tür) in einem dringenden kurzen Satz. Nur wenn es keine Gefahr gibt, antworte mit dem einen Wort: nichts',
+      system: 'Wenn es keine Gefahr gibt, antworte mit dem einen Wort: nichts',
     },
     ask: {
       prompt:
-        'Beantworte die Frage am Ende dieser Nachricht nur mit dem, was sichtbar ist. Ein kurzer Satz. Wenn das Bild die Frage nicht beantwortet, antworte: nichts',
+        'Beantworte die Frage am Ende dieser Nachricht nur mit dem, was sichtbar ist, in einem kurzen Satz. Nur wenn das Bild die Frage nicht beantwortet, antworte mit dem einen Wort: nichts',
       system:
-        'Antworte nur mit dem, was sichtbar ist. Wenn das Bild die Frage nicht beantwortet, antworte mit dem einzelnen Wort: nichts',
+        'Antworte nur mit dem, was sichtbar ist. Wenn das Bild die Frage nicht beantwortet, antworte mit dem einen Wort: nichts',
     },
   },
   ar: {
     guide: {
-      prompt: 'صف المشهد في جملة قصيرة: الأشياء الرئيسية وأين توجد حول الشخص.',
+      prompt:
+        'صف المشهد في جملة قصيرة من أقل من عشرين كلمة: الأشياء الرئيسية وأين توجد حول الشخص. صف دائماً شيئاً، حتى لو كان جداراً فارغاً.',
     },
     read: {
       prompt:
-        'اقرأ بصوت عالٍ أي نص كبير وواضح (لافتة أو ملصق أو شاشة). اقرأ النص فقط. إذا لم يوجد نص مقروء، فأجب: لا شيء',
+        'اقرأ بصوت عالٍ أي نص كبير وواضح (لافتة أو ملصق أو شاشة) واكتفِ بالنص فقط. فقط إذا لم يوجد نص مقروء، فأجب بكلمة واحدة: لا شيء',
     },
     find: {
       prompt:
-        'حدد أقرب باب أو مدخل. أعطِ توجيهاً قصيراً في جملة واحدة (اتجاه الساعة والمسافة). إذا لم يوجد باب، فأجب: لا شيء',
+        'حدد أقرب باب أو مدخل وأعطِ توجيهاً قصيراً في جملة واحدة (اتجاه الساعة والمسافة). فقط إذا لم يظهر باب، فأجب بكلمة واحدة: لا شيء',
     },
     person: {
       prompt:
-        'أبلغ عن أي شخص تراه وأين يوجد (اتجاه الساعة، المسافة التقريبية). إذا لم يوجد أشخاص، فأجب: لا شيء',
+        'هل يظهر شخص؟ إن ظهر فقل في جملة قصيرة أين يوجد (اتجاه الساعة، المسافة التقريبية). فقط إذا لم يظهر أحد، فأجب بكلمة واحدة: لا شيء',
     },
     social: {
       prompt:
-        'قد يتحدث شخص ما مع المستخدم. قل في جملة قصيرة: كم شخصاً ظاهر، ماذا يفعل أقرب شخص، وما الذي يبدو على وجهه من تعبير أو مزاج. إذا لم يوجد أشخاص، فأجب: لا شيء',
+        'قد يتحدث شخص ما مع المستخدم. قل في جملة قصيرة: كم شخصاً ظاهر، ماذا يفعل أقرب شخص، وما الذي يبدو على وجهه من تعبير أو مزاج. فقط إذا لم يظهر أحد، فأجب بكلمة واحدة: لا شيء',
     },
     hazard: {
       prompt:
-        'أبلغ فقط عن خطر مباشر في طريق المشي (عائق أو درجة أو سائل أو جسم أو باب مفتوح). جملة قصيرة عاجلة. إذا لم يوجد خطر، فأجب: لا شيء',
+        'أبلغ فقط عن خطر مباشر في طريق المشي (عائق أو درجة أو سائل أو جسم أو باب مفتوح) في جملة قصيرة عاجلة. فقط إذا لم يوجد خطر، فأجب بكلمة واحدة: لا شيء',
       system: 'إذا لم يوجد خطر، فأجب بكلمة واحدة: لا شيء',
     },
     ask: {
       prompt:
-        'أجب عن السؤال في نهاية هذه الرسالة اعتماداً على ما هو ظاهر فقط. جملة قصيرة. إذا لم تجد الصورة جواباً، فأجب: لا شيء',
+        'أجب عن السؤال في نهاية هذه الرسالة اعتماداً على ما هو ظاهر فقط، في جملة قصيرة. فقط إذا لم تجب الصورة عن السؤال، فأجب بكلمة واحدة: لا شيء',
       system:
-        'أجب اعتماداً على ما هو ظاهر فقط. إذا لم تجد الصورة جواباً للسؤال، فأجب بكلمة واحدة: لا شيء',
+        'أجب اعتماداً على ما هو ظاهر فقط. إذا لم تجب الصورة عن السؤال، فأجب بكلمة واحدة: لا شيء',
     },
   },
   tr: {
     guide: {
       prompt:
-        'Sahneyi tek bir kısa cümleyle anlat: ana nesneler ve kişinin çevresinde nerede oldukları.',
+        'Sahneyi 20 kelimeden kısa tek bir cümleyle anlat: ana nesneler ve kişinin çevresinde nerede oldukları. Her zaman bir şey anlat, boş bir duvar bile olsa.',
     },
     read: {
       prompt:
-        'Büyük ve net okunabilen herhangi bir metni yüksek sesle oku (tabela, etiket veya ekran). Yalnızca metni söyle. Okunabilir metin yoksa şu kelimeyi söyle: yok',
+        'Büyük ve net okunabilen herhangi bir metni yüksek sesle oku (tabela, etiket veya ekran) ve yalnızca metni söyle. Yalnızca okunabilir metin yoksa tek kelimeyle yanıt ver: yok',
     },
     find: {
       prompt:
-        'En yakın kapıyı veya girişi bul. Tek bir kısa yön cümlesi ver (saat konumu ve mesafe). Yoksa şu kelimeyi söyle: yok',
+        'En yakın kapıyı veya girişi bul ve tek bir kısa yön cümlesi ver (saat konumu ve mesafe). Yalnızca kapı görünmüyorsa tek kelimeyle yanıt ver: yok',
     },
     person: {
       prompt:
-        'Gördüğün kişileri ve nerede olduklarını bildir (saat konumu, yaklaşık mesafe). Kişi yoksa şu kelimeyi söyle: yok',
+        'Görüntüde bir kişi var mı? Varsa tek bir kısa cümleyle nerede olduğunu söyle (saat konumu, yaklaşık mesafe). Yalnızca kimse görünmüyorsa tek kelimeyle yanıt ver: yok',
     },
     social: {
       prompt:
-        'Bir kişi kullanıcıyla konuşuyor olabilir. Tek bir kısa cümleyle şunları söyle: kaç kişi görünüyor, en yakındaki kişi ne yapıyor ve yüzündeki ifade veya ruh hali nasıl. Kişi yoksa şu kelimeyi söyle: yok',
+        'Bir kişi kullanıcıyla konuşuyor olabilir. Tek bir kısa cümleyle şunları söyle: kaç kişi görünüyor, en yakındaki kişi ne yapıyor ve yüzündeki ifade veya ruh hali nasıl. Yalnızca kimse görünmüyorsa tek kelimeyle yanıt ver: yok',
     },
     hazard: {
       prompt:
-        'YALNIZCA yürüme yolundaki ani bir tehlikeyi bildir (engel, basamak, sıvı, nesne, açık kapı). Tek aceleci kısa cümle. Tehlike yoksa şu kelimeyi söyle: yok',
+        'YALNIZCA yürüme yolundaki ani bir tehlikeyi (engel, basamak, sıvı, nesne, açık kapı) tek aceleci kısa cümleyle bildir. Yalnızca tehlike yoksa tek kelimeyle yanıt ver: yok',
       system: 'Tehlike yoksa tek kelimeyle yanıt ver: yok',
     },
     ask: {
       prompt:
-        'Bu mesajın sonundaki soruyu yalnızca görünenlere dayanarak yanıtla. Tek kısa cümle. Görüntü soruyu yanıtlamıyorsa şu kelimeyi söyle: yok',
+        'Bu mesajın sonundaki soruyu yalnızca görünenlere dayanarak tek kısa cümleyle yanıtla. Yalnızca görüntü soruyu yanıtlamıyorsa tek kelimeyle yanıt ver: yok',
       system:
         'Yalnızca görünenlere dayanarak yanıtla. Görüntü soruyu yanıtlamıyorsa tek kelimeyle yanıt ver: yok',
     },
@@ -334,9 +335,9 @@ export function systemPrompt(mode: AssistMode, lang: SpokenLanguage): string {
  */
 const NONE_WORDS: Record<SpokenLanguage, readonly string[]> = {
   en: ['none', 'nothing', 'no', 'nil', 'nope', 'nada'],
-  de: ['nichts', 'keins', 'keine', 'kein', 'nein'],
-  ar: ['لا شيء', 'لا شئ', 'لا يوجد', 'لا احد', 'لا'],
-  tr: ['yok', 'yoktur', 'hiç', 'hiçbir', 'bir'],
+  de: ['nichts', 'keins', 'keine', 'kein', 'nein', 'none', 'nothing'],
+  ar: ['لا شيء', 'لا شئ', 'لا يوجد', 'لا احد', 'لا', 'none', 'nothing'],
+  tr: ['yok', 'yoktur', 'hiç', 'hiçbir', 'bir', 'none', 'nothing'],
 };
 
 /**
@@ -531,6 +532,8 @@ function isRefusal(text: string, lang: SpokenLanguage): boolean {
   const parts = t.split(' ');
   if (parts.length > 1 && parts.every((w) => words.includes(w))) return true;
   if (NOTHING_PHRASES[lang].some((re) => re.test(t))) return true;
+  // Small models answer a German or Turkish prompt with the English "nothing".
+  if (lang !== 'en' && NOTHING_PHRASES.en.some((re) => re.test(t))) return true;
   return parts.length <= CANNOT_MAX_WORDS && CANNOT_PHRASES[lang].some((re) => re.test(t));
 }
 

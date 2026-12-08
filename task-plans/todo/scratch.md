@@ -148,3 +148,32 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   1.3 GB in one dev session. It is inside the gitignored `.next/`, so it only
   costs disk, but a dev loop turns it into a large file quickly. Check the size
   when a dev session feels slow.
+
+- Arabic `guide` on a blank wall answers the bare "لا شيء" (also German "nichts"), so nothing is spoken. Arabic `guide` once looped on one phrase until the token limit; a repeat guard in `normalize()` may be worth it.
+- Prompt lab measured 2 runs per case on 4 frames. `hazard` still speaks "the door is open" in en/de/tr on the person frames; the prompt cannot tell an open door in view from a hazard in the path.
+
+- Stored-settings pass 2026-12-08: `TASHKEEL_TIMEOUT_MS` is 8 000 ms, which is a
+  comfortable budget for the 4b voweller and probably too short for a 7–8B one.
+  `command-r7b-arabic` and `aya-expanse:8b` are now selectable from both hosts and
+  are listed as Arabic-capable, but neither has been compared against
+  `qwen3-vl:4b-instruct` on real captions: nobody has measured their mark density,
+  their latency, or whether they change words while vowelling. Measure before
+  recommending either as a default, and raise the timeout in the same change if a
+  cold large voweller needs it.
+- Same pass: the web `model` command accepts any non-blank string, so a typo in the
+  settings form is stored and then produces one parked analysis. `/api/sources`
+  already reports the model list with a per-model `vision` flag (`ModelInfo`, from
+  the `capabilities` array Ollama's `/api/tags` returns) — validating the chosen
+  name against that list is the cheap fix. The two above: `gemma3:1b` and
+  `aya-expanse:8b` are the text-only traps on this machine.
+- Local voweller pass 2026-12-08: the `llm` engine is now the fallback, so the
+  `TASHKEEL_TIMEOUT_MS` note above matters less, but it is still the budget for a
+  user who picks `llm` on purpose with a 7–8B voweller. Measure it if that path
+  ever gets a complaint.
+- Same pass: nothing warms the voweller at start-up on purpose (a cold session is
+  a 22 MB download). The first Arabic caption of a session is therefore
+  unvoweled. If that ever reads as a bug, the fix is a `warmTashkeel()` call the
+  host makes after the user has chosen Arabic — never on the caption path.
+- Same pass: `import.meta.resolve()` is the cheap "is this package installed?"
+  probe. It is relative to the importing module, so a throwaway probe script has
+  to live inside the package that imports the target, not in `/tmp`.

@@ -7,10 +7,212 @@ block carry the 2026-11-26 monorepo-split captures. Section 11 is the recipe to
 re-run the whole matrix. The per-pass delta sections near the top are partial
 passes: each re-ran only what its change touched and reports the totals it saw
 that day, so their test counts differ from each other and from section 1.
-The project now has a real test suite (`pnpm test`, 598 tests) — this document is
+The project now has a real test suite (`pnpm test`, 669 tests) — this document is
 no longer the test suite. It covers what unit tests cannot: real ffmpeg, a real
 camera, a real model, real HTTP, a real browser, and the process table. If you
 change behaviour, re-run the sections that cover it.
+
+## Local Arabic voweller pass deltas (2026-12-08)
+
+Requested by the user: add a dedicated Tashkeel tool after the text is
+generated. Plan:
+`task-plans/done/features/2026-12-08-1757-local-tashkeel-engine.md`. Decision:
+D37. CATT and Sadeed were examined and rejected; the engine is **Ichkil**
+(`ichkil`, an optional peer dependency of core), selectable with
+`--tashkeel-engine` / `PRIVATIC_TASHKEEL_ENGINE` / `/settings`, with the guarded
+Ollama text pass as the fallback. What was run on 2026-12-08:
+
+- **Quality gates, all green:** `pnpm typecheck` 8/8, `pnpm build` 5/5, `pnpm
+test` 8/8 (669 tests), `pnpm lint`, `pnpm format:check`, `pnpm lint:md` 0
+  issues, `pnpm run once -- --demo --plain --mute` exit 0.
+
+- **The engine is reported, and never loaded by a status read.** `--doctor`
+  prints `✓ local Arabic voweller installed, loaded on the first Arabic run`
+  after loading nothing. Through the production surface, before any warm-up:
+
+```text
+status before warm: {"installed":true,"ready":false,"failed":false,"loading":false,"detail":""}
+warm -> true in 48 ms;  status: {"installed":true,"ready":true,"failed":false,"loading":false,"detail":""}
+```
+
+- **Accuracy and latency, through `addTashkeel()`.** A vision client whose text
+  pass always fails, so only the local engine can answer. Marks are per 100
+  letters; the caption is the sentence the user reported:
+
+| Engine | Caption                                                  | Time   | Marks     |
+| ------ | -------------------------------------------------------- | ------ | --------- |
+| ichkil | `الرجل في المنتصف، ينظر إلى الأسفل، على يساره كرسي أحمر` | 8 ms   | 86%       |
+| ichkil | `شخص واحد، يظهر رأسه من أسفل الإطار`                     | 2 ms   | 89%       |
+| ichkil | `على المكتب كوب أحمر وخلفه نافذة`                        | 3 ms   | 85%       |
+| ichkil | `أمامك جدار فارغ، وتحته مستطيل أسود في الزاوية اليسرى`   | 3 ms   | 79%       |
+| llm    | the same four captions                                   | 2–3 ms | identical |
+
+The `llm` rows are the **fallback** working: the chosen engine failed, the other
+one answered, and the output is identical because the local engine produced it.
+The first row is the user's bug: `كَرْسِيّ` from the text model comes back
+`كُرْسِيّ` — the correct damma on the kâf. Ichkil changed the letters of none of
+the 62 words it was given, where the unchecked text model had corrupted four of
+eight (D35).
+
+- **End to end, default engine, recorded.** `--demo --mode guide --language ar
+--duration 20 --interval 4 --plain --mute --record`, exit 0:
+
+```text
+[tashkeel:ichkil] local voweller ready
+[hud] أَمَامَكَ جِدَارٌ رَمَادِيٌّ، وَتَحْتَهُ سَطْحُ بُنِّيٌّ مَعَ مُسْتَطِيلٍ أَسْوَدَ فِي الزَّاوِيَةِ الْيُسْرَى.  [guide 0.6s]
+[hud] بَابُ بَنَيَّ يُوَاجِهُكَ مُبَاشَرَةً، يَمْتَدُّ مِنَ الْأَرْضِ حَتَّى السَّقْفِ.  [guide 2.6s]
+[hud] مُرَبَّعٌ أَحْمَرُ بَسِيطٌ فِي أَسْفَلِ الْيَمِينِ، خَلْفَهُ جِدَارٌ رَمَادِيٌّ.  [guide 2.7s]
+```
+
+0.6 s on the first frame is the point: the caption arrived while the session
+was still being built, was spoken unvoweled, and nothing waited. The record
+holds the voweled text, which is what the voice spoke.
+
+- **Both failure paths stay quiet and keep the caption.** With a model that does
+  not exist and no local session, `--tashkeel-engine llm --tashkeel-model
+does-not-exist:1` speaks the vision model's text verbatim, exit 0, and logs
+  nothing at `info`. A bad engine is a flag error: `--tashkeel-engine catt`
+  prints `Unknown --tashkeel-engine "catt". Choose: ichkil, llm.` and exits 2.
+
+- **The web host, in a real browser.** `/api/state` reports
+  `tashkeelEngine` and the `tashkeelLocal` block. `{"type":"tashkeelEngine",
+"engine":"catt"}` and a payload with no `engine` are both rejected with
+  `"engine" must be one of: ichkil, llm.` Choosing the local engine in
+  **Settings → Arabic pronunciation** and pressing **Vowel with this** flips the
+  model field's label to "Fallback vowelling model", `/api/state` reports
+  `ichkil`, and the file stores the row:
+
+```text
+settings.db: tashkeelEngine=ichkil
+```
+
+Selecting العربية afterwards made `tashkeelLocal.ready` true in about 2 s
+without a restart, and the Arabic captions in the record came back voweled.
+
+## Stored-settings pass deltas (2026-12-08)
+
+Requested directly by the user: "Let everything be set from the UI and preserved
+in the local sqlite." Plan:
+`task-plans/done/features/2026-12-08-1105-persist-settings-in-sqlite.md`.
+Decision: D36. Every setting is now changeable from `/settings`, is written to
+`~/.privatic/settings.db` through the new `packages/settings`, and is honoured by
+the CLI too, under one precedence rule: **typed flag > stored value > env var >
+built-in default**.
+
+```sh
+pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md && pnpm test && pnpm run once -- --demo --plain --mute
+```
+
+| #   | Gate                                                             | Result                                                              |
+| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 1   | `pnpm test`                                                      | 8/8. core 310, cli 88, history 22, settings 14, web 235 — 669 total |
+| 2   | `pnpm typecheck` / `build` / `lint` / `format:check` / `lint:md` | 8/8, 5/5, clean, clean, 0 issues in 33 files                        |
+| 3   | `pnpm run once -- --demo --plain --mute`                         | exit 0, one sentence                                                |
+| 4   | CLI precedence, five cases against a seeded store                | see below                                                           |
+| 5   | CLI: one bad stored value cannot stop a run                      | three notes, exit 0                                                 |
+| 6   | web: commands write rows, a restart reads them back              | see below                                                           |
+| 7   | web: `resetSettings` empties the file, not the record            | `rows after reset: 0`, live values back on defaults                 |
+| 8   | `ps` sweep after every run                                       | no leftover `dist/main`, `ffmpeg` or `/usr/bin/say`                 |
+
+**CLI precedence.** A store seeded with two rows (`visionModel`,
+`language=ar`), `PRIVATIC_SETTINGS_DB` pointing at it:
+
+```text
+$ node packages/cli/dist/main.js --demo --once --plain --mute
+  note  model qwen3-vl:4b-instruct
+  note  language ar
+  model   qwen3-vl:4b-instruct @ 127.0.0.1:11434
+  speech  Arabic (ar)
+
+$ node packages/cli/dist/main.js --demo --once --plain --mute --model llava:7b
+  note  language ar
+  model   llava:7b @ 127.0.0.1:11434        # the typed flag won; no model note
+
+$ OLLAMA_MODEL=llava:7b node packages/cli/dist/main.js --demo --once --plain --mute
+  note  model qwen3-vl:4b-instruct          # the stored row beat the env
+
+$ PRIVATIC_SETTINGS=0 OLLAMA_MODEL=llava:7b node packages/cli/dist/main.js --demo --once --plain --mute
+  model   llava:7b @ 127.0.0.1:11434        # file skipped: env wins, no notes
+  speech  English (en)
+
+$ node packages/cli/dist/main.js --settings-clear
+  Deleted 2 stored settings from /tmp/pe-ver.db.
+```
+
+`PRIVATIC_SETTINGS_DB=off` skips the file the same way and produces zero notes.
+
+**A broken row never stops a start.** Rows `intervalSec=99999`, `mode=nosuchmode`,
+`visionModel=""` — the CLI keeps working and explains each one:
+
+```text
+  note  the stored intervalSec is not a value this CLI accepts, so it was ignored
+  note  the stored visionModel is not a value this CLI accepts, so it was ignored
+  note  the stored mode cannot be used here, so it was left alone
+```
+
+Exit code 0. The web host is the same contract: rows that fail the store's own
+range check are dropped with a `warn` `log` event per key (`settings: the stored
+historyLimit is not a valid value, so it was ignored`) and the remaining rows
+still apply — observed with `historyLimit=-5` next to good rows that were kept.
+
+**web: commands write, a restart reads.** Against a host started with
+`PRIVATIC_SETTINGS_DB=/tmp/pe-verweb.db PRIVATIC_PORT=3179`:
+
+```text
+POST /api/command {"type":"interval","intervalSec":7}    -> {"ok":true}
+POST /api/command {"type":"model","model":"qwen3-vl:4b-instruct"} -> {"ok":true}
+POST /api/command {"type":"language","language":"ar"}    -> {"ok":true}
+POST /api/command {"type":"historyLimit","rows":500}     -> {"ok":true}
+POST /api/command {"type":"tashkeelModel","model":"command-r7b-arabic"} -> {"ok":true}
+POST /api/command {"type":"tashkeel","on":false}         -> {"ok":true}
+
+settings.db: historyLimit=500 intervalSec=7 language=ar tashkeel=0
+             tashkeelModel=command-r7b-arabic visionModel=qwen3-vl:4b-instruct
+```
+
+After `kill <next-server pid>` and a restart on the same file, `stats.runtime`
+came back with the stored values while `state.settings` (the env snapshot the
+page is not allowed to read for a live value) stayed at the env defaults:
+
+```text
+runtime {"intervalSec":7, "model":"qwen3-vl:4b-instruct",
+         "tashkeelModel":"command-r7b-arabic", "tashkeel":false,
+         "historyLimit":500, "settingsFile":"/tmp/pe-verweb.db"}
+state.settings {"model":"qwen3-vl:2b-instruct", "intervalSec":5, "language":"en"}
+```
+
+Every live value the page reads came from the file; `state.settings` stays the
+env snapshot, and no component reads it for a runtime value.
+
+**Bad input is still refused at the boundary.** `{"type":"interval","sec":7}` →
+`"intervalSec" must be a number between 0.2 and 3600.`;
+`{"type":"historyLimit","limit":500}` → `"rows" must be a whole number between 1
+and 100000.` (D34 field names: `intervalSec`, `rows`).
+
+**What is never stored**, checked by reading the file after every step above: the
+`Authorization` token and the record path (`PRIVATIC_HISTORY_DB`). `--history-clear`
+/ the _Clear record_ button delete analysis rows; _Reset settings_ /
+`{"type":"resetSettings"}` delete setting rows and nothing else:
+
+```text
+POST /api/command {"type":"resetSettings"} -> {"ok":true}
+rows after reset: 0
+runtime {"intervalSec":5, "model":"qwen3-vl:2b-instruct", "tashkeel":true,
+         "tashkeelModel":"qwen3-vl:4b-instruct", "settingsFile":"/tmp/pe-verweb.db"}
+```
+
+### Re-running this section
+
+```sh
+DB=/tmp/pe-ver.db
+node -e 'const {openSettings}=require("./packages/settings/dist/index.js");(async()=>{const o=await openSettings({path:"/tmp/pe-ver.db"});if("failure" in o)throw o.failure;await o.store.set("visionModel","qwen3-vl:4b-instruct");await o.store.set("language","ar");await o.store.close();})()'
+PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --demo --once --plain --mute
+PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --demo --once --plain --mute --model llava:7b
+OLLAMA_MODEL=llava:7b PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --demo --once --plain --mute
+PRIVATIC_SETTINGS=0 OLLAMA_MODEL=llava:7b PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --demo --once --plain --mute
+PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --settings-clear
+# the web half: build, start with PRIVATIC_SETTINGS_DB set, POST commands, kill, restart, compare stats.runtime
+```
 
 ## Web live-settings pass deltas (2026-12-07)
 
@@ -32,6 +234,7 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
 
 - **The new endpoints and pages ship.** `pnpm build` lists `ƒ /api/sources`,
   `○ /settings` and `○ /history`. `GET /api/sources` returns the picker data:
+
   ```text
   {"sourceKind":"demo","device":"","intervalSec":1,"hazardCheckEvery":0,
    "dedup":true,"recording":true,
@@ -42,8 +245,10 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
              "qwen3-vl:4b","gemma3:1b","deepseek-r1:8b","gpt-oss:20b"],
    "modelsError":null,"recordPath":"/Users/funcy/.privatic/history.db"}
   ```
+
   `devicesError` and `modelsError` are `null` on success and carry the reason
   when the list is empty, so the page can say why instead of showing nothing.
+
 - **The camera switch works over the wire, and the captions are real.**
   `POST {"type":"source","kind":"webcam","device":"0"}` → `{"ok":true}`;
   `stats.runtime.sourceKind` became `webcam` and `stats.source` `avfoundation:0`,
@@ -52,8 +257,10 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
   `describe` over the real camera returned
   _"A black office chair is in the center of the room, with a red chair to the
   right and a plant to the left, near a window with blinds."_
+
 - **A source that cannot be opened is reported, not swallowed.** Two different
   failures, two different answers:
+
   ```text
   {"type":"source","kind":"file","device":"/tmp/does-not-exist-xyz"}
     -> 500 {"error":"No such directory: /tmp/does-not-exist-xyz  (--source file
@@ -63,18 +270,22 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
   {"type":"source","kind":"webcam","device":"9"}     # index with no device
     -> 200 {"ok":true}, run unchanged (still avfoundation:0), nothing restarted
   ```
+
   ffmpeg exits 0 on a bad avfoundation index, so the engine proves the source by
   reading a frame before it commits; a folder that does not exist is a file
   source error and goes back as 500.
+
 - **Every live command is validated at the boundary.** `{"type":"interval",`
   `"intervalSec":0}` → `400 {"error":"\"intervalSec\" must be a number between
 0.2 and 3600."}`. `hazard {every:3}`, `dedup {on:false}`, `record {on:false}` /
   `{on:true}` and `clearRecord` all returned `{"ok":true}` and moved
   `stats.runtime` (`dedup:false`, `hazardCheckEvery:3`) and `stats.stored`
   (`40` → `null` when recording is switched off, back to `40` when switched on).
+
 - **A model switch un-parks a run that had nothing to say.** This was a real
   bug found by driving the pages: a text-only model parks the engine, and
   switching to a working model left the run silent forever. Same host, live:
+
   ```text
   model=gemma3:1b, interval=1s   +14s  analyses=186 descriptions=48
                                  +28s  analyses=186 descriptions=48   frozen
@@ -82,9 +293,11 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
                                  +8s   analyses=190 descriptions=49   running
                                  +16s  analyses=194 descriptions=49
   ```
+
   `gemma3:1b` is not a vision model on this box (`/api/show` reports no
   projector), so the park was correct; the failover was one-way.
   `engine.updateVision()` now clears the park.
+
 - **The Record page shows real times.** It used to print `01:00:00` for every
   row that was never spoken, because `spoken_at` is `0` for a deduped or failed
   frame and the list rendered that as a time of day. `components/labels.ts` now
@@ -93,6 +306,7 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
   rows read `20:45:09 · 20:45:06 · 20:45:02`, and a row detail shows
   `Spoken  Not spoken`. The stored row behind it is honest:
   `{"id":492,"outcome":"deduped","spokenAt":0,"latencyMs":1744,"hasImage":true}`.
+
 - **Three pages, zero console errors.** `/`, `/settings` and `/history` were
   driven in Chromium: the camera switch was made through the Settings form
   itself (source kind → _Camera_, _Start using it_), the Record page paged and
@@ -167,7 +381,7 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
 
 | #   | Gate                                                             | Result                                                     |
 | --- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| 1   | `pnpm test`                                                      | 6/6. core 284, cli 70, history 22, web 221 — **598 total** |
+| 1   | `pnpm test`                                                      | 6/6. core 287, cli 70, history 22, web 221 — **600 total** |
 | 2   | `pnpm typecheck` / `build` / `lint` / `format:check` / `lint:md` | 6/6, 4/4, clean, clean, 0 issues                           |
 | 3   | `pnpm run once -- --demo --plain --mute` (English, unchanged)    | exit 0, one sentence                                       |
 | 4   | Arabic end to end through the built CLI                          | see below: 83% marks, off returns 0 marks                  |
@@ -178,16 +392,21 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
 - **The sentence the pipeline emits is voweled.** A composed still scene (a
   warm floor, a grey block — the demo frame has nothing to describe) through
   `--source file --language ar --once --plain --mute`. Pass on:
+
   ```text
   الكرسيُّ فِي الْمَقْدِمَةِ، إِلَى يَسَارِهِ كُرْسِيٌّ أَحْمَرُ، وَخَلْفَهُ بَابٌ خَشَبِيٌّ.
   ```
+
   Pass off, same frames:
+
   ```text
   الكرسي بجانب المكتب، والطاولة في المقدمة، والجدران في الخلفية.
   ```
+
   Measured over the two runs: 35 marks on 42 letters (83%) against 0 marks on 47
   letters, zero tatweel, the Arabic comma kept, `ة` intact. The vision model is
   not deterministic across runs, so the words differ; the marks do not.
+
 - **A cold voweller still voweles, and the table is reproducible.** Ollama
   unloads a model after its keep-alive, and the request that reloads it is
   slower than the ones after it. On the sentence the CLI writes with
@@ -216,6 +435,7 @@ pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md &
   `المَقْدِمَة` caption went from 50% to 67% marks in 1.7 s. What it cannot do is
   supply a doubling the model does not know: the same caption still misses the
   shadda on the `د`.
+
 - **The gate rejects real rewrites.** Unguarded, the 4b model turned `3` into
   `٣٠` and `1.5` into `١٠٥`, wrote `الْمَنْتَعْفِ` for `المنتصف`, replaced `مكتب`
   with `مُوَكَّبٌ`, and sometimes said nothing. Each of those is a word the
@@ -286,6 +506,7 @@ sections below keep their earlier captures.
 - **Tests: 400 → 498.** The SQLite store (22), the CLI wiring (10 — the CLI
   total goes 46 → 65 with the new `history.test.ts`), the web store bridge,
   routes and URL builder (30), and the engine's `analysis` event (7).
+
 - **Nothing changes when recording stays off.** `--demo --once --plain --mute`
   still exits 0 with the same sentence, `stats.stored` is `null`, and the three
   `/api/history*` routes answer 404 (checked below). `packages/history` is
@@ -547,9 +768,11 @@ re-run for it on 2026-12-06; older sections keep their 2026-11-26/27 captures.
 - **Tests: 294 → 400.** The translated prompt table, `audio/languages.ts`, the
   engine's `setLanguage()`, the CLI flag, and the web picker each brought their
   own cases.
+
 - **English output is unchanged.** `--demo --once --plain --mute` still exits 0
   with the same English sentence shape as section 4; the `en` prompt text is
   byte-identical to the pre-feature table (`packages/core/test/prompts.test.ts`).
+
 - **The language actually reaches the model** (same demo scene, `--plain --mute`,
   one run per language):
 
@@ -565,6 +788,7 @@ re-run for it on 2026-12-06; older sections keep their 2026-11-26/27 captures.
   `✓ Arabic voice: Majed`. A banner line `voice   none` means speech is off
   (`--mute` / `--speak off`), not a missing voice — with speech on the same run
   prints `voice   macOS say · Yelda`.
+
 - **Web runtime contract.** `GET /api/state` returns `language:"en"` plus the
   four options; `POST /api/command {"type":"language","language":"de"}` returns
   `{"ok":true}`, pushes `data: {"type":"language","language":"de"}` on
@@ -572,6 +796,7 @@ re-run for it on 2026-12-06; older sections keep their 2026-11-26/27 captures.
   `"en"` (it is the startup value). A bad code is rejected at the boundary:
   `400 {"error":"\"language\" must be one of: en, de, ar, tr."}`. Process table
   verified clean after the run.
+
 - **Not re-run in this pass** (unchanged by the feature, still the 2026-11-26/27
   captures): live webcam (§5), the error-path table (§7), archive/replay (§9) and
   the full matrix recipe (§11). `docs/SPEECH-LANGUAGES.md` documents what to
@@ -594,6 +819,7 @@ The org engineering standards were adopted in full (D29). What differs from the
 - **Tests: 292 → 294.** The CLI grew two Zod cases (`config.test.ts` 38 → 40:
   env values parsed through the Zod schema, `.catch()` fallbacks keep bad env
   from killing startup). Core and web counts are unchanged.
+
 - **`pnpm test` is still "4 successful, 4 total"** — turbo now also runs the
   root-level tasks; nothing was removed.
 - The whole repo was reformatted with Prettier and the web app moved to
@@ -608,13 +834,16 @@ differs from the pre-split baselines is intentional:
 - **Commands are `pnpm`, not `npm`,** and the CLI entry point is
   `packages/cli/dist/main.js` (was `dist/index.js`). Every `npm run ...` /
   `node dist/index.js ...` in the older sections was re-run and replaced.
+
 - **`--help` is byte-identical to the pre-split capture except for the word
   `pnpm`** in the USAGE block — the `FLAGS` table that generates it was not
   touched.
+
 - **`--doctor` prints `Run: pnpm start`** instead of `Run: npm start`, and it is
   now rendered by the CLI from `checkEnvironment()`, which _returns_ a
   `HealthReport` instead of printing (D20). The web HUD renders the same report
   (section 10).
+
 - **`pnpm run <script> -- --flags` used to fail with exit 2.** pnpm injects a
   literal `--`, which the parser reported as `Unknown option "--"`. Fixed at the
   parser root; covered by the `argv separator` tests in
@@ -642,12 +871,12 @@ applies.
 ## 1. Build, typecheck, tests
 
 ```text
-pnpm typecheck      # turbo: 6 tasks  -> "6 successful, 6 total", exit 0
-pnpm build          # turbo: 4 tasks  -> "4 successful, 4 total", exit 0
-pnpm test           # turbo: 6 tasks  -> 598 tests, exit 0
+pnpm typecheck      # turbo: 8 tasks  -> "8 successful, 8 total", exit 0
+pnpm build          # turbo: 5 tasks  -> "5 successful, 5 total", exit 0
+pnpm test           # turbo: 8 tasks  -> 669 tests, exit 0
 pnpm lint           # eslint over the workspace -> clean, exit 0
 pnpm format:check   # prettier --check .        -> exit 0
-pnpm lint:md        # markdownlint-cli2         -> "31 files, 0 issues"
+pnpm lint:md        # markdownlint-cli2         -> "33 files, 0 issues"
 ```
 
 Observed test roll-up (captured with
@@ -655,27 +884,33 @@ Observed test roll-up (captured with
 hides the per-file lines):
 
 ```text
-@web3web4/privatic-core:test   languages.test.ts 57  engine.test.ts 53
-                       prompts.test.ts 47  ollama.test.ts 42  health.test.ts 29
-                       tashkeel.test.ts 24  dedup.test.ts 17
-                       jpegParser.test.ts 9  logger.test.ts 5
-                       Test Files 9 passed (9)   Tests 284 passed (284)
+@web3web4/privatic-core:test   languages.test.ts 58  engine.test.ts 55
+                       prompts.test.ts 50  ollama.test.ts 44  health.test.ts 34
+                       tashkeel.test.ts 25  dedup.test.ts 17
+                       tashkeelEngine.test.ts 13  jpegParser.test.ts 9
+                       logger.test.ts 5
+                       Test Files 10 passed (10)  Tests 310 passed (310)
 
-privaticai:test                config.test.ts 60  history.test.ts 10
-                       Test Files 2 passed (2)   Tests 70 passed (70)
+privaticai:test                config.test.ts 63  settings.test.ts 15
+                       history.test.ts 10
+                       Test Files 3 passed (3)   Tests 88 passed (88)
 
 @web3web4/privatic-history:test recorder.test.ts 17 forwarder.test.ts 5
                        Test Files 2 passed (2)   Tests 22 passed (22)
 
-@web3web4/privatic-web:test    config.test.ts 40  http.test.ts 34
-                       session.test.ts 33  speech.test.ts 33  health.test.ts 19
+@web3web4/privatic-settings:test store.test.ts 14
+                       Test Files 1 passed (1)   Tests 14 passed (14)
+
+@web3web4/privatic-web:test    config.test.ts 40  session.test.ts 36
+                       http.test.ts 35  speech.test.ts 33  health.test.ts 19
                        connection.test.ts 16  history-routes.test.ts 14
-                       labels.test.ts 14  history-api.test.ts 11
-                       shutdown.test.ts 3  sources-route.test.ts 3
-                       Test Files 11 passed (11)  Tests 221 passed (221)
+                       labels.test.ts 14  stored-settings.test.ts 11
+                       history-api.test.ts 11  shutdown.test.ts 3
+                       sources-route.test.ts 3
+                       Test Files 12 passed (12)  Tests 235 passed (235)
 ```
 
-Roll-up: **598 tests** — core 284 · cli 70 · history 22 · web 221.
+Roll-up: **669 tests** — core 310 · cli 88 · history 22 · settings 14 · web 235.
 
 These files cover the behaviour the unit tests cannot be replaced by: the
 network-camera removal deleted `credentials.test.ts` and three source-credential
@@ -1146,6 +1381,7 @@ your voice`, figure `demo:synthetic frame #7`, caption "A dark brown vertical
   `localStorage`.
 - Mode bar shows all seven modes with their key hints; the voice dropdown is
   populated from `speechSynthesis.getVoices()`.
+
 - **0 console errors.** Two React hydration errors were fixed on the way
   (`speechSupported()` was called during render) plus a `favicon.ico` 404
   (replaced with `icon.svg`).

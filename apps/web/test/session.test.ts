@@ -8,9 +8,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODE_ORDER, languageOptions, type Engine } from '@web3web4/privatic-core';
-import { defaultHistoryPath, openHistory } from '@web3web4/privatic-history';
+import { DEFAULT_MAX_ROWS, defaultHistoryPath, openHistory } from '@web3web4/privatic-history';
 import { WebSession } from '../src/server/session.js';
 import type { AnalysisRecord } from '@web3web4/privatic-core';
+import type { ModelInfo } from '@web3web4/privatic-core/types';
 import type { DeviceDto, ServerEvent } from '../src/shared/protocol.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,6 +45,9 @@ function fakeEngine() {
     updateVision: vi.fn(),
     setAnalyzeIntervalSec: vi.fn(),
     setHazardCheckEvery: vi.fn(),
+    setTashkeelModel: vi.fn(),
+    setTashkeelEngine: vi.fn(),
+    setTashkeel: vi.fn(),
     setDedupEnabled: vi.fn(),
     describeNow: vi.fn(async () => undefined),
     start: vi.fn(),
@@ -70,6 +74,8 @@ async function settle(): Promise<void> {
 }
 
 const ENV = {
+  // Nothing in this suite may read or write the real home directory.
+  PRIVATIC_SETTINGS_DB: 'off',
   PRIVATIC_SOURCE: 'demo',
   PRIVATIC_MODE: 'guide',
   PRIVATIC_QUESTION: 'What is in front of me?',
@@ -114,7 +120,6 @@ describe('WebSession before the engine exists', () => {
       question: 'What is in front of me?',
       language: state.settings.language,
       tashkeel: true,
-      tashkeelModel: 'qwen3-vl:4b-instruct',
     });
     // Nothing pinned it, so it is whatever this machine speaks by default.
     expect(['en', 'de', 'ar', 'tr']).toContain(state.settings.language);
@@ -127,11 +132,32 @@ describe('WebSession before the engine exists', () => {
 
   it('reports the voweller as it was configured, including when it is off', () => {
     expect(makeSession().session.state().settings.tashkeel).toBe(true);
+    expect(makeSession().session.runtime().tashkeelModel).toBe('qwen3-vl:4b-instruct');
     process.env.PRIVATIC_TASHKEEL = '0';
     process.env.PRIVATIC_TASHKEEL_MODEL = 'ara-model:1b';
-    const settings = makeSession().session.state().settings;
-    expect(settings.tashkeel).toBe(false);
-    expect(settings.tashkeelModel).toBe('ara-model:1b');
+    const { session } = makeSession();
+    expect(session.state().settings.tashkeel).toBe(false);
+    expect(session.settings.tashkeelModel).toBe('ara-model:1b');
+    expect(session.runtime().tashkeelModel).toBe('ara-model:1b');
+  });
+
+  it('switches the voweller live and keeps the startup value behind', async () => {
+    const { session, engine } = makeSession();
+    await session.setTashkeelModel(' aya-expanse:8b ');
+    expect(engine.setTashkeelModel).toHaveBeenCalledWith('aya-expanse:8b');
+    expect(session.runtime().tashkeelModel).toBe('aya-expanse:8b');
+    expect(session.stats().runtime.tashkeelModel).toBe('aya-expanse:8b');
+    expect(session.settings.tashkeelModel).toBe('qwen3-vl:4b-instruct');
+    await session.close();
+  });
+
+  it('switches the vowelling engine live and persists it', async () => {
+    const { session, engine } = makeSession();
+    await session.setTashkeelEngine('llm');
+    expect(engine.setTashkeelEngine).toHaveBeenCalledWith('llm');
+    expect(session.runtime().tashkeelEngine).toBe('llm');
+    expect(session.stats().runtime.tashkeelEngine).toBe('llm');
+    await session.close();
   });
 
   it('can be closed before anything was started', async () => {
@@ -143,13 +169,16 @@ describe('WebSession before the engine exists', () => {
 
 describe('WebSession: runtime settings', () => {
   const DEVICES: DeviceDto[] = [{ index: 0, name: 'Test Camera' }];
-  const MODELS = ['qwen3-vl:2b-instruct', 'llama3.2-vision:11b'];
+  const MODELS: ModelInfo[] = [
+    { name: 'qwen3-vl:2b-instruct', vision: true },
+    { name: 'aya-expanse:8b', vision: false },
+  ];
 
   // The probe helpers reach the real camera and the real Ollama, so each test
   // replaces them with a fixed answer and asserts what the page would receive.
   type Probes = {
     listDevices(): Promise<{ devices: DeviceDto[]; error: string | null }>;
-    listModels(): Promise<{ models: string[]; error: string | null }>;
+    listModels(): Promise<{ models: ModelInfo[]; error: string | null }>;
   };
 
   function mockProbes(session: WebSession, devices = DEVICES, models = MODELS) {
@@ -167,10 +196,10 @@ describe('WebSession: runtime settings', () => {
     (session as unknown as { engine: unknown }).engine = engine;
   }
 
-  function verifiedCodes(session: WebSession): string[] {
+  function supportedCodes(session: WebSession): string[] {
     return session
       .state()
-      .languages.filter((option) => option.verified)
+      .languages.filter((option) => option.supports)
       .map((option) => option.code);
   }
 
@@ -183,6 +212,7 @@ describe('WebSession: runtime settings', () => {
     process.env.PRIVATIC_QUESTION = '';
     process.env.PRIVATIC_SPEAK = '0';
     process.env.PRIVATIC_INTERVAL = '4';
+    process.env.PRIVATIC_SETTINGS_DB = 'off';
     // A leaked PRIVATIC_RECORD / PRIVATIC_HISTORY_DB from another suite would
     // silently change what the record tests assert.
     delete process.env.PRIVATIC_RECORD;
@@ -205,8 +235,22 @@ describe('WebSession: runtime settings', () => {
       hazardCheckEvery: 0,
       ollamaUrl: 'http://127.0.0.1:11434',
       model: session.settings.model,
+      tashkeelModel: 'qwen3-vl:4b-instruct',
+      tashkeelEngine: 'ichkil',
+      // Whether the optional voweller is installed depends on the machine.
+      tashkeelLocal: {
+        installed: expect.any(Boolean),
+        ready: expect.any(Boolean),
+        failed: expect.any(Boolean),
+        loading: expect.any(Boolean),
+        detail: expect.any(String),
+      },
       dedup: true,
       recording: false,
+      tashkeel: true,
+      historyLimit: DEFAULT_MAX_ROWS,
+      speak: false,
+      settingsFile: null,
     });
     // The same numbers ride on every stats event, which is what the UI reads.
     expect(session.stats().runtime.intervalSec).toBe(4);
@@ -273,15 +317,15 @@ describe('WebSession: runtime settings', () => {
     const { session, engine } = makeSession();
     mockProbes(session);
     withEngine(session, engine);
-    const before = verifiedCodes(session);
+    const before = supportedCodes(session);
 
     await session.setModel('gemma3:4b');
     expect(engine.updateVision).toHaveBeenCalled();
     expect(session.runtime().model).toBe('gemma3:4b');
     // `settings` is the startup snapshot and stays behind on purpose.
     expect(session.settings.model).not.toBe('gemma3:4b');
-    // Every language stays on offer; the model decides which ones are verified.
-    const after = verifiedCodes(session);
+    // Every language stays on offer; the model decides which ones it can answer in.
+    const after = supportedCodes(session);
     expect(after).toEqual(['en', 'de', 'ar']);
     expect(before).toContain('tr');
     expect(after).not.toContain('tr');
@@ -661,8 +705,7 @@ describe('WebSession spoken language', () => {
     const { session } = makeSession();
     const { languages } = session.state();
     expect(languages.length).toBeGreaterThan(0);
-    expect(languages[0]).toHaveProperty('verified');
-    expect(languages.some((l) => !l.verified)).toBe(false);
+    expect(languages[0]).toMatchObject({ supports: true, known: true });
   });
 
   it('tells subscribed tabs the language and the answer language changed', async () => {

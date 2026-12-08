@@ -9,8 +9,10 @@ import type {
   AnalysisOutcome,
   AssistMode,
   LanguageOption,
+  ModelInfo,
   Priority,
   SpokenLanguage,
+  TashkeelEngine,
 } from '@web3web4/privatic-core/types';
 
 /**
@@ -78,6 +80,26 @@ export interface StatsDto {
 }
 
 /**
+ * What the server can do with the local Arabic voweller right now.
+ *
+ * Mirrors `LocalTashkeelStatus` from `@web3web4/privatic-core`, redeclared
+ * because that module pulls in Node APIs and cannot be imported by a client
+ * component.
+ */
+export interface TashkeelLocalDto {
+  /** The optional vowelling package is installed on the server. */
+  installed: boolean;
+  /** Its model is loaded and answering. */
+  ready: boolean;
+  /** A load was attempted and failed; `detail` says why. */
+  failed: boolean;
+  /** The model is being downloaded or loaded; `ready` follows. */
+  loading: boolean;
+  /** One line explaining the state, `''` when there is nothing to report. */
+  detail: string;
+}
+
+/**
  * The configuration the page may change while the server runs.
  *
  * These live in `StatsDto` rather than `StateDto.settings`: `settings` is the
@@ -94,10 +116,32 @@ export interface RuntimeDto {
   ollamaUrl: string;
   /** Frames between hazard checks; 0 disables the check. */
   hazardCheckEvery: number;
+  /** Text model the Arabic tashkeel pass asks. */
+  tashkeelModel: string;
+  /** Which engine is tried first when Arabic is vowelled. */
+  tashkeelEngine: TashkeelEngine;
+  /** What the server can actually do with the local vowelling model right now. */
+  tashkeelLocal: TashkeelLocalDto;
   /** Whether repeated sentences are silenced. */
   dedup: boolean;
   /** Whether frames are being written to the SQLite record. */
   recording: boolean;
+  /** Whether the Arabic tashkeel pass runs on an Arabic reply. */
+  tashkeel: boolean;
+  /** Rows the record keeps before the oldest are dropped. */
+  historyLimit: number;
+  /**
+   * Whether a new sentence is read out by a browser that has no speech
+   * settings of its own. A tab that already chose keeps its own choice.
+   */
+  speak: boolean;
+  /**
+   * Where remembered settings live, or null when they are switched off
+   * (`PRIVATIC_SETTINGS=0` or `PRIVATIC_SETTINGS_DB=off`). With the file in
+   * use, every change made here survives a restart and the page can offer to
+   * forget them.
+   */
+  settingsFile: string | null;
 }
 
 /** A capture device the server can open, as listed by ffmpeg. */
@@ -114,8 +158,8 @@ export interface SourcesDto {
   devices: DeviceDto[];
   /** Why the device list is empty, e.g. ffmpeg is missing. Null when it worked. */
   devicesError: string | null;
-  /** Models pulled on the Ollama server. */
-  models: string[];
+  /** Models pulled on the Ollama server, each marked image-capable or not. */
+  models: ModelInfo[];
   /** Why the model list is empty, e.g. Ollama is not running. Null on success. */
   modelsError: string | null;
   intervalSec: number;
@@ -203,15 +247,11 @@ export interface StateDto {
     /** What `PRIVATIC_LANGUAGE` resolved to at startup. */
     language: SpokenLanguage;
     /**
-     * Whether the Arabic tashkeel pass runs (`PRIVATIC_TASHKEEL`).
-     *
-     * Configuration, like the rest of this block: it is fixed at startup and
-     * cannot be changed by a command, which is exactly why the page may show it
-     * without lying about a live value.
+     * Whether the Arabic tashkeel pass was asked for at startup
+     * (`PRIVATIC_TASHKEEL`). The live switch is `stats.runtime.tashkeel`, which
+     * the page can change.
      */
     tashkeel: boolean;
-    /** Text model the tashkeel pass asks (`PRIVATIC_TASHKEEL_MODEL`). */
-    tashkeelModel: string;
   };
   /**
    * Pickable languages with the model's support. `voice` is always empty: the
@@ -224,8 +264,8 @@ export interface StateDto {
   /** Live spoken language; the HUD follows this for voice and text direction. */
   language: SpokenLanguage;
   /**
-   * Server-side speech default (`PRIVATIC_SPEAK`). The browser treats it as a
-   * first-run default only; its own toggle wins once the user has used it.
+   * Server-side speech default. The browser treats it as a default only: its
+   * own stored choice wins until the page clears this browser's settings.
    */
   speak: boolean;
   stats: StatsDto;
@@ -266,7 +306,21 @@ export type ClientCommand =
   | { type: 'interval'; intervalSec: number }
   /** Vision model, chosen from the list the Ollama server reports. */
   | { type: 'model'; model: string }
-  /** Base URL of the Ollama server. */
+  /** Text model that adds the Arabic vowel marks; applies from the next sentence. */
+  | { type: 'tashkeelModel'; model: string }
+  /**
+   * Which engine adds the marks: the local vowelling model or a text model.
+   * The unavailable one is always the fallback, so this decides what is tried
+   * first, not what is used when the choice is missing.
+   */
+  | { type: 'tashkeelEngine'; engine: TashkeelEngine }
+  /** Run or skip the Arabic vowelling pass; applies from the next sentence. */
+  | { type: 'tashkeel'; on: boolean }
+  /**
+   * Whether a browser with no speech settings of its own should read sentences
+   * out loud. A tab that already chose keeps its own choice.
+   */
+  | { type: 'speak'; on: boolean }
   /**
    * Point the engine at an AI endpoint. `authorization` is the optional Bearer
    * token; omitting it keeps the credential the server already holds, sending
@@ -278,5 +332,13 @@ export type ClientCommand =
   | { type: 'dedup'; on: boolean }
   /** Turn the record on or off without restarting the server. */
   | { type: 'record'; on: boolean }
+  /** How many analyses the record keeps; the oldest go when the limit drops. */
+  | { type: 'historyLimit'; rows: number }
   /** Delete every stored frame. The page asks before sending this. */
-  | { type: 'clearRecord' };
+  | { type: 'clearRecord' }
+  /**
+   * Forget every remembered setting and hand this run back to the environment
+   * variables. The page asks before sending this; it does not touch what this
+   * browser holds locally, which is a separate button.
+   */
+  | { type: 'resetSettings' };

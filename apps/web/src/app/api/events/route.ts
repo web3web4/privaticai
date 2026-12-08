@@ -14,6 +14,8 @@ const HEARTBEAT_MS = 15_000;
 
 export async function GET(req: Request): Promise<Response> {
   const session = getSession();
+  // The state a new tab is handed at once has to carry the remembered values.
+  await session.ready();
   const encoder = new TextEncoder();
 
   try {

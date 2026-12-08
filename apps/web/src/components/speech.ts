@@ -61,6 +61,15 @@ export function hasStoredSpeechSettings(): boolean {
   }
 }
 
+/** Forget this browser's voice choice, so the server default applies again. */
+export function clearSpeechSettings(): void {
+  try {
+    window.localStorage.removeItem(STORE_KEY);
+  } catch {
+    // Private mode has nothing stored to forget.
+  }
+}
+
 export function saveSpeechSettings(settings: SpeechSettings): void {
   try {
     window.localStorage.setItem(STORE_KEY, JSON.stringify(settings));
@@ -150,8 +159,9 @@ function primarySub(tag: string): string {
 }
 
 /**
- * Languages the picker may offer: those the model can answer in (the server's
- * verdict, carried on `options`) *and* this browser can actually speak.
+ * Languages this browser can actually speak: those the model answers in *and*
+ * for which a voice is installed. A language missing from the set is still
+ * selectable — the caption shows it — it just cannot be spoken.
  */
 export function speakableLanguages(
   options: readonly LanguageOption[],
@@ -160,7 +170,7 @@ export function speakableLanguages(
   const spoken = new Set(voices.map((v) => primarySub(v.lang)).filter(Boolean));
   const codes = new Set<SpokenLanguage>();
   for (const option of options) {
-    if (option.verified && spoken.has(option.code)) codes.add(option.code);
+    if (option.supports && spoken.has(option.code)) codes.add(option.code);
   }
   return codes;
 }

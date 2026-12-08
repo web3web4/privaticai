@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
-import type { AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
+import type { AssistMode, SpokenLanguage, TashkeelEngine } from '@web3web4/privatic-core/types';
 import type {
   CaptionDto,
   ClientCommand,
@@ -27,6 +27,7 @@ import {
   writeStoredConnection,
 } from '../shared/connection';
 import {
+  clearSpeechSettings,
   DEFAULT_SPEECH,
   hasStoredSpeechSettings,
   listVoices,
@@ -253,6 +254,15 @@ export function useHud() {
     [send],
   );
   const setModel = useCallback((model: string) => void send({ type: 'model', model }), [send]);
+  const setTashkeelModel = useCallback(
+    (model: string) => void send({ type: 'tashkeelModel', model }),
+    [send],
+  );
+  /** Which voweller an Arabic sentence is tried with first. */
+  const setTashkeelEngine = useCallback(
+    (engine: TashkeelEngine) => void send({ type: 'tashkeelEngine', engine }),
+    [send],
+  );
   /**
    * Point the engine at `url`, optionally with the bearer token that unlocks
    * it. An omitted token means "keep what this tab already holds"; the empty
@@ -283,6 +293,12 @@ export function useHud() {
   const setDedup = useCallback((on: boolean) => void send({ type: 'dedup', on }), [send]);
   const setRecord = useCallback((on: boolean) => void send({ type: 'record', on }), [send]);
   const clearRecord = useCallback(() => void send({ type: 'clearRecord' }), [send]);
+  const setTashkeel = useCallback((on: boolean) => void send({ type: 'tashkeel', on }), [send]);
+  const setHistoryLimit = useCallback(
+    (rows: number) => void send({ type: 'historyLimit', rows }),
+    [send],
+  );
+  const resetStoredSettings = useCallback(() => void send({ type: 'resetSettings' }), [send]);
 
   // The server starts from its own env; a connection saved in this tab is the
   // user's later choice, so it wins. Pushed up once on the first snapshot, and
@@ -317,6 +333,35 @@ export function useHud() {
       return next;
     });
   }, []);
+
+  /**
+   * Whether a browser with no voice choice of its own should read sentences out
+   * loud. The same flip is applied to this browser too, so the switch does what
+   * it looks like on the machine it is being used on.
+   */
+  const setSpeakDefault = useCallback(
+    (on: boolean) => {
+      void send({ type: 'speak', on });
+      updateSpeech({ speak: on });
+      if (!on) stopSpeaking();
+    },
+    [send, updateSpeech],
+  );
+
+  /**
+   * Forget what *this browser* remembered: the voice choices, and the endpoint
+   * with its token. The settings the server remembers are a separate command —
+   * one visitor's machine must not silently undo another's choices.
+   */
+  const clearBrowserSettings = useCallback(() => {
+    clearSpeechSettings();
+    writeStoredConnection(window.sessionStorage, { url: '' });
+    setEndpointToken('');
+    // With nothing stored, the server default owns this browser again, so the
+    // next snapshot may apply it — and this one is applied right away.
+    serverVoiceApplied.current = false;
+    setSpeech((prev) => ({ ...prev, speak: state?.speak ?? prev.speak }));
+  }, [state?.speak]);
 
   /**
    * Which of the server's language rows this browser can speak. A row the
@@ -406,12 +451,19 @@ export function useHud() {
     setSource,
     setIntervalSec,
     setModel,
+    setTashkeelModel,
+    setTashkeelEngine,
     setEndpoint,
     endpointToken,
     setHazard,
     setDedup,
     setRecord,
     clearRecord,
+    setTashkeel,
+    setHistoryLimit,
+    resetStoredSettings,
+    setSpeakDefault,
+    clearBrowserSettings,
   };
 }
 

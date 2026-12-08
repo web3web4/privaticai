@@ -251,14 +251,15 @@ describe('languageTag', () => {
 
 describe('speakableLanguages', () => {
   const options = (codes: [string, boolean][]) =>
-    codes.map(([code, verified]) => ({
+    codes.map(([code, supports]) => ({
       code: code as 'en' | 'de' | 'ar' | 'tr',
       name: code,
       nativeName: code,
       tag: `${code}-XX`,
       rtl: false,
       voice: '',
-      verified,
+      supports,
+      known: true,
     }));
 
   it('keeps only languages the model supports and this browser can speak', () => {

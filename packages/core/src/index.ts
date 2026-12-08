@@ -24,6 +24,8 @@ export type {
   SpokenLanguage,
   SpeechLanguage,
   LanguageOption,
+  TashkeelEngine,
+  ModelInfo,
 } from './types.js';
 
 /* ----- host seam --------------------------------------------------------- */
@@ -77,10 +79,19 @@ export {
 } from './vision/ollama.js';
 export {
   addTashkeel,
+  isTashkeelEngine,
   needsTashkeel,
+  TASHKEEL_ENGINES,
+  TASHKEEL_ENGINE,
   TASHKEEL_MODEL,
   TASHKEEL_TIMEOUT_MS,
 } from './vision/tashkeel.js';
+export {
+  closeTashkeelEngine,
+  localTashkeelStatus,
+  warmTashkeelEngine,
+  type LocalTashkeelStatus,
+} from './vision/ichkilTashkeel.js';
 
 /* ----- capture ----------------------------------------------------------- */
 export { DemoSource, type DemoOptions } from './sources/demoSource.js';
@@ -137,6 +148,7 @@ export {
 export {
   checkEnvironment,
   isVisionModel,
+  modelSupportsVision,
   KNOWN_VISION_MODELS,
   type CheckItem,
   type CheckStatus,

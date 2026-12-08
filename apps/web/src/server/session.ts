@@ -18,13 +18,16 @@ import {
   Engine,
   FileFrameSource,
   findFfmpeg,
+  isAssistMode,
   MODES,
   MODE_ORDER,
   isSpokenLanguage,
   languageOptions,
   isReasoningModel,
   OllamaVision,
+  isTashkeelEngine,
   listVideoDevices,
+  localTashkeelStatus,
   setLogSink,
   WebcamSource,
   type AssistMode,
@@ -35,7 +38,9 @@ import {
   type SpokenLanguage,
   type FrameSource,
   type LogRecord,
+  type TashkeelEngine,
 } from '@web3web4/privatic-core';
+import type { ModelInfo } from '@web3web4/privatic-core/types';
 import {
   DEFAULT_LIST_LIMIT,
   defaultHistoryPath,
@@ -46,9 +51,25 @@ import {
   type HistoryQuery,
   type HistoryStore,
 } from '@web3web4/privatic-history';
+import {
+  defaultSettingsPath,
+  openSettings,
+  settingsEnabled,
+  settingsPath,
+  storedBool,
+  type SettingsKey,
+  type SettingsStore,
+  type StoredSettings,
+} from '@web3web4/privatic-settings';
 import { protectToken } from './connection';
 import { getHealth } from './health';
-import { readSettings, resolveDevice, type WebSettings, type WebSourceKind } from './settings';
+import {
+  WEB_SOURCE_KINDS,
+  readSettings,
+  resolveDevice,
+  type WebSettings,
+  type WebSourceKind,
+} from './settings';
 import { SOURCE_PENDING } from '../shared/protocol';
 import type {
   CaptionDto,
@@ -143,6 +164,14 @@ interface LiveConfig {
   hazardCheckEvery: number;
   ollamaUrl: string;
   model: string;
+  /** Whether Arabic answers are vowelled before speech. */
+  tashkeel: boolean;
+  /** Text model the Arabic tashkeel pass asks. */
+  tashkeelModel: string;
+  /** Which engine is tried first when Arabic is vowelled. */
+  tashkeelEngine: TashkeelEngine;
+  /** Rows the record keeps. */
+  historyLimit: number;
   /**
    * `Authorization` header for `ollamaUrl`, or `''`. It lives here and in
    * `visionCfg` only: it is never part of `stats()`, `runtime()`, `state()` or
@@ -156,6 +185,42 @@ interface LiveConfig {
 /** Vision settings the host owns. The timeout and sampling match the CLI defaults. */
 const VISION_TIMEOUT_MS = 25_000;
 const THINKING_RESERVE_TOKENS = 512;
+
+/** The vision request settings the host owns; recomputed whenever the model changes. */
+function visionConfig(live: LiveConfig): OllamaConfig {
+  return {
+    baseUrl: live.ollamaUrl,
+    authorization: live.authorization || undefined,
+    model: live.model,
+    timeoutMs: VISION_TIMEOUT_MS,
+    temperature: 0.2,
+    numPredict: 64,
+    // A `-thinking` model is given room to think and is then cut off before
+    // the answer begins.
+    thinkingReserve: isReasoningModel(live.model) ? THINKING_RESERVE_TOKENS : undefined,
+    thinkingBudget: 0,
+    keepAlive: '5m',
+  };
+}
+
+/** The live configuration a first start uses: the environment, and nothing else. */
+function envLive(s: WebSettings): LiveConfig {
+  return {
+    sourceKind: s.sourceKind,
+    device: s.device,
+    intervalSec: s.intervalSec,
+    hazardCheckEvery: s.hazardCheckEvery,
+    ollamaUrl: s.ollamaUrl,
+    model: s.model,
+    tashkeel: s.tashkeel,
+    tashkeelModel: s.tashkeelModel,
+    tashkeelEngine: s.tashkeelEngine,
+    historyLimit: s.historyLimit,
+    authorization: s.authorization,
+    dedup: true,
+    recording: s.record,
+  };
+}
 
 /**
  * How long to wait for a started source to deliver its first frame. A camera
@@ -203,38 +268,42 @@ export class WebSession {
   private logsForwarded = false;
   /** True once a health check has been started, so a tab storm runs one. */
   private healthStarted = false;
+  /** Remembered settings; null when the store is off or would not open. */
+  private settingsStore: SettingsStore | null = null;
+  private settingsOpening: Promise<SettingsStore | null> | null = null;
+  private settingsLoaded = false;
+  /** Set by `close()`; the file stays closed so a late command cannot reopen it. */
+  private settingsClosed = false;
+  /** The last write, so shutdown waits for it instead of closing mid-write. */
+  private settingsWrite: Promise<void> = Promise.resolve();
 
   constructor() {
+    this.initialLanguage = this.settings.language || 'en';
+    this.live = envLive(this.settings);
+    this.visionCfg = visionConfig(this.live);
     this.mode = this.settings.mode;
     this.question = this.settings.question;
     this.speak = this.settings.speakDefault;
-    this.initialLanguage = this.settings.language || 'en';
     this.language = this.initialLanguage;
-    this.languageChoices = languageOptions(this.settings.model);
-    this.live = {
-      sourceKind: this.settings.sourceKind,
-      device: this.settings.device,
-      intervalSec: this.settings.intervalSec,
-      hazardCheckEvery: this.settings.hazardCheckEvery,
-      ollamaUrl: this.settings.ollamaUrl,
-      model: this.settings.model,
-      authorization: this.settings.authorization,
-      dedup: true,
-      recording: this.settings.record,
-    };
-    this.visionCfg = {
-      baseUrl: this.live.ollamaUrl,
-      authorization: this.live.authorization || undefined,
-      model: this.live.model,
-      timeoutMs: VISION_TIMEOUT_MS,
-      temperature: 0.2,
-      numPredict: 64,
-      // A `-thinking` model is given room to think and is then cut off before
-      // the answer begins.
-      thinkingReserve: isReasoningModel(this.live.model) ? THINKING_RESERVE_TOKENS : undefined,
-      thinkingBudget: 0,
-      keepAlive: '5m',
-    };
+    this.languageChoices = languageOptions(this.live.model);
+  }
+
+  /**
+   * Restore the environment values, dropping every remembered choice.
+   *
+   * The constructor derives the same values from the same source, so a reset
+   * leaves this run behaving exactly like a first start — the point of the
+   * button is that the current run changes too, not only the next one.
+   */
+  private applyEnvDefaults(): void {
+    const s = this.settings;
+    Object.assign(this.live, envLive(s));
+    this.mode = s.mode;
+    this.question = s.question;
+    this.speak = s.speakDefault;
+    this.language = this.initialLanguage;
+    this.languageChoices = languageOptions(s.model);
+    this.visionCfg = visionConfig(this.live);
   }
 
   /** The camera path, honouring an explicit choice and falling back per source. */
@@ -244,6 +313,190 @@ export class WebSession {
       sourceKind: this.live.sourceKind,
       device: this.live.device,
     });
+  }
+
+  /** Rows the record keeps. */
+  private get historyLimit(): number {
+    return this.live.historyLimit;
+  }
+
+  // ---- stored settings ---------------------------------------------------
+
+  /**
+   * Open the settings file, once per process.
+   *
+   * Returns null when the store is switched off (`PRIVATIC_SETTINGS=0`), when
+   * the file was pointed elsewhere and disabled (`PRIVATIC_SETTINGS_DB=off`),
+   * or when it would not open — a broken settings file costs one warning line
+   * and the environment values, never the session. Opening is lazy so that
+   * `new WebSession()` cannot touch the home directory.
+   */
+  private openSettingsStore(): Promise<SettingsStore | null> {
+    this.settingsOpening ??= (async () => {
+      if (this.settingsClosed) return null;
+      if (!settingsEnabled(process.env)) return null;
+      const path = settingsPath(process.env);
+      if (!path) return null;
+      const opened = await openSettings({ path });
+      if ('failure' in opened) {
+        this.pushLog('warn', `Settings disabled: ${opened.failure.reason}`);
+        return null;
+      }
+      if (this.settingsClosed) {
+        await opened.store.close();
+        return null;
+      }
+      this.settingsStore = opened.store;
+      return opened.store;
+    })();
+    return this.settingsOpening;
+  }
+
+  /**
+   * Let what the file holds replace the environment-derived defaults.
+   *
+   * A stored value wins because it is something a person chose, while the
+   * environment is what the machine had before anyone chose anything. Only
+   * values this build can still honour are applied: a mode, source or language
+   * that no longer exists is dropped with a line in the log, and the rest of
+   * the settings still apply, so a row written by another version cannot stop
+   * a start.
+   *
+   * The file is only read here, never written, which keeps `--once` style smoke
+   * runs from creating it.
+   *
+   * `ready()` is the public door: anything that answers from the live values
+   * awaits it first, so a snapshot taken before the engine exists still carries
+   * what the file holds, and a command cannot overwrite a stored value it has
+   * not read yet.
+   */
+  async ready(): Promise<void> {
+    await this.ensureSettings();
+  }
+
+  private async ensureSettings(): Promise<void> {
+    if (this.settingsLoaded) return;
+    this.settingsLoaded = true;
+    const store = await this.openSettingsStore();
+    if (!store) return;
+    let loaded: { values: StoredSettings; invalid: string[] };
+    try {
+      loaded = await store.load();
+    } catch (err) {
+      this.pushLog('warn', `settings: could not read ${store.path}: ${this.reason(err)}`);
+      return;
+    }
+    for (const key of loaded.invalid) {
+      this.pushLog('warn', `settings: the stored ${key} is not a valid value, so it was ignored`);
+    }
+    this.applyStored(loaded.values);
+  }
+
+  /**
+   * Copy stored values onto the live configuration.
+   *
+   * Only values this build can still honour are applied: the store checks the
+   * type and the range, but only the host knows which sources and modes exist
+   * on this machine, so an unknown one is dropped and the rest still apply. A
+   * row written by another version must never stop a start.
+   */
+  private applyStored(values: StoredSettings): void {
+    const live = this.live;
+    if (values.sourceKind) {
+      const kind = values.sourceKind;
+      if (WEB_SOURCE_KINDS.includes(kind as WebSourceKind)) {
+        live.sourceKind = kind as WebSourceKind;
+      } else {
+        this.pushLog('warn', `settings: this build has no ${kind} source, so it was ignored`);
+      }
+    }
+    if (values.device !== undefined) live.device = values.device;
+    // The host floor is one second; the store allows fractions for the CLI.
+    if (values.intervalSec !== undefined) {
+      live.intervalSec = Math.max(1, Number(values.intervalSec));
+    }
+    if (values.hazardCheckEvery !== undefined) {
+      live.hazardCheckEvery = Number(values.hazardCheckEvery);
+    }
+    const dedup = storedBool(values.dedup);
+    if (dedup !== undefined) live.dedup = dedup;
+    if (values.visionModel) live.model = values.visionModel;
+    if (values.ollamaUrl) live.ollamaUrl = values.ollamaUrl;
+    const tashkeel = storedBool(values.tashkeel);
+    if (tashkeel !== undefined) live.tashkeel = tashkeel;
+    if (values.tashkeelModel) live.tashkeelModel = values.tashkeelModel;
+    if (isTashkeelEngine(values.tashkeelEngine)) live.tashkeelEngine = values.tashkeelEngine;
+    const recording = storedBool(values.recording);
+    if (recording !== undefined) live.recording = recording;
+    if (values.historyLimit !== undefined) live.historyLimit = Number(values.historyLimit);
+    if (values.mode) {
+      if (isAssistMode(values.mode)) this.mode = values.mode;
+      else this.pushLog('warn', `settings: there is no ${values.mode} mode, so it was ignored`);
+    }
+    if (values.question !== undefined) this.question = values.question;
+    if (values.language) {
+      if (isSpokenLanguage(values.language)) this.language = values.language;
+      else
+        this.pushLog(
+          'warn',
+          `settings: this build cannot speak ${values.language}, so it was ignored`,
+        );
+    }
+    const speak = storedBool(values.speak);
+    if (speak !== undefined) this.speak = speak;
+    // The stored model may differ from the startup one, and the picker's
+    // support flags are derived from it.
+    this.languageChoices = languageOptions(live.model);
+  }
+
+  /**
+   * Remember one setting so the next start behaves the same way.
+   *
+   * A change that cannot be written still takes effect for this run: the
+   * record of the failure is a log line, never a failed command, because the
+   * setting already did what the user asked.
+   */
+  private async persist(key: SettingsKey, value: string): Promise<void> {
+    const write = (async () => {
+      // A write must not jump ahead of the first read, or the values loaded at
+      // `build()` would land on top of what was just chosen.
+      await this.ensureSettings();
+      const store = await this.openSettingsStore();
+      if (!store) return;
+      try {
+        await store.set(key, value);
+      } catch (err) {
+        this.pushLog('warn', `settings: ${this.reason(err)}`);
+      }
+    })();
+    this.settingsWrite = write;
+    await write;
+  }
+
+  private persistBool(key: SettingsKey, value: boolean): Promise<void> {
+    return this.persist(key, value ? '1' : '0');
+  }
+
+  /**
+   * Forget every remembered setting and hand this run back to the environment.
+   *
+   * The live values are re-derived from the startup snapshot, so the button
+   * does what it says: after it, this run and the next one behave as if nothing
+   * had ever been chosen on the page.
+   */
+  async resetSettings(): Promise<void> {
+    const store = await this.openSettingsStore();
+    if (!store) throw new Error('the settings file is not in use, so there is nothing to reset');
+    await this.settingsWrite.catch(() => undefined);
+    await store.clear();
+    this.applyEnvDefaults();
+    this.broadcast({ type: 'stats', stats: this.stats() });
+    this.broadcast({ type: 'mode', mode: this.mode, question: this.question });
+    this.broadcast({ type: 'language', language: this.language });
+  }
+
+  private reason(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
   }
 
   // ---- lifecycle ---------------------------------------------------------
@@ -264,6 +517,8 @@ export class WebSession {
 
   private async build(): Promise<void> {
     this.forwardLogs();
+    await this.ensureSettings();
+    this.visionCfg = visionConfig(this.live);
 
     this.source = await this.openSourceOrDemo(this.live.sourceKind, this.device);
     const source = this.source;
@@ -276,8 +531,9 @@ export class WebSession {
       question: this.question,
       language: this.language,
       hazardCheckEvery: this.live.hazardCheckEvery,
-      tashkeel: this.settings.tashkeel,
-      tashkeelModel: this.settings.tashkeelModel,
+      tashkeel: this.live.tashkeel,
+      tashkeelModel: this.live.tashkeelModel,
+      tashkeelEngine: this.live.tashkeelEngine,
       frameSink: makeThumbnailSink((frame) => {
         this.latest = frame;
         this.broadcast({ type: 'frame', seq: frame.seq });
@@ -385,11 +641,10 @@ export class WebSession {
   }
 
   private async openHistoryStore(): Promise<HistoryStore | null> {
-    const s = this.settings;
-    const path = s.historyDb || defaultHistoryPath();
+    const path = this.settings.historyDb || defaultHistoryPath();
     const opened = await openHistory({
       path,
-      maxRows: s.historyLimit,
+      maxRows: this.historyLimit,
       encodeDisplay: (jpeg) => encodeWebp(jpeg, DISPLAY_WIDTH, DISPLAY_QUALITY),
     });
     if ('failure' in opened) {
@@ -457,7 +712,7 @@ export class WebSession {
     });
   }
 
-  /** Release the camera, the timer and the record file. Safe to call repeatedly. */
+  /** Release the camera, the timer, and both database files. Safe to call repeatedly. */
   async close(): Promise<void> {
     this.running = false;
     this.engine?.stop();
@@ -477,6 +732,15 @@ export class WebSession {
       store.close();
     }
     this.storedCount = null;
+    const settingsStore = this.settingsStore;
+    this.settingsStore = null;
+    this.settingsOpening = null;
+    this.settingsClosed = true;
+    if (settingsStore) {
+      // A write still in flight would otherwise land on a closed database.
+      await this.settingsWrite.catch(() => undefined);
+      settingsStore.close();
+    }
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -508,11 +772,27 @@ export class WebSession {
       device: this.device,
       intervalSec: this.live.intervalSec,
       model: this.live.model,
+      tashkeelModel: this.live.tashkeelModel,
+      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelLocal: localTashkeelStatus(),
       ollamaUrl: this.live.ollamaUrl,
       hazardCheckEvery: this.live.hazardCheckEvery,
       dedup: this.live.dedup,
       recording: this.live.recording,
+      tashkeel: this.live.tashkeel,
+      historyLimit: this.live.historyLimit,
+      speak: this.speak,
+      settingsFile: this.settingsRemembered ? this.settingsPath() : null,
     };
+  }
+
+  /** Where remembered settings live, or null when they are switched off. */
+  private get settingsRemembered(): boolean {
+    return settingsEnabled(process.env) && settingsPath(process.env) !== null;
+  }
+
+  private settingsPath(): string {
+    return settingsPath(process.env) ?? defaultSettingsPath();
   }
 
   /**
@@ -525,6 +805,7 @@ export class WebSession {
    * a bug in the page.
    */
   async sources(): Promise<SourcesDto> {
+    await this.ready();
     const runtime = this.runtime();
     const [devices, models] = await Promise.all([this.listDevices(), this.listModels()]);
     return {
@@ -552,7 +833,7 @@ export class WebSession {
     }
   }
 
-  private async listModels(): Promise<{ models: string[]; error: string | null }> {
+  private async listModels(): Promise<{ models: ModelInfo[]; error: string | null }> {
     try {
       return { models: await new OllamaVision(this.visionCfg).listModels(), error: null };
     } catch (err) {
@@ -626,7 +907,6 @@ export class WebSession {
         question: this.settings.question,
         language: this.initialLanguage,
         tashkeel: this.settings.tashkeel,
-        tashkeelModel: this.settings.tashkeelModel,
       },
       languages: this.languageChoices,
       mode: this.mode,
@@ -647,9 +927,11 @@ export class WebSession {
     if (question !== undefined && question.trim()) {
       this.question = question.trim();
       engine.setQuestion(this.question);
+      await this.persist('question', this.question);
     }
     this.mode = mode;
     engine.setMode(mode);
+    await this.persist('mode', mode);
     this.broadcast({ type: 'mode', mode, question: this.question });
   }
 
@@ -671,6 +953,7 @@ export class WebSession {
     const engine = await this.ensure();
     this.language = language;
     await engine.setLanguage(language);
+    await this.persist('language', language);
     this.broadcast({ type: 'language', language });
   }
 
@@ -678,6 +961,7 @@ export class WebSession {
     const engine = await this.ensure();
     this.question = question.trim();
     engine.setQuestion(this.question);
+    await this.persist('question', this.question);
     this.broadcast({ type: 'mode', mode: this.mode, question: this.question });
   }
 
@@ -720,6 +1004,7 @@ export class WebSession {
       ollamaUrl: this.live.ollamaUrl,
       authorization: this.live.authorization,
       model: this.live.model,
+      tashkeelEngine: this.live.tashkeelEngine,
     };
     const health = await getHealth(settings, force);
     this.health = health;
@@ -745,6 +1030,10 @@ export class WebSession {
     this.live.device = device.trim();
     const engine = this.engine;
     if (!engine) {
+      await Promise.all([
+        this.persist('sourceKind', kind),
+        this.persist('device', this.live.device),
+      ]);
       this.broadcast({ type: 'stats', stats: this.stats() });
       return; // not built yet: `build()` picks up the new values
     }
@@ -760,6 +1049,7 @@ export class WebSession {
     engine.setSource(next);
     if (old) await old.stop().catch(() => undefined);
     log.info(`source -> ${next.id}`);
+    await Promise.all([this.persist('sourceKind', kind), this.persist('device', this.live.device)]);
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -771,6 +1061,7 @@ export class WebSession {
     this.live.intervalSec = sec;
     const engine = await this.ensure();
     engine.setAnalyzeIntervalSec(sec);
+    await this.persist('intervalSec', String(sec));
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -779,6 +1070,7 @@ export class WebSession {
     this.live.hazardCheckEvery = every;
     const engine = await this.ensure();
     engine.setHazardCheckEvery(every);
+    await this.persist('hazardCheckEvery', String(every));
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -787,6 +1079,7 @@ export class WebSession {
     this.live.dedup = on;
     const engine = await this.ensure();
     engine.setDedupEnabled(on);
+    await this.persistBool('dedup', on);
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -799,13 +1092,7 @@ export class WebSession {
    * the reserve is recomputed rather than copied.
    */
   private async applyVision(): Promise<void> {
-    this.visionCfg = {
-      ...this.visionCfg,
-      baseUrl: this.live.ollamaUrl,
-      authorization: this.live.authorization || undefined,
-      model: this.live.model,
-      thinkingReserve: isReasoningModel(this.live.model) ? THINKING_RESERVE_TOKENS : undefined,
-    };
+    this.visionCfg = visionConfig(this.live);
     this.languageChoices = languageOptions(this.live.model);
     const engine = await this.ensure();
     engine.updateVision(this.visionCfg);
@@ -817,7 +1104,83 @@ export class WebSession {
 
   async setModel(model: string): Promise<void> {
     this.live.model = model.trim();
+    await this.persist('visionModel', this.live.model);
     await this.applyVision();
+  }
+
+  /** Text model for the Arabic vowelling pass; the next Arabic sentence uses it. */
+  async setTashkeelModel(model: string): Promise<void> {
+    this.live.tashkeelModel = model.trim();
+    const engine = await this.ensure();
+    engine.setTashkeelModel(this.live.tashkeelModel);
+    await this.persist('tashkeelModel', this.live.tashkeelModel);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Which engine is tried first when Arabic is vowelled. The other one stays
+   * as the fallback, so choosing the local model on a machine that has not
+   * installed it changes nothing except the note the page shows.
+   */
+  async setTashkeelEngine(engine: TashkeelEngine): Promise<void> {
+    if (engine === this.live.tashkeelEngine) return;
+    this.live.tashkeelEngine = engine;
+    const running = await this.ensure();
+    running.setTashkeelEngine(engine);
+    await this.persist('tashkeelEngine', engine);
+    // The Environment panel says which voweller a sentence would use.
+    await this.refreshHealth(true);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Vowel Arabic replies or let them through as the vision model wrote them.
+   * Turning the pass off also stops the extra model call.
+   */
+  async setTashkeel(on: boolean): Promise<void> {
+    if (on === this.live.tashkeel) return;
+    this.live.tashkeel = on;
+    const engine = await this.ensure();
+    engine.setTashkeel(on);
+    await this.persistBool('tashkeel', on);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Whether a new sentence is read out when the page has no voice of its own.
+   *
+   * A browser that already picked speech settings in the HUD keeps them; this
+   * value is what a new tab, or a browser with nothing stored, starts from.
+   */
+  async setSpeak(on: boolean): Promise<void> {
+    if (on === this.speak) return;
+    this.speak = on;
+    await this.persistBool('speak', on);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Change how many analyses the record keeps.
+   *
+   * The limit is fixed when the database is opened, so the file is reopened
+   * with the new one and the oldest rows beyond it are dropped at that point.
+   */
+  async setHistoryLimit(rows: number): Promise<void> {
+    const limit = Math.max(1, Math.round(rows));
+    if (limit === this.live.historyLimit) return;
+    this.live.historyLimit = limit;
+    await this.persist('historyLimit', String(limit));
+    if (this.history) {
+      await this.closeRecord();
+      const store = await this.openRecord();
+      if (store && !this.forwardAll) {
+        this.forwardAll = forwardAnalyses(store, (message) => this.pushLog('warn', message));
+        const engine = this.engine;
+        if (engine) engine.on('analysis', (record) => this.forwardAll?.(record));
+      }
+    }
+    await this.refreshStored();
+    this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
   /**
@@ -842,6 +1205,8 @@ export class WebSession {
     // previous host's secret. A model-only change keeps it.
     if (authorization !== undefined) this.live.authorization = nextToken;
     else if (addressChanged) this.live.authorization = '';
+    // The address is a preference and is remembered; the credential never is.
+    await this.persist('ollamaUrl', nextUrl);
     await this.applyVision();
   }
 
@@ -855,6 +1220,7 @@ export class WebSession {
   async setRecord(on: boolean): Promise<void> {
     if (on === this.live.recording) return;
     this.live.recording = on;
+    await this.persistBool('recording', on);
     if (!on) {
       await this.closeRecord();
       this.broadcast({ type: 'stats', stats: this.stats() });

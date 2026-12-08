@@ -28,6 +28,7 @@
   "dependencies": {
     "@web3web4/privatic-core": "workspace:*",
     "@web3web4/privatic-history": "workspace:*",
+    "@web3web4/privatic-settings": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

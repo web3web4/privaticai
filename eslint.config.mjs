@@ -83,6 +83,11 @@ export default tseslint.config(
     files: ['packages/cli/src/**/*.ts'],
     rules: { 'no-console': 'off' },
   },
+  // --- measurement scripts: stdout is their report -------------------------
+  {
+    files: ['tools/**/*.mjs'],
+    rules: { 'no-console': 'off' },
+  },
   // --- web app ---------------------------------------------------------------
   // Only the classic hooks rules ship here. `recommended-latest` additionally
   // turns on the React Compiler rule set (refs, set-state-in-effect, …), which

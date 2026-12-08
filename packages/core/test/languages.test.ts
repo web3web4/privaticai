@@ -156,48 +156,47 @@ describe('voiceNameForLanguages', () => {
 describe('modelLanguageSupport', () => {
   it('gives every supported language to the Qwen3-VL family', () => {
     const support = modelLanguageSupport('qwen3-vl:2b-instruct');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en', 'de', 'ar', 'tr']);
   });
 
   it('gives every supported language to MiniCPM-V', () => {
     const support = modelLanguageSupport('minicpm-v2.6');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en', 'de', 'ar', 'tr']);
   });
 
   it('keeps Llama vision English-only', () => {
     const support = modelLanguageSupport('llama3.2-vision:11b');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en']);
   });
 
   it('includes Arabic but not Turkish for a gemma-3-4b-it tag', () => {
     const support = modelLanguageSupport('gemma-3-4b-it');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en', 'de', 'ar']);
   });
 
   it('keeps PaliGemma English-only instead of matching the generic Gemma rule', () => {
     // PaliGemma has narrower capabilities, so its specific rule must win before the generic Gemma rule.
     const support = modelLanguageSupport('paligemma-3b-mix-224');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en']);
   });
 
   it('supports all four languages for qwen2.5-vl:7b', () => {
     const support = modelLanguageSupport('qwen2.5-vl:7b');
-    expect(support.verified).toBe(true);
+    expect(support.known).toBe(true);
     expect(support.languages).toEqual(['en', 'de', 'ar', 'tr']);
   });
 
   it.each(['magic-model:9', ''])(
-    'marks unknown model %j unverified with all supported languages',
+    'lists every supported language for unknown model %j and marks it unknown',
     (model) => {
       expect(modelLanguageSupport(model)).toEqual({
         languages: ['en', 'de', 'ar', 'tr'],
-
-        verified: false,
+        known: false,
       });
     },
   );
@@ -208,7 +207,7 @@ describe('languageOptions', () => {
     const options = languageOptions('qwen3-vl:2b-instruct', macOSVoices);
     expect(options.map((o) => o.code)).toEqual(['en', 'de', 'ar', 'tr']);
     expect(options.map((o) => o.voice)).toEqual(['Alice', 'Anna', 'Majed', 'Yelda']);
-    expect(options.every((o) => o.verified)).toBe(true);
+    expect(options.every((o) => o.supports && o.known)).toBe(true);
   });
 
   it('leaves the voice empty for a language no installed voice can speak', () => {
@@ -225,19 +224,25 @@ describe('languageOptions', () => {
     expect(ar).toMatchObject({ name: 'Arabic', nativeName: 'العربية', tag: 'ar-SA', rtl: true });
   });
 
-  it('marks a language the model is not known to answer in', () => {
+  it('marks a language the model is known not to answer in', () => {
     const options = languageOptions('moondream:latest', macOSVoices);
-    expect(options.map((o) => o.verified)).toEqual([true, false, false, false]);
+    expect(options.map((o) => o.supports)).toEqual([true, false, false, false]);
+    expect(options.every((o) => o.known)).toBe(true);
   });
 
-  it('marks nothing verified for an unknown model family', () => {
+  it('offers an unknown model family every language and marks it untested', () => {
     const options = languageOptions('some-future-vl:1', macOSVoices);
-    expect(options.every((o) => o.verified)).toBe(false);
+    expect(options.every((o) => o.supports)).toBe(true);
+    expect(options.every((o) => o.known)).toBe(false);
+  });
+
+  it('keeps a language selectable when no installed voice speaks it', () => {
+    const options = languageOptions('qwen3-vl:2b-instruct', []);
+    expect(options.every((o) => o.supports && o.voice === '')).toBe(true);
   });
 
   it('treats every language as speakable when the host cannot probe voices', () => {
     const options = languageOptions('qwen3-vl:2b-instruct');
-    expect(options.every((o) => o.voice === '')).toBe(true);
-    expect(options.every((o) => o.verified)).toBe(true);
+    expect(options.every((o) => o.voice === '' && o.supports)).toBe(true);
   });
 });

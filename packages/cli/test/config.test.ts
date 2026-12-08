@@ -25,6 +25,7 @@ const ENV_KEYS = [
   'PRIVATIC_THINKING_BUDGET',
   'PRIVATIC_TTS_VOICE',
   'PRIVATIC_TASHKEEL',
+  'PRIVATIC_TASHKEEL_ENGINE',
   'PRIVATIC_TASHKEEL_MODEL',
   'PRIVATIC_RECORD',
   'PRIVATIC_HISTORY_DB',
@@ -245,6 +246,7 @@ describe('helpText', () => {
       '--history-clear',
       '--hazard-every',
       '--tashkeel-model',
+      '--tashkeel-engine',
       '--no-tashkeel',
     ]) {
       expect(text).toContain(name);
@@ -380,10 +382,29 @@ describe('Arabic tashkeel flags', () => {
     expect(bare().tashkeelModel).toBe('qwen3-vl:4b-instruct');
   });
 
+  it('chooses the local voweller unless told otherwise', () => {
+    expect(bare().tashkeelEngine).toBe('ichkil');
+    expect(loadConfig(['--tashkeel-engine', 'llm']).tashkeelEngine).toBe('llm');
+    expect(loadConfig(['--tashkeel-engine=llm']).tashkeelEngine).toBe('llm');
+  });
+
+  it('refuses an engine that does not exist', () => {
+    expect(() => loadConfig(['--tashkeel-engine', 'catt'])).toThrowError(/--tashkeel-engine/);
+  });
+
   it('switches off with the flag and names another model', () => {
     expect(loadConfig(['--no-tashkeel']).tashkeel).toBe(false);
     expect(loadConfig(['--tashkeel-model', 'qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
     expect(loadConfig(['--tashkeel-model=qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
+  });
+
+  it('reads the engine from the environment, and ignores one it does not know', () => {
+    process.env.PRIVATIC_TASHKEEL_ENGINE = 'llm';
+    expect(bare().tashkeelEngine).toBe('llm');
+    process.env.PRIVATIC_TASHKEEL_ENGINE = 'ICHKIL';
+    expect(bare().tashkeelEngine).toBe('ichkil');
+    process.env.PRIVATIC_TASHKEEL_ENGINE = 'catt';
+    expect(bare().tashkeelEngine).toBe('ichkil');
   });
 
   it('reads both from the environment', () => {

@@ -21,6 +21,7 @@ export async function GET(req: Request): Promise<Response> {
   if ('error' in parsed) return badRequest(parsed.error);
 
   const session = getSession();
+  await session.ready();
   try {
     const page = await session.historyList(parsed.query);
     if (!page) {

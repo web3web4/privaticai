@@ -17,7 +17,8 @@ import {
   resolvePrompt,
   systemPrompt,
 } from '../vision/prompts.js';
-import { addTashkeel, TASHKEEL_MODEL } from '../vision/tashkeel.js';
+import { addTashkeel, TASHKEEL_ENGINE, TASHKEEL_MODEL } from '../vision/tashkeel.js';
+import { closeTashkeelEngine, warmTashkeelEngine } from '../vision/ichkilTashkeel.js';
 import type { OllamaConfig, OllamaVision } from '../vision/ollama.js';
 import type {
   AnalysisRecord,
@@ -27,6 +28,7 @@ import type {
   FrameSource,
   Priority,
   SpokenLanguage,
+  TashkeelEngine,
 } from '../types.js';
 
 const log = createLogger('engine');
@@ -68,12 +70,16 @@ export interface EngineOptions {
   /** Called for each analysed frame; a slow sink never delays an analysis. */
   frameSink?: FrameSink;
   /**
-   * Arabic only: ask a text model for the vowel marks the vision model leaves
-   * out, so the voice pronounces the sentence instead of guessing. Default
-   * true; {@link TASHKEEL_MODEL} is the text model unless another is named.
+   * Arabic only: add the vowel marks the vision model leaves out, so the voice
+   * pronounces the sentence instead of guessing. Default true.
    */
   tashkeel?: boolean;
-  /** Text model for the mark pass. */
+  /**
+   * Which engine adds the marks. `ichkil` is the local model with the vision
+   * model as fallback; `llm` never uses the local one. See {@link addTashkeel}.
+   */
+  tashkeelEngine?: TashkeelEngine;
+  /** Text model for the mark pass, used by the `llm` engine. */
   tashkeelModel?: string;
 }
 
@@ -171,6 +177,7 @@ export class Engine extends EventEmitter {
     this.currentLanguage = language;
     this.deduper.reset();
     log.info(`language -> ${language}`);
+    this.warmTashkeel();
   }
 
   /** Live-tune the question asked in `ask` mode. */
@@ -184,6 +191,31 @@ export class Engine extends EventEmitter {
    */
   setHazardCheckEvery(every: number): void {
     this.opts.hazardCheckEvery = every;
+  }
+
+  /** Live-tune the text model that adds the Arabic vowel marks, from the next sentence on. */
+  setTashkeelModel(model: string): void {
+    this.opts.tashkeelModel = model;
+  }
+
+  /**
+   * Choose which engine adds the Arabic vowel marks, from the next sentence on.
+   * Switching to the local one starts loading it; switching away leaves the
+   * loaded model alone until {@link stop}, since the user may switch back.
+   */
+  setTashkeelEngine(engine: TashkeelEngine): void {
+    this.opts.tashkeelEngine = engine;
+    log.info(`tashkeel engine -> ${engine}`);
+    this.warmTashkeel();
+  }
+
+  /**
+   * Switch the Arabic tashkeel pass on or off. The decision is made per
+   * sentence, so the next answer already follows the new setting; text already
+   * spoken stays as it was spoken.
+   */
+  setTashkeel(enabled: boolean): void {
+    this.opts.tashkeel = enabled;
   }
 
   /**
@@ -275,6 +307,7 @@ export class Engine extends EventEmitter {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.warmTashkeel();
     void this.tick();
     this.armTimer();
   }
@@ -292,6 +325,21 @@ export class Engine extends EventEmitter {
     this.running = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    // The local voweller owns worker threads; a released session is what lets
+    // the process exit. Hosts that want the wait can await the same call.
+    void closeTashkeelEngine();
+  }
+
+  /**
+   * Load the local voweller when the current settings could need it. Cheap and
+   * idempotent; a machine without the package or without the model file simply
+   * stays unloaded and every caption falls back.
+   */
+  private warmTashkeel(): void {
+    if (this.opts.tashkeel === false) return;
+    if ((this.opts.tashkeelEngine ?? TASHKEEL_ENGINE) !== 'ichkil') return;
+    if (this.currentLanguage !== 'ar') return;
+    void warmTashkeelEngine();
   }
 
   /** Force an analysis now (keyboard shortcut / one-shot CLI mode). */
@@ -456,7 +504,13 @@ export class Engine extends EventEmitter {
     if (this.opts.tashkeel === false) return text;
     if (this.currentLanguage !== 'ar') return text;
     if (priority === 'high') return text;
-    return addTashkeel(text, this.vision, this.opts.tashkeelModel ?? TASHKEEL_MODEL);
+    return addTashkeel(
+      text,
+      this.vision,
+      this.opts.tashkeelModel ?? TASHKEEL_MODEL,
+      undefined,
+      this.opts.tashkeelEngine ?? TASHKEEL_ENGINE,
+    );
   }
 
   /** Best-effort archival copy; awaited off the hot path on purpose. */

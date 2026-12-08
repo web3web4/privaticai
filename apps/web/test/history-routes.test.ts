@@ -13,6 +13,7 @@ const store = vi.hoisted(() => ({
   historyDetail: vi.fn(),
   historyImage: vi.fn(),
   historyPath: vi.fn(() => '/home/tester/.privatic/history.db'),
+  ready: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/server/session', () => ({ getSession: () => store }));

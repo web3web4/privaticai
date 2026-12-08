@@ -20,7 +20,10 @@ const sources: SourcesDto = {
   device: '1',
   devices: [{ index: 1, name: 'FaceTime HD Camera' }],
   devicesError: null,
-  models: ['qwen3-vl:2b-instruct', 'gemma3:4b'],
+  models: [
+    { name: 'qwen3-vl:2b-instruct', vision: true },
+    { name: 'aya-expanse:8b', vision: false },
+  ],
   modelsError: null,
   intervalSec: 3,
   hazardCheckEvery: 4,

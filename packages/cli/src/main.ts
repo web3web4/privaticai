@@ -35,11 +35,12 @@ import {
   type SpokenLanguage,
 } from '@web3web4/privatic-core';
 import { forwardAnalyses, type HistoryStore } from '@web3web4/privatic-history';
-import { loadConfig, helpText, type Config } from './config.js';
+import { helpText, parseFlags, type Config } from './config.js';
 import { resolveSpokenLanguage } from './language.js';
 import { installCliLogger } from './logger.js';
 import { directoryFrameSink } from './frames.js';
 import { clearHistoryDb, openHistoryStore, printHistoryList } from './history.js';
+import { clearSettingsDb, withStoredSettings } from './settings.js';
 import { Hud } from './ui/hud.js';
 import { installKeyboard } from './ui/keyboard.js';
 import { paint, stripAnsi } from './terminal.js';
@@ -50,14 +51,14 @@ const log = createLogger('main');
 const MODE_KEYS = MODE_ORDER.map((m) => MODES[m].key).join(' ');
 
 async function main(): Promise<void> {
-  let cfg;
+  let parsed;
   try {
-    cfg = loadConfig(process.argv.slice(2));
+    parsed = parseFlags(process.argv.slice(2));
   } catch (e) {
     process.stderr.write(`${(e as Error).message}\n\n${helpText()}\n`);
     process.exit(2);
   }
-  if (cfg.help) {
+  if (parsed.config.help) {
     process.stdout.write(`${helpText()}\n`);
     return;
   }
@@ -65,6 +66,28 @@ async function main(): Promise<void> {
   // `LOG_LEVEL=debug` as the way to see every model call, and --plain is what
   // every piped/example run uses, so --plain must not swallow it.
   installCliLogger(process.env.LOG_LEVEL);
+
+  if (parsed.config.clearSettings) {
+    process.stdout.write(await clearSettingsDb());
+    return;
+  }
+
+  // The web page writes the chosen setup into a SQLite file; the rows replace
+  // the environment defaults here, before any branch reads the config, so
+  // `--doctor` checks the stored model and `--language list` lists the options
+  // for the stored one. A typed flag always wins, which is why `explicit`
+  // travels along.
+  let cfg: Config;
+  try {
+    const stored = await withStoredSettings(parsed.config, parsed.explicit);
+    cfg = stored.config;
+    for (const note of stored.notes) {
+      process.stdout.write(`${paint('yellow', `  note  ${note}`)}\n`);
+    }
+  } catch (e) {
+    process.stderr.write(`${(e as Error).message}\n\n${helpText()}\n`);
+    process.exit(2);
+  }
 
   if (cfg.doctor) {
     process.exit(await runDoctor(cfg));
@@ -269,15 +292,13 @@ function engineOptions(cfg: Config, language: SpokenLanguage): EngineOptions {
     dedupWindowMs: cfg.dedupWindowMs,
     minSpeechGapMs: cfg.minSpeechGapMs,
     tashkeel: cfg.tashkeel,
+    tashkeelEngine: cfg.tashkeelEngine,
     tashkeelModel: cfg.tashkeelModel,
     frameSink: cfg.saveFramesDir ? directoryFrameSink(cfg.saveFramesDir) : undefined,
   };
 }
 
-async function buildSource(
-  cfg: ReturnType<typeof loadConfig>,
-  bin: Binaries | null,
-): Promise<FrameSource> {
+async function buildSource(cfg: Config, bin: Binaries | null): Promise<FrameSource> {
   const ffmpegPath = bin?.ffmpeg ?? 'ffmpeg';
   switch (cfg.source) {
     case 'demo':
@@ -315,7 +336,8 @@ function printLanguages(
   for (const [i, o] of options.entries()) {
     const notes: string[] = [];
     if (!o.voice) notes.push('no voice installed \u2014 docs/SPEECH-LANGUAGES.md');
-    if (!o.verified) notes.push(`${model} may answer in English instead`);
+    if (!o.supports) notes.push(`${model} cannot answer in ${o.name}`);
+    else if (!o.known) notes.push(`${model} is untested here, and may answer in English`);
     if (o.code === preferred) notes.push('default here');
     const tail = notes.map((n, k) => (k === 0 ? '' : '; ') + n).join('');
     process.stdout.write(

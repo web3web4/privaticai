@@ -9,7 +9,9 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
   try {
-    return json(getSession().state());
+    const session = getSession();
+    await session.ready();
+    return json(session.state());
   } catch (err) {
     return serverError(err);
   }

@@ -1157,6 +1157,29 @@ describe('Engine Arabic tashkeel pass', () => {
     expect(vision.textCalls[0]!.model).toBe('other-text-model');
   });
 
+  it('asks the newly chosen model from the next sentence on', async () => {
+    const { engine, vision } = arabic();
+    await engine.describeNow();
+    engine.setTashkeelModel('aya-expanse:8b');
+    await engine.describeNow();
+    expect(vision.textCalls.map((c) => c.model)).toEqual([
+      'qwen3-vl:4b-instruct',
+      'aya-expanse:8b',
+    ]);
+  });
+
+  it('stops and resumes when the host flips the pass at runtime', async () => {
+    // dedup off: the same sentence three times would otherwise be announced once.
+    const { engine, events, vision } = arabic({ dedup: false });
+    await engine.describeNow();
+    engine.setTashkeel(false);
+    await engine.describeNow();
+    engine.setTashkeel(true);
+    await engine.describeNow();
+    expect(vision.textCalls).toHaveLength(2);
+    expect(events.descriptions.map((d) => d.text)).toEqual([VOWELED, PLAIN, VOWELED]);
+  });
+
   it('never asks for another language', async () => {
     const { engine, events, vision } = arabic({ language: 'en' });
     vision.text = 'A red mug sits on the desk';

@@ -1,6 +1,11 @@
 /**
- * Configuration: CLI flags, then environment variables, then defaults.
- * CLI > env > default.
+ * Configuration: CLI flags, then stored settings, then environment variables,
+ * then defaults.
+ *
+ * A flag wins because it is what this run asked for. A stored setting beats an
+ * environment variable because it is something a person chose, while the
+ * environment (including `.env.local`, which every script loads) is what the
+ * machine had before anyone chose anything.
  *
  * The whole CLI is one table (`FLAGS`). The parser and `--help` are both
  * generated from it, so a new flag is a single entry and the documented
@@ -8,16 +13,21 @@
  */
 import { z } from 'zod';
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
+import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import {
   isReasoningModel,
   isSpokenLanguage,
+  isTashkeelEngine,
   MODE_ORDER,
   MODES,
   PREFERRED_MODEL,
   SUPPORTED_LANGUAGES,
+  TASHKEEL_ENGINES,
+  TASHKEEL_ENGINE,
   TASHKEEL_MODEL,
   type AssistMode,
   type SpokenLanguage,
+  type TashkeelEngine,
 } from '@web3web4/privatic-core';
 
 /** Output-token headroom for chain-of-thought, used when the model reasons. */
@@ -70,6 +80,8 @@ export interface Config {
   speechRate: number;
   /** Arabic only: add the tashkeel the vision model left out, in a text-only second pass. */
   tashkeel: boolean;
+  /** Which engine adds the Arabic vowel marks. */
+  tashkeelEngine: TashkeelEngine;
   /** Text model that writes the Arabic with tashkeel. */
   tashkeelModel: string;
 
@@ -103,6 +115,8 @@ export interface Config {
   listHistory: number;
   /** Delete every stored record and exit. */
   clearHistory: boolean;
+  /** `--settings-clear`: forget every setting stored by the web page. */
+  clearSettings: boolean;
   /** Reduce logging for non-TTY / piped use. */
   plain: boolean;
 }
@@ -135,6 +149,11 @@ const envSchema = z.object({
   PRIVATIC_LANGUAGE: envText('').transform((v) => (isSpokenLanguage(v) ? v : '')),
   // Arabic tashkeel is on unless explicitly switched off.
   PRIVATIC_TASHKEEL: envText('').transform((v) => v !== '0' && v.toLowerCase() !== 'false'),
+  // An engine nobody recognises reads as unset, so the default stands.
+  PRIVATIC_TASHKEEL_ENGINE: envText('').transform((v) => {
+    const value = v.trim().toLowerCase();
+    return isTashkeelEngine(value) ? value : TASHKEEL_ENGINE;
+  }),
   PRIVATIC_TASHKEEL_MODEL: envText(TASHKEEL_MODEL),
   PRIVATIC_RECORD: envText('').transform((v) => v === '1' || v.toLowerCase() === 'true'),
   PRIVATIC_HISTORY_DB: envText(''),
@@ -167,6 +186,7 @@ function baseDefaults(): Config {
     speak: true,
     language: env.PRIVATIC_LANGUAGE,
     tashkeel: env.PRIVATIC_TASHKEEL,
+    tashkeelEngine: env.PRIVATIC_TASHKEEL_ENGINE,
     tashkeelModel: env.PRIVATIC_TASHKEEL_MODEL,
     voice: env.PRIVATIC_TTS_VOICE,
     speechRate: 185,
@@ -184,6 +204,7 @@ function baseDefaults(): Config {
     listLanguages: false,
     listHistory: 0,
     clearHistory: false,
+    clearSettings: false,
     plain: false,
   };
 }
@@ -234,6 +255,12 @@ interface FlagDef {
    * `take()` here, that would consume the *next* argv token.
    */
   apply?: (cfg: Config, value: string) => void;
+  /**
+   * Fields to mark as typed even though this flag writes them through `apply`
+   * (`--demo` picks a source, `--quiet` picks speech and cadence). Without it a
+   * stored setting would undo a flag the user actually typed.
+   */
+  marks?: ConfigKey[];
   /** placeholder in --help, e.g. '<sec>' */
   arg?: string;
   /** exact text shown in --help (defaults to `--name <arg>`) */
@@ -272,7 +299,7 @@ const FLAGS: FlagDef[] = [
       'demo     : built-in synthetic frames (no camera, no files)',
     ],
   },
-  { name: 'demo', kind: 'bool', apply: (c) => void (c.source = 'demo') },
+  { name: 'demo', kind: 'bool', marks: ['source'], apply: (c) => void (c.source = 'demo') },
 
   // --- assist mode --------------------------------------------------------
   {
@@ -420,6 +447,24 @@ const FLAGS: FlagDef[] = [
     help: 'system voice name (default: OS default)',
   },
   {
+    name: 'tashkeel-engine',
+    field: 'tashkeelEngine',
+    kind: 'string',
+    arg: `<${TASHKEEL_ENGINES.join('|')}>`,
+    display: `--tashkeel-engine <${TASHKEEL_ENGINES.join('|')}>`,
+    map: (v) => v.trim().toLowerCase(),
+    validate: (v) => {
+      if (isTashkeelEngine(v)) return v;
+      throw new Error(`Unknown --tashkeel-engine "${v}". Choose: ${TASHKEEL_ENGINES.join(', ')}.`);
+    },
+    help: [
+      'Arabic only: what adds the vowel marks.',
+      `${TASHKEEL_ENGINES[0]} is a local model (fast, cannot reword;`,
+      'needs the optional ichkil package), llm asks a text',
+      `model through Ollama (${TASHKEEL_MODEL})`,
+    ],
+  },
+  {
     name: 'tashkeel-model',
     field: 'tashkeelModel',
     kind: 'string',
@@ -516,6 +561,7 @@ const FLAGS: FlagDef[] = [
     display: '--history-db <path>',
     col: 34,
     fallback: '',
+    marks: ['record'],
     help: [
       'history file; implies --record.',
       'With --record and no path,',
@@ -530,7 +576,7 @@ const FLAGS: FlagDef[] = [
     field: 'historyLimit',
     kind: 'int',
     min: 1,
-    max: 100_000,
+    max: HISTORY_LIMIT_MAX,
     arg: '<n>',
     display: '--history-limit <n>',
     col: 34,
@@ -555,6 +601,17 @@ const FLAGS: FlagDef[] = [
     display: '--history-clear',
     col: 34,
     help: 'delete every stored record and exit',
+  },
+  {
+    name: 'settings-clear',
+    kind: 'bool',
+    field: 'clearSettings',
+    display: '--settings-clear',
+    col: 34,
+    help: [
+      'forget every setting saved from the web page and exit,',
+      'so flags and environment variables decide again',
+    ],
   },
   {
     name: 'hazard-every',
@@ -582,6 +639,7 @@ const FLAGS: FlagDef[] = [
   {
     name: 'quiet',
     kind: 'bool',
+    marks: ['speak', 'analyzeIntervalSec'],
     apply: (c) => {
       c.speak = false;
       c.analyzeIntervalSec = Math.max(c.analyzeIntervalSec, 8);
@@ -607,8 +665,11 @@ const FLAG_INDEX: Map<string, FlagDef> = new Map(
  * Parse argv (`--key value` or `--key=value`, plus boolean flags). Kept
  * hand-rolled and dependency-free so the same parser works in a browser/RN
  * shell. Throws on a bad value — the caller turns that into exit code 2.
+ *
+ * `explicit` is the set of `Config` fields a typed flag wrote. The caller needs
+ * it: the stored settings must not outrank something the user actually typed.
  */
-export function loadConfig(inputArgv: string[]): Config {
+export function parseFlags(inputArgv: string[]): { config: Config; explicit: Set<string> } {
   // `pnpm run start -- --demo` forwards the bare `--` separator into the
   // script's argv. This CLI has no positional arguments at all (every token
   // must be a `--flag`), so the separator can never carry meaning here.
@@ -636,6 +697,7 @@ export function loadConfig(inputArgv: string[]): Config {
       throw new Error(`Unknown option "--${key}". Run: pnpm start -- --help`);
     }
     if (def.field) explicit.add(def.field);
+    for (const mark of def.marks ?? []) explicit.add(mark);
 
     /**
      * Value for an option flag: inline `--k=v`, else the next argv token.
@@ -690,14 +752,31 @@ export function loadConfig(inputArgv: string[]): Config {
     if (def.field) (cfg[def.field] as number) = n * (def.scale ?? 1);
   }
 
-  return finishConfig(cfg, explicit);
+  return { config: cfg, explicit };
+}
+
+/**
+ * `parseFlags` plus the cross-flag validation, for callers that have no stored
+ * settings to overlay (the tests, and any host that wants one call).
+ */
+export function loadConfig(inputArgv: string[]): Config {
+  const { config, explicit } = parseFlags(inputArgv);
+  return finishConfig(config, explicit);
 }
 
 /**
  * Cross-flag validation + auto-tuning, split out so a test can feed it a
  * partially built config without going through argv.
+ *
+ * `storedDevice` says a folder came from the stored settings instead of a typed
+ * `--device`: choosing the file source and its folder in the web page is a
+ * complete setup, but a file source with no folder anywhere still exits 2.
  */
-export function finishConfig(cfg: Config, explicit: Set<string> = new Set()): Config {
+export function finishConfig(
+  cfg: Config,
+  explicit: Set<string> = new Set(),
+  storedDevice = false,
+): Config {
   if (!MODE_ORDER.includes(cfg.mode)) {
     throw new Error(`Unknown --mode "${cfg.mode}". Choose: ${MODE_ORDER.join(', ')}`);
   }
@@ -709,11 +788,16 @@ export function finishConfig(cfg: Config, explicit: Set<string> = new Set()): Co
       `Unknown --language "${cfg.language}". Choose: ${SUPPORTED_LANGUAGES.join(', ')}`,
     );
   }
+  if (!isTashkeelEngine(cfg.tashkeelEngine)) {
+    throw new Error(
+      `Unknown --tashkeel-engine "${cfg.tashkeelEngine}". Choose: ${TASHKEEL_ENGINES.join(', ')}`,
+    );
+  }
   // A file source with no folder was a config mistake, not a runnable setup.
   // Earlier it silently fell back to `demo/frames`, a path that does not exist,
   // so the failure looked like a missing demo asset (exit 1) instead of a
   // missing flag. Fail as a bad-flag error (exit 2) instead.
-  if (cfg.source === 'file' && !explicit.has('device')) {
+  if (cfg.source === 'file' && !explicit.has('device') && !storedDevice) {
     throw new Error('--source file needs a folder of images: --device ./photos   (see --help)');
   }
 
@@ -784,7 +868,16 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
   {
     title: 'SPEECH',
     col: 32,
-    names: ['language', 'voice', 'rate', 'tashkeel-model', 'no-tashkeel', 'mute', 'no-dedup'],
+    names: [
+      'language',
+      'voice',
+      'rate',
+      'tashkeel-engine',
+      'tashkeel-model',
+      'no-tashkeel',
+      'mute',
+      'no-dedup',
+    ],
   },
   {
     title: 'SELF-CHECK / MISC',
@@ -799,6 +892,7 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
       'history-limit',
       'history-list',
       'history-clear',
+      'settings-clear',
       'hazard-every',
       'dedup-window',
       'plain',

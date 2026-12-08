@@ -6,8 +6,15 @@
  */
 import { addLogSecret, createLogger } from '../logger.js';
 import { explainError } from '../errors.js';
+import type { ModelInfo } from '../types.js';
 
 const log = createLogger('ollama');
+
+/** One entry of Ollama's `/api/tags` response. Older servers omit `capabilities`. */
+interface OllamaModelEntry {
+  name: string;
+  capabilities?: unknown;
+}
 
 export interface OllamaConfig {
   baseUrl: string;
@@ -195,15 +202,25 @@ export class OllamaVision {
     }
   }
 
-  /** Model names currently pulled on the server. */
-  async listModels(): Promise<string[]> {
+  /**
+   * Models currently pulled on the server, each with whether it can take an
+   * image. `vision` is `null` when the server reports no capabilities for it,
+   * so a caller can fall back to a name table instead of assuming the model is
+   * text-only.
+   */
+  async listModels(): Promise<ModelInfo[]> {
     const res = await fetch(`${this.cfg.baseUrl}/api/tags`, {
       signal: AbortSignal.timeout(6000),
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new Error(`Ollama ${res.status}`);
-    const data = (await res.json()) as { models?: { name: string }[] };
-    return (data.models ?? []).map((m) => m.name);
+    const data = (await res.json()) as { models?: OllamaModelEntry[] };
+    return (data.models ?? [])
+      .filter((m) => typeof m.name === 'string' && m.name !== '')
+      .map((m) => ({
+        name: m.name,
+        vision: Array.isArray(m.capabilities) ? m.capabilities.includes('vision') : null,
+      }));
   }
 
   /**

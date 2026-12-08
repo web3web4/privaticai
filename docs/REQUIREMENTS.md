@@ -243,18 +243,18 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 
 ### Acceptance criteria (re-architecture)
 
-| #   | Check                                                               | Status                                                  |
-| --- | ------------------------------------------------------------------- | ------------------------------------------------------- |
-| B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 4/4 tasks                                      |
-| B2  | `pnpm typecheck` green in all packages including tests              | ✅ 6/6 tasks                                            |
-| B3  | `pnpm test` green                                                   | ✅ 598 tests (core 284 · cli 70 · history 22 · web 221) |
-| B4  | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅                                                      |
-| B5  | CLI behaviour unchanged (help text, exit codes, flag aliases)       | ✅ 65 CLI tests                                         |
-| B6  | Web app runs the real engine and streams captions to a browser      | ✅ curl + Playwright                                    |
-| B7  | Web app releases the camera on `SIGTERM`/`Ctrl-C`                   | ✅ `instrumentation.ts` + SIGTERM test                  |
-| B8  | No stray `ffmpeg` / `say` / `next-server` after runs                | ✅ process check empty                                  |
-| B9  | No auth code, no third-party requests from the web app              | ✅                                                      |
-| B10 | Repository untouched by Git operations                              | ✅                                                      |
+| #   | Check                                                               | Status                                                                |
+| --- | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 5/5 tasks                                                    |
+| B2  | `pnpm typecheck` green in all packages including tests              | ✅ 8/8 tasks                                                          |
+| B3  | `pnpm test` green                                                   | ✅ 669 tests (core 310 · cli 88 · history 22 · settings 14 · web 235) |
+| B4  | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅                                                                    |
+| B5  | CLI behaviour unchanged (help text, exit codes, flag aliases)       | ✅ 84 CLI tests                                                       |
+| B6  | Web app runs the real engine and streams captions to a browser      | ✅ curl + Playwright                                                  |
+| B7  | Web app releases the camera on `SIGTERM`/`Ctrl-C`                   | ✅ `instrumentation.ts` + SIGTERM test                                |
+| B8  | No stray `ffmpeg` / `say` / `next-server` after runs                | ✅ process check empty                                                |
+| B9  | No auth code, no third-party requests from the web app              | ✅                                                                    |
+| B10 | Repository untouched by Git operations                              | ✅                                                                    |
 
 ---
 

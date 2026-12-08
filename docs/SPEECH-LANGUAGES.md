@@ -151,15 +151,28 @@ English. PrivaticEye knows the combinations it recognises and shows an honest
 
 An untested model is offered every language rather than being limited to
 English: a model that turns out to handle Arabic is worth trying, and the
-caption shows what actually came back.
+caption shows what actually came back. Only a family the table lists as
+answering in one language greys the others out.
+
+The language list and the model are separate choices. A model that cannot take
+an image at all — the Ollama server says so, and the Settings page repeats it —
+is still useful as the vowelling model of section 8, so it is listed there.
+
+Every non-English prompt states the positive case first ("is a person visible?
+then say where") and names the one-word silence answer only as the exception
+("only if nobody is visible, reply with one word"). A small model that reads
+the silence word first answers it on frames that do have content. The answer is
+also treated as silence when a German, Arabic or Turkish prompt gets the English
+`none` or `nothing` back.
 
 ## 8. How the sentence is written
 
 A voice pronounces what it is given. For Arabic that matters: `باب مفتوح علي
 يسارك` and `بَابٌ مَفْتُوحٌ عَلَى يَسَارِكَ` are the same letters, but only the
 second one carries the short vowels that decide how they are read. So the
-Arabic answer asks the model for the full form — short vowels, the hamza on its
-seat (`أ` `إ` `آ`), the rounded `ة` rather than `ه`, and `ى` rather than `ي` —
+Arabic answer asks the model for the full form — short vowels, the shadda (`ّ`)
+on every doubled letter, the hamza on its seat (`أ` `إ` `آ`), the rounded `ة`
+rather than `ه`, and `ى` rather than `ي` —
 and those marks are **kept** all the way to the voice and into the record.
 
 Two things are still cleaned out of the text, because they stand for no sound:
@@ -168,23 +181,48 @@ and a vowel mark that has no letter in front of it.
 
 The vision model does not supply many marks on its own — measured on a still
 scene, `qwen3-vl:2b-instruct` voweles 0–2% of the letters, and rewording the
-question does not change that. A separate text model does: when the language is
-Arabic, PrivaticEye looks at the finished sentence word by word and asks
-`qwen3-vl:4b-instruct` to vowel **every word whose letters are not all marked
-yet**. A half-voweled sentence is therefore completed, not skipped. It keeps
-only the words that come back as the same word, and only when they carry more
-marks than the word it replaced — so the pass can add marks but never lose one.
-That lands around 50–70% of the letters voweled and adds about 1–2 s to the
-sentence. `--no-tashkeel` / `PRIVATIC_TASHKEEL=off` turns it off,
-`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL` picks the model, and the hazard
-mode never waits for it. A word the model rewrites instead of voweling is thrown
-away, and so is a sentence it reorders — see D35.
+question does not change that. So when the language is Arabic, PrivaticEye looks
+at the finished sentence word by word and adds the marks in a second step. A
+half-voweled sentence is therefore completed, not skipped, and the hazard mode
+never waits for the pass. `--no-tashkeel` / `PRIVATIC_TASHKEEL=off` turns it off.
 
-The first Arabic sentence of a session waits longer than the rest, because
-Ollama unloads a model once it has been idle and loading the voweller back costs
-3.1–4.3 s against 1.2–3.4 s once it is resident. The pass allows 8 s for that,
-which is what the cold load actually needs; a shorter budget does not report a
-problem, it just speaks the sentence without marks.
+Two things can do that second step, and `--tashkeel-engine` /
+`PRIVATIC_TASHKEEL_ENGINE` / **Settings → Arabic pronunciation** picks one.
+
+**The local voweller (`ichkil`, the default)** is a 5.6 million parameter model
+that runs on the CPU inside the app. It labels characters, not words: it has no
+vocabulary, so it cannot reword, reorder or re-punctuate a sentence, and it
+vowels a whole caption in 3–5 ms. It is not part of the install — the app keeps
+one runtime dependency in core — so a machine opts in:
+
+```sh
+pnpm --filter @web3web4/privatic-core add ichkil
+```
+
+That pulls the ONNX Runtime it needs (~185 MB); the first Arabic sentence then
+downloads a 22 MB model into `~/.cache/ichkil` and later starts are immediate.
+Nothing is downloaded or loaded unless the local engine was chosen, and a
+caption never waits for a load: it takes the fallback while the session is being
+built, and the next one is local. `--doctor` says whether the engine is present.
+
+**The text model (`llm`)** asks `qwen3-vl:4b-instruct` through Ollama, named by
+`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`. That lands around 50–70% of the
+letters voweled and adds about 1–2 s to the sentence. It keeps only the words
+that come back as the same word, and only when they carry more marks than the
+word it replaced — so the pass can add marks but never lose one. A word the
+model rewrites instead of voweling is thrown away, and so is a sentence it
+reorders — see D35.
+
+Whatever engine is chosen, the other one is the fallback: if the local model is
+missing, still loading or rejects the answer, the text model is asked, and if
+that fails too the sentence is spoken as the vision model wrote it.
+
+When the text model is the one answering, the first Arabic sentence of a session
+waits longer than the rest, because Ollama unloads a model once it has been idle
+and loading the voweller back costs 3.1–4.3 s against 1.2–3.4 s once it is
+resident. The pass allows 8 s for that, which is what the cold load actually
+needs; a shorter budget does not report a problem, it just speaks the sentence
+without marks.
 
 Some letters take no short vowel, and marking them would be wrong, so those
 words are left alone: the alef and the hamza carriers, a letter followed by an
@@ -194,16 +232,20 @@ doubled (`الشَّخْصُ`, where the lam merges into the shadda).
 
 To see it in the web HUD: the host must be rebuilt and restarted after the
 engine changes (`pnpm build`, then restart — a running server keeps the bundle
-it started with), `qwen3-vl:4b-instruct` must be present
-(`ollama pull qwen3-vl:4b-instruct`), and the language must be العربية, since
-the pass only runs on Arabic. A caption that appears in a few hundred
-milliseconds had every word marked already, or the answer failed the fidelity
-check; a completed one takes about 1–2 s longer.
+it started with), the language must be العربية, since the pass only runs on
+Arabic, and the engine must be present (`--doctor` reports it; for the text
+model that means `ollama pull qwen3-vl:4b-instruct`). A caption that appears in
+a few hundred milliseconds had every word marked already, or the answer failed
+the fidelity check; a completed one takes about 1–2 s longer when the text model
+answers.
 
-**Settings → Arabic pronunciation** shows what the server was started with:
-whether the pass is on and which model does the vowelling, with a warning when
-that model is not in Ollama. It is a start-up setting like the model address,
-so the page reports it instead of offering a switch the server cannot honour.
+**Settings → Arabic pronunciation** shows which engine is doing the work and
+lets you switch it, plus pick the text model from the models Ollama has or type
+another name. Both apply from the next Arabic sentence, with no restart, and the
+page warns when a text model is not in Ollama or when the local engine is not
+installed. Whether the pass runs at all is a start-up setting
+(`PRIVATIC_TASHKEEL`), so the page reports it instead of offering a switch the
+server cannot honour.
 
 The checkers that decide whether a sentence is worth speaking — the framing
 openers ("I see", "The image shows", "أنا جالس") and the non-answers ("nothing",
@@ -221,17 +263,18 @@ say -v Majed "باب مفتوح علي يسارك"
 say -v Majed "هُنَاكَ بَابٌ مَفْتُوحٌ عَلَى يَسَارِكَ"
 ```
 
-A small local model vowels part of each sentence, not all of it, and a mark it
-supplies can still be wrong. The gap is worst with the shadda, the doubling
-mark: `قَدِْمَة` and `قِدِّمَة` are both written, and `qwen3-vl:4b-instruct`
-chooses between them freely even when asked again. The lever is a better
-vowelling model (`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`), and "better"
-means trained for Arabic: the larger general models on this machine
-(`qwen3-vl:4b`, `deepseek-r1:8b`, `gpt-oss:20b`) answered the pass request with
-nothing at all, so a size upgrade alone is not the route. The checkers, not the
-model, decide how far a sentence is taken. If your voice
-reads the marks badly, that is a reason to change the voice (sections 3–6), not
-the spelling.
+A small model vowels most of each sentence, not all of it, and a mark it supplies
+can still be wrong. The gap is worst with the shadda, the doubling mark: `قَدِْمَة`
+and `قِدِّمَة` are both written, and a text model chooses between them freely even
+when asked again. The local voweller is the reason that gap narrowed — it is a
+model trained for exactly this job, and it never changes a letter — but it is not
+installed by default. The text-model lever is `--tashkeel-model` /
+`PRIVATIC_TASHKEEL_MODEL`, and "better" means trained for Arabic: the larger
+general models on this machine (`qwen3-vl:4b`, `deepseek-r1:8b`, `gpt-oss:20b`)
+answered the pass request with nothing at all, so a size upgrade alone is not the
+route. The checkers, not the model, decide how far a sentence is taken. If your
+voice reads the marks badly, that is a reason to change the voice (sections 3–6),
+not the spelling.
 
 ## 9. When nothing matches
 
@@ -242,7 +285,9 @@ What you see depends on which half failed.
 | `no installed voice speaks Arabic — speaking English with the system default voice` | the language is supported but no local voice speaks it: install one (sections 3–5) or pick another language |
 | `No installed voice speaks Turkish — captions only` (web)                           | the browser has no matching voice; captions still show                                                      |
 | `The selected model cannot answer in Arabic.` (web)                                 | a model limit: change the model with `OLLAMA_MODEL`, or change the language                                 |
+| `Arabic is untested with this model — it may answer in English.` (web)              | the model family is not in the table above: the language stays selectable, try it and read the caption      |
 | `no voice installed` in `--language list`                                           | nothing is installed for that language, or the OS cannot report voices (see Linux, section 5)               |
+| `<model> is a text-only model: it cannot take an image` (web)                       | the model answers text but has no vision; it is a vowelling model, not the one that reads the camera        |
 
 Setting the language explicitly always takes effect for the caption, even when
 no voice can speak it — a caption you can read beats a wrong-sounding sentence.

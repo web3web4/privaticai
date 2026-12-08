@@ -469,14 +469,38 @@ describe('ping', () => {
 });
 
 describe('listModels', () => {
-  it('returns the pulled model names', async () => {
-    stub.queue({ body: { models: [{ name: 'qwen3-vl:2b-instruct' }, { name: 'llama3.2:3b' }] } });
-    expect(await client().listModels()).toEqual(['qwen3-vl:2b-instruct', 'llama3.2:3b']);
+  it('returns the pulled models with their vision flag', async () => {
+    stub.queue({
+      body: {
+        models: [
+          { name: 'qwen3-vl:2b-instruct', capabilities: ['completion', 'vision'] },
+          { name: 'aya-expanse:8b', capabilities: ['completion', 'tools'] },
+        ],
+      },
+    });
+    expect(await client().listModels()).toEqual([
+      { name: 'qwen3-vl:2b-instruct', vision: true },
+      { name: 'aya-expanse:8b', vision: false },
+    ]);
+  });
+
+  it("reports an unknown vision flag when the server omits the server's capabilities", async () => {
+    stub.queue({ body: { models: [{ name: 'llama3.2:3b' }] } });
+    expect(await client().listModels()).toEqual([{ name: 'llama3.2:3b', vision: null }]);
   });
 
   it('is empty when the server lists nothing', async () => {
     stub.queue({ body: {} });
     expect(await client().listModels()).toEqual([]);
+  });
+
+  it('drops an entry without a name', async () => {
+    stub.queue({
+      body: {
+        models: [{ capabilities: ['vision'] }, { name: 'llava:7b', capabilities: ['vision'] }],
+      },
+    });
+    expect(await client().listModels()).toEqual([{ name: 'llava:7b', vision: true }]);
   });
 
   it('fails loudly on an error status', async () => {

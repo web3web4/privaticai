@@ -141,8 +141,12 @@ export function defaultLanguage(voices: SpeechVoice[]): SpokenLanguage | null {
 export interface ModelLanguageSupport {
   /** Languages this model is expected to answer in. */
   readonly languages: readonly SpokenLanguage[];
-  /** False for unknown model families: `languages` is then a guess. */
-  readonly verified: boolean;
+  /**
+   * False for unknown model families, whose `languages` is then a guess.
+   * Separate from the language list on purpose: an unknown family is still
+   * offered every language, so this only softens how strongly it is stated.
+   */
+  readonly known: boolean;
 }
 
 const ALL_LANGUAGES: readonly SpokenLanguage[] = SUPPORTED_LANGUAGES;
@@ -172,15 +176,16 @@ const MODEL_CAPABILITIES: ReadonlyArray<{
 export function modelLanguageSupport(model: string): ModelLanguageSupport {
   const hit = MODEL_CAPABILITIES.find((c) => c.match.test(model));
   return hit
-    ? { languages: hit.languages, verified: true }
-    : { languages: ALL_LANGUAGES, verified: false };
+    ? { languages: hit.languages, known: true }
+    : { languages: ALL_LANGUAGES, known: false };
 }
 
 /**
  * Every supported language, annotated for one machine and one model. Hosts
- * render this list directly: `voice === ''` means the user must install a
- * voice (see `docs/SPEECH-LANGUAGES.md`), `verified === false` means the model
- * may answer in English anyway.
+ * render this list directly: `supports === false` means the model is known not
+ * to answer in that language, `known === false` means the family is
+ * unrecognised and the answer is untested, and `voice === ''` means the user
+ * must install a voice (see `docs/SPEECH-LANGUAGES.md`).
  *
  * Omit `voices` when the host cannot probe them — a browser, for instance —
  * and every language is left speakable, since the browser decides at speak
@@ -191,6 +196,7 @@ export function languageOptions(model: string, voices?: SpeechVoice[]): Language
   return SUPPORTED_LANGUAGES.map((code) => ({
     ...languageInfo(code),
     voice: voices ? (voiceNameForLanguage(voices, code) ?? '') : '',
-    verified: support.languages.includes(code) && support.verified,
+    supports: support.languages.includes(code),
+    known: support.known,
   }));
 }

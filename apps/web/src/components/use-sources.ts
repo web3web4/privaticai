@@ -9,13 +9,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { ModelInfo } from '@web3web4/privatic-core/types';
 import type { DeviceDto } from '../shared/protocol';
 import { fetchSources } from './sources-api';
 
 export function useSources() {
   const [devices, setDevices] = useState<DeviceDto[]>([]);
   const [devicesError, setDevicesError] = useState<string | null>(null);
-  const [models, setModels] = useState<string[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [recordPath, setRecordPath] = useState('');
   const [error, setError] = useState<string | null>(null);

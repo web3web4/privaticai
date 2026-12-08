@@ -8,10 +8,22 @@
 import { z } from 'zod';
 import { getSession } from './session';
 import { WEB_SOURCE_KINDS } from '../shared/protocol';
-import { isAnalysisOutcome, SUPPORTED_LANGUAGES, isSpokenLanguage } from '@web3web4/privatic-core';
-import type { AnalysisOutcome, AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
+import {
+  isAnalysisOutcome,
+  isTashkeelEngine,
+  SUPPORTED_LANGUAGES,
+  isSpokenLanguage,
+  TASHKEEL_ENGINES,
+} from '@web3web4/privatic-core';
+import type {
+  AnalysisOutcome,
+  AssistMode,
+  SpokenLanguage,
+  TashkeelEngine,
+} from '@web3web4/privatic-core/types';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
 import type { HistoryQuery } from '@web3web4/privatic-history';
+import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import type { ClientCommand } from '../shared/protocol';
 
 export function json(body: unknown, init?: ResponseInit): Response {
@@ -68,6 +80,8 @@ const sourceKindField = z.enum(WEB_SOURCE_KINDS);
 const intervalField = z.number().min(0.2).max(3600);
 const hazardField = z.number().int().min(0).max(1000);
 const nonBlankField = z.string().refine((v) => v.trim().length > 0);
+/** Which engine adds the Arabic vowel marks. */
+const tashkeelEngineField = z.custom<TashkeelEngine>((v) => isTashkeelEngine(v));
 /**
  * An Ollama base URL. `URL` accepts anything with a scheme, so the protocol is
  * pinned: a typo like `127.0.0.1:11434` would otherwise be stored and then
@@ -93,6 +107,8 @@ const commandSchemas = {
   source: z.object({ kind: sourceKindField, device: z.string().optional() }),
   interval: z.object({ intervalSec: intervalField }),
   model: z.object({ model: nonBlankField }),
+  tashkeelModel: z.object({ model: nonBlankField }),
+  tashkeelEngine: z.object({ engine: tashkeelEngineField }),
   ollama: z.object({
     url: urlField,
     // A Bearer token is opaque and can be long; it is a credential, so the
@@ -102,6 +118,10 @@ const commandSchemas = {
   hazard: z.object({ every: hazardField }),
   dedup: z.object({ on: z.boolean() }),
   record: z.object({ on: z.boolean() }),
+  tashkeel: z.object({ on: z.boolean() }),
+  speak: z.object({ on: z.boolean() }),
+  // Same ceiling as `PRIVATIC_HISTORY_LIMIT`.
+  historyLimit: z.object({ rows: z.number().int().min(1).max(HISTORY_LIMIT_MAX) }),
 };
 
 /** Error a caller can act on, per command, matching the HUD's wording. */
@@ -114,10 +134,15 @@ const commandErrors = {
   source: '"kind" must be demo, webcam or file.',
   interval: '"intervalSec" must be a number between 0.2 and 3600.',
   model: 'A non-empty "model" string is required.',
+  tashkeelModel: 'A non-empty "model" string is required.',
+  tashkeelEngine: `"engine" must be one of: ${TASHKEEL_ENGINES.join(', ')}.`,
   ollama: '"url" must be a full http:// or https:// URL.',
   hazard: '"every" must be a whole number between 0 and 1000.',
   dedup: '"on" must be true or false.',
   record: '"on" must be true or false.',
+  tashkeel: '"on" must be true or false.',
+  speak: '"on" must be true or false.',
+  historyLimit: `"rows" must be a whole number between 1 and ${HISTORY_LIMIT_MAX}.`,
 };
 
 /**
@@ -173,6 +198,18 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
       const p = commandSchemas.model.safeParse(body);
       return p.success ? { type: 'model', model: p.data.model.trim() } : commandErrors.model;
     }
+    case 'tashkeelModel': {
+      const p = commandSchemas.tashkeelModel.safeParse(body);
+      return p.success
+        ? { type: 'tashkeelModel', model: p.data.model.trim() }
+        : commandErrors.tashkeelModel;
+    }
+    case 'tashkeelEngine': {
+      const p = commandSchemas.tashkeelEngine.safeParse(body);
+      return p.success
+        ? { type: 'tashkeelEngine', engine: p.data.engine }
+        : commandErrors.tashkeelEngine;
+    }
     case 'ollama': {
       const p = commandSchemas.ollama.safeParse(body);
       if (!p.success) return commandErrors.ollama;
@@ -198,8 +235,22 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
       const p = commandSchemas.record.safeParse(body);
       return p.success ? { type: 'record', on: p.data.on } : commandErrors.record;
     }
+    case 'tashkeel': {
+      const p = commandSchemas.tashkeel.safeParse(body);
+      return p.success ? { type: 'tashkeel', on: p.data.on } : commandErrors.tashkeel;
+    }
+    case 'speak': {
+      const p = commandSchemas.speak.safeParse(body);
+      return p.success ? { type: 'speak', on: p.data.on } : commandErrors.speak;
+    }
+    case 'historyLimit': {
+      const p = commandSchemas.historyLimit.safeParse(body);
+      return p.success ? { type: 'historyLimit', rows: p.data.rows } : commandErrors.historyLimit;
+    }
     case 'clearRecord':
       return { type: 'clearRecord' };
+    case 'resetSettings':
+      return { type: 'resetSettings' };
     default:
       return `Unknown command "${body.type}".`;
   }
@@ -257,6 +308,10 @@ export function parseId(raw: string): number | null {
  */
 export async function applyCommand(command: ClientCommand): Promise<void> {
   const session = getSession();
+  // Every remembered value must be applied before a command changes one, or a
+  // change made in the first moments after start would be overwritten by the
+  // file it is meant to replace.
+  await session.ready();
   switch (command.type) {
     case 'mode':
       await session.setMode(command.mode, command.question);
@@ -285,6 +340,12 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'model':
       await session.setModel(command.model);
       return;
+    case 'tashkeelModel':
+      await session.setTashkeelModel(command.model);
+      return;
+    case 'tashkeelEngine':
+      await session.setTashkeelEngine(command.engine);
+      return;
     case 'ollama':
       await session.setOllamaUrl(command.url, command.authorization);
       return;
@@ -297,8 +358,20 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'record':
       await session.setRecord(command.on);
       return;
+    case 'tashkeel':
+      await session.setTashkeel(command.on);
+      return;
+    case 'speak':
+      await session.setSpeak(command.on);
+      return;
+    case 'historyLimit':
+      await session.setHistoryLimit(command.rows);
+      return;
     case 'clearRecord':
       await session.clearRecord();
+      return;
+    case 'resetSettings':
+      await session.resetSettings();
       return;
   }
 }

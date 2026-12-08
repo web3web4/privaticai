@@ -54,11 +54,12 @@ while running or changing the thing.
   the speech throttle is checked **before** a sentence is recorded as seen (D8).
 - **The Arabic vowelling pass is Arabic-only and hazard-exempt.** `markArabic()`
   returns the text unchanged unless the language is `ar`, the priority is not
-  `hazard`, and the caption has no marks yet. So an English HUD, or a hazard
-  alert, correctly shows unvoweled Arabic-looking text: checking the pass means
-  setting the language to العربية first. A caption that comes back in a few
-  hundred ms skipped or failed the pass — a voweled one costs about +1.2 s, so
-  latency is the signal for "did the voweller run".
+  `hazard`, and a word still needs marks. So an English HUD, or a hazard alert,
+  correctly shows unvoweled Arabic-looking text: checking the pass means setting
+  the language to العربية first. Latency is the signal for which engine answered:
+  the local `ichkil` engine costs 3–5 ms, so a voweled caption that took a few
+  hundred ms was already marked; the `llm` engine costs about +1.2 s, and a
+  caption that comes back in a few hundred ms skipped or failed the pass.
 
 ## CLI behaviour worth not breaking
 

@@ -37,6 +37,18 @@ export type Priority = 'low' | 'normal' | 'high';
  */
 export type SpokenLanguage = 'en' | 'de' | 'ar' | 'tr';
 
+/**
+ * What adds the Arabic vowel marks.
+ *
+ * `ichkil` is a 5.6 million parameter vowelling model that runs on the CPU in
+ * milliseconds and never rewrites a word; it needs the optional `ichkil`
+ * package, so it is not always available. `llm` asks a text model through
+ * Ollama, which always works where a model is installed but is slower and can
+ * change a word. An unavailable engine falls back to the other one, and a
+ * failed pass falls back to the caption as the vision model wrote it.
+ */
+export type TashkeelEngine = 'ichkil' | 'llm';
+
 /** Data describing one supported language, so no host branches on the code. */
 export interface SpeechLanguage {
   code: SpokenLanguage;
@@ -59,11 +71,25 @@ export interface LanguageOption extends SpeechLanguage {
   /** Name of the installed voice that would speak it, `''` when none can. */
   voice: string;
   /**
-   * False when the vision model is known, or only guessed, to answer in
-   * English instead. The picker says so rather than letting the user conclude
-   * the feature is broken.
+   * False only when the model is *known* not to answer in this language. This
+   * is the flag that may disable a pick.
    */
-  verified: boolean;
+  supports: boolean;
+  /**
+   * False for an unrecognised model family, whose answers are untested. A note,
+   * never a lockout: an untested family is still offered every language.
+   */
+  known: boolean;
+}
+
+/**
+ * One model pulled on the Ollama server, and whether it can take an image.
+ * `vision` is `null` when the server reports no capabilities at all, which is
+ * not the same claim as `false`.
+ */
+export interface ModelInfo {
+  name: string;
+  vision: boolean | null;
 }
 
 /** A description produced by the vision model for one frame. */

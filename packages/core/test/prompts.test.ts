@@ -171,6 +171,11 @@ describe('isBareNone', () => {
     (text) => expect(isBareNone(text, 'tr')).toBe(true),
   );
 
+  it.each(['de', 'ar', 'tr'] as const)('treats the English "nothing" as silence in %s', (lang) => {
+    expect(isBareNone('nothing', lang)).toBe(true);
+    expect(isBareNone('None.', lang)).toBe(true);
+  });
+
   it('does not silence sentences that merely start with none', () => {
     expect(isBareNone('none of the doors are open, one is on the left', 'en')).toBe(false);
     expect(isBareNone('kırmızı bir bardak görüyorum', 'tr')).toBe(false);
