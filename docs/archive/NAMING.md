@@ -1,7 +1,8 @@
 # Naming: from `blind-cam` to **Privatic AI / PrivaticEye**
 
 > **Archived 2026-11-27.** This is the naming _history_: the brief, the
-> candidate research, and the availability evidence as measured 2026-11-26.
+> candidate research, and the availability evidence as measured 2026-11-26 and
+> re-run 2026-12-06.
 > The parts that stay live — the AI ⇄ Eye branding system, slogan direction,
 > voice rules, and brand vocabulary — now live in
 > [`docs/BRANDING.md`](../BRANDING.md). Availability claims below are stale
@@ -321,3 +322,26 @@ curl -s -o /dev/null -w 'npm privatic -> %{http_code} (404=free)\n' https://regi
 ```
 
 Remember 1.2: 404 means _unregistered_, not _registrable at registry price_. Confirm at checkout.
+
+**Re-run 2026-12-06 08:16Z** — every chosen root is still unregistered:
+
+| Probe                                                | Result |
+| ---------------------------------------------------- | ------ |
+| `privaticai.com`                                     | 404    |
+| `privaticeye.com`                                    | 404    |
+| `privaticeyeai.com`                                  | 404    |
+| `privaicaio.com`                                     | 404    |
+| `privatic.ai` / `privaticai.ai` / `privaticeye.ai`   | 404    |
+| `privatic.dev` / `privatic.app`                      | 404    |
+| `github.com/privatic`, `privatic-ai`, `privatic-eye` | 404    |
+| `registry.npmjs.org/privatic`, `@privatic/core`      | 404    |
+
+This is a snapshot like the one above it, not a standing fact. Re-run the
+script before buying anything.
+
+**2026-12-06, later the same day:** `PrivaticAI.com` and `PrivaticEye.com` were
+**ordered**. Re-running the probes after the order still returned `404` from
+`rdap.verisign.com` and `whois: No match for domain`, so a 404 on those two now
+means _registration in progress_ — the last-mile caveat in 1.6 working exactly
+as described. The live ownership record is
+[`BRANDING.md` → Domains](../BRANDING.md#domains), not this table.

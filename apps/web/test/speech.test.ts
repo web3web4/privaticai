@@ -16,27 +16,34 @@ import {
   onVoicesChanged,
   loadSpeechSettings,
   saveSpeechSettings,
+  speakableLanguages,
+  languageTag,
   hasStoredSpeechSettings,
   DEFAULT_SPEECH,
   type SpeechSettings,
+  type WebVoice,
 } from '../src/components/speech.js';
 
 interface StubUtterance {
   text: string;
   rate: number;
   pitch: number;
+  lang: string;
   voice: unknown | null;
 }
 
 interface StubSpeech {
   calls: { method: string; text?: string }[];
-  voices: { name: string }[];
+  voices: StubVoice[];
   cancel: () => void;
   speak: (u: StubUtterance) => void;
-  getVoices: () => { name: string }[];
+  getVoices: () => StubVoice[];
   addEventListener: (type: string, handler: () => void) => void;
   removeEventListener: (type: string, handler: () => void) => void;
 }
+
+/** Enough of a `SpeechSynthesisVoice` for the policy under test. */
+type StubVoice = WebVoice;
 
 interface StubStorage {
   map: Map<string, string>;
@@ -56,7 +63,7 @@ function settingsWith(overrides: Partial<SpeechSettings> = {}): SpeechSettings {
   return { ...DEFAULT_SPEECH, speak: true, ...overrides };
 }
 
-function installWindow(options: { voices?: { name: string }[]; speech?: boolean } = {}): void {
+function installWindow(options: { voices?: StubVoice[]; speech?: boolean } = {}): void {
   const calls: StubSpeech['calls'] = [];
   const storage: StubStorage = {
     map: new Map(),
@@ -84,6 +91,7 @@ function installWindow(options: { voices?: { name: string }[]; speech?: boolean 
     text: string;
     rate = 1;
     pitch = 1;
+    lang = '';
     voice: unknown | null = null;
     constructor(text: string) {
       this.text = text;
@@ -131,26 +139,26 @@ describe('speechSupported', () => {
 describe('speak', () => {
   it('stays silent until the user opts in', () => {
     installWindow();
-    speak('A desk.', 'normal', DEFAULT_SPEECH);
+    speak('A desk.', 'normal', DEFAULT_SPEECH, 'en');
     expect(calls()).toEqual([]);
   });
 
   it('never queues an empty caption', () => {
     installWindow();
-    speak('', 'normal', settingsWith());
-    speak('   ', 'high', settingsWith());
+    speak('', 'normal', settingsWith(), 'en');
+    speak('   ', 'high', settingsWith(), 'en');
     expect(calls()).toEqual([]);
   });
 
   it('does nothing on a browser without the API', () => {
     installWindow({ speech: false });
-    expect(() => speak('hello', 'normal', settingsWith())).not.toThrow();
+    expect(() => speak('hello', 'normal', settingsWith(), 'en')).not.toThrow();
   });
 
   it('queues an ordinary caption without interrupting', () => {
     installWindow();
-    speak('A desk with a laptop.', 'normal', settingsWith());
-    speak('Someone is standing there.', 'low', settingsWith());
+    speak('A desk with a laptop.', 'normal', settingsWith(), 'en');
+    speak('Someone is standing there.', 'low', settingsWith(), 'en');
     expect(calls().map((c) => c.method)).toEqual(['speak', 'speak']);
     expect(calls().map((c) => c.text)).toEqual([
       'A desk with a laptop.',
@@ -160,19 +168,19 @@ describe('speak', () => {
 
   it('interrupts for a high priority hazard warning, even the first one', () => {
     installWindow();
-    speak('Something is close.', 'high', settingsWith());
+    speak('Something is close.', 'high', settingsWith(), 'en');
     expect(calls().map((c) => c.method)).toEqual(['cancel', 'speak']);
   });
 
   it('applies the stored rate and pitch', () => {
     installWindow();
-    speak('x', 'normal', settingsWith({ rate: 1.4, pitch: 0.6 }));
+    speak('x', 'normal', settingsWith({ rate: 1.4, pitch: 0.6 }), 'en');
     expect(lastUtterance).toMatchObject({ rate: 1.4, pitch: 0.6 });
   });
 
   it('uses the defaults when nothing was changed', () => {
     installWindow();
-    speak('x', 'normal', settingsWith());
+    speak('x', 'normal', settingsWith(), 'en');
     expect(lastUtterance).toMatchObject({
       rate: DEFAULT_SPEECH.rate,
       pitch: DEFAULT_SPEECH.pitch,
@@ -180,11 +188,103 @@ describe('speak', () => {
   });
 
   it('selects the stored voice by name and ignores an unknown one', () => {
-    installWindow({ voices: [{ name: 'Ava' }, { name: 'Alex' }] });
-    speak('x', 'normal', settingsWith({ voice: 'Alex' }));
-    expect(lastUtterance?.voice).toEqual({ name: 'Alex' });
-    speak('y', 'normal', settingsWith({ voice: 'Nonexistent' }));
+    installWindow({
+      voices: [
+        { name: 'Ava', lang: 'fr-FR' },
+        { name: 'Alex', lang: 'de-DE' },
+      ],
+    });
+    speak('x', 'normal', settingsWith({ voice: 'Alex' }), 'en');
+    expect(lastUtterance?.voice).toEqual({ name: 'Alex', lang: 'de-DE' });
+    // Unknown name, and no voice speaks the caption's language: stay unset.
+    speak('y', 'normal', settingsWith({ voice: 'Nonexistent' }), 'en');
     expect(lastUtterance?.voice).toBeNull();
+  });
+
+  it('picks a voice that speaks the caption language when none was chosen', () => {
+    installWindow({
+      voices: [
+        { name: 'Ava', lang: 'en-US' },
+        { name: 'Yelda', lang: 'tr-TR' },
+      ],
+    });
+    speak('Bir masa var.', 'normal', settingsWith(), 'tr');
+    expect(lastUtterance?.voice).toEqual({ name: 'Yelda', lang: 'tr-TR' });
+    expect(lastUtterance?.lang).toBe('tr-TR');
+  });
+
+  it('matches a voice on its primary subtag when the region differs', () => {
+    installWindow({ voices: [{ name: 'Anna', lang: 'de_DE' }] });
+    speak('Ein Tisch.', 'normal', settingsWith(), 'de');
+    expect(lastUtterance?.voice).toEqual({ name: 'Anna', lang: 'de_DE' });
+  });
+
+  it('labels the utterance with the language tag when no voice matches', () => {
+    installWindow();
+    speak('مكتب.', 'normal', settingsWith(), 'ar');
+    expect(lastUtterance?.voice).toBeNull();
+    expect(lastUtterance?.lang).toBe('ar-SA');
+  });
+
+  it('prefers the chosen voice, even one that speaks another language', () => {
+    installWindow({
+      voices: [
+        { name: 'Ava', lang: 'en-US' },
+        { name: 'Anna', lang: 'de-DE' },
+      ],
+    });
+    speak('Ein Tisch.', 'normal', settingsWith({ voice: 'Ava' }), 'de');
+    expect(lastUtterance?.voice).toEqual({ name: 'Ava', lang: 'en-US' });
+    // The voice decides the sound, so its own tag is the accurate one.
+    expect(lastUtterance?.lang).toBe('en-US');
+  });
+});
+
+describe('languageTag', () => {
+  it('gives every supported language a BCP-47 tag', () => {
+    expect(languageTag('en')).toBe('en-US');
+    expect(languageTag('de')).toBe('de-DE');
+    expect(languageTag('ar')).toBe('ar-SA');
+    expect(languageTag('tr')).toBe('tr-TR');
+  });
+});
+
+describe('speakableLanguages', () => {
+  const options = (codes: [string, boolean][]) =>
+    codes.map(([code, verified]) => ({
+      code: code as 'en' | 'de' | 'ar' | 'tr',
+      name: code,
+      nativeName: code,
+      tag: `${code}-XX`,
+      rtl: false,
+      voice: '',
+      verified,
+    }));
+
+  it('keeps only languages the model supports and this browser can speak', () => {
+    const voices = [
+      { name: 'Anna', lang: 'de-DE' },
+      { name: 'Ava', lang: 'en-US' },
+    ];
+    const speakable = speakableLanguages(
+      options([
+        ['en', true],
+        ['de', true],
+        ['ar', true],
+        ['tr', false],
+      ]),
+      voices,
+    );
+    expect([...speakable].sort()).toEqual(['de', 'en']);
+  });
+
+  it('is empty when the browser has no voices', () => {
+    expect(speakableLanguages(options([['en', true]]), []).size).toBe(0);
+  });
+
+  it('is empty when no voice speaks a supported language', () => {
+    const speakable = speakableLanguages(options([['en', true]]), [{ name: 'X', lang: 'ja-JP' }]);
+    expect(speakable.size).toBe(0);
   });
 });
 
@@ -198,8 +298,8 @@ describe('stopSpeaking', () => {
 
 describe('listVoices', () => {
   it('returns what the platform offers', () => {
-    installWindow({ voices: [{ name: 'Ava' }] });
-    expect(listVoices()).toEqual([{ name: 'Ava' }]);
+    installWindow({ voices: [{ name: 'Ava', lang: 'en-US' }] });
+    expect(listVoices()).toEqual([{ name: 'Ava', lang: 'en-US' }]);
   });
 });
 

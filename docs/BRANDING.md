@@ -1,9 +1,6 @@
 # Branding: Privatic AI / PrivaticEye
 
-The settled brand system. The naming _history_ — the brief, the candidate
-research, the availability evidence — is archived in
-[`archive/NAMING.md`](./archive/NAMING.md); this file is only the parts that
-stay true and stay in use. When a new surface needs a name, decide it with the
+The brand system in use. When a new surface needs a name, decide it with the
 rules here.
 
 ## The AI ⇄ Eye interchange rule
@@ -36,22 +33,28 @@ coinage is precisely what keeps it clear of the phrase. And avoid the
 back-formation **`PrivaticAi`** — camel-casing the suffix reads like a variable
 name.
 
-## Names available to mint
+## Domains
 
-All built on roots verified free at decision time (re-verify before buying —
-see the appendix in [`archive/NAMING.md`](./archive/NAMING.md)):
+| Domain            | Role                                      |
+| ----------------- | ----------------------------------------- |
+| `PrivaticEye.com` | the product site — canonical              |
+| `PrivaticAI.com`  | the company root — redirects to the above |
+
+Every written mention of a URL uses these two, closed up and capitalised as
+above. Lowercase forms (`privaticeye.com`) are correct in code, config and
+email.
+
+## Names available to mint
 
 - **`PrivaticEye CLI`** — the terminal narrators, the `g r f p s h a` keyboard.
 - **`PrivaticEye HUD`** — the browser panel.
-- **`Privatic Eye OS` / `PrivaticAI Edge`** — an eventual on-device/camera-appliance line.
+- **`Privatic Eye OS` / `PrivaticAI Edge`** — an on-device / camera-appliance line.
 - **`Argus`** — codename for the capture layer (`FrameSource` and its
   implementations): `Argus Panoptes`, the hundred-eyed giant who never slept,
   for the seam that makes the camera swappable.
 - **`Ocellus`** — codename for one frame going in and one sentence coming out:
   _ocellus_ is the most primitive eye there is, an honest description of the
   pipeline.
-- Subdomain shapes: `eye.privatic.ai`, `docs.privatic.ai`, `status.privatic.ai`
-  (these imply owning `privatic.ai`).
 
 ## Slogans
 

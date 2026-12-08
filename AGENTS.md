@@ -12,6 +12,7 @@ camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one s
 
 - **`packages/core`** (`@web3web4/privatic-core`) — the engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.**
 - **`packages/cli`** (`privaticai`) — terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`.
+- **`packages/history`** (`@web3web4/privatic-history`) — the analysis record: every processed frame with the exact input and the output text, in a local SQLite file through `node:sqlite`. **Zero runtime dependencies.** Recording is opt-in and both hosts write the same store.
 - **`apps/web`** (`@web3web4/privatic-web`) — Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`.
 
 The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
@@ -22,7 +23,7 @@ Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64 (see "Environment This Was Verified On" at the bottom). Typecheck, build, lint, format and 294 tests are green as of 2026-11-27. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `docs/BACKLOG.md`; current state and open questions live in `docs/HANDOVER.md`.
+The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 589 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
 
 ## Project Type
 
@@ -32,7 +33,7 @@ The POC is complete and runs end to end on macOS arm64 (see "Environment This Wa
 
 See [`agents-instructions/architecture-reference.md`](agents-instructions/architecture-reference.md) for tech stack, engineering patterns, and architectural decisions. Only read that file when the task involves stack choices, new dependencies, or architecture.
 
-The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D29, including the traps).
+The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D34, including the traps).
 
 ## Development Rules
 
@@ -41,23 +42,28 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 - **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
 - **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode bar are all derived from it. Never add an `if (mode === …)` branch in a host.
 - **One-shot vs sticky mode**: `engine.describeNow(modeOverride)` does **not** change the standing mode and must not emit a `mode` event; only `setMode()` does. `apps/web/test/session.test.ts` locks this.
-- **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats` (this caused a HUD tagline stuck on "starting…").
+- **The record**: core only _emits_ — the `analysis` event carries the `AnalysisRecord` (declared in `packages/core/src/types.ts`, `text: null` until the call resolves) and `packages/history` is the only writer of the SQLite file. A host that records must `flush()` the forwarder before reading `count()`, and must swallow every record failure as one warning line: a broken record never stops an analysis. See D32.
+- **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats`, otherwise the UI shows the startup value forever — e.g. a tagline stuck on "starting…". In the web host those values are the `stats.runtime` block (`RuntimeDto` in `apps/web/src/shared/protocol.ts`), which is what the page header, the Settings page and the record panel read.
 - **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
-- **Testing**: Vitest per package (`pnpm test` runs 294 tests: core 136 · cli 40 · web 118). Investigate production code first before assuming a failing test is wrong.
+- **Testing**: Vitest per package (`pnpm test` runs 598 tests: core 284 · cli 70 · history 22 · web 221). Investigate production code first before assuming a failing test is wrong.
 - **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
-- **No legacy context in docs**: Documentation reflects the current state. Do not reference deprecated features or past architectures. Write for someone brand new to the codebase.
+- **No legacy context in docs or code**: Live documentation (`docs/`, `README.md`, `AGENTS.md`, `agents-instructions/`) and source comments describe only the current state — what the system is and does now. No deltas, no "used to", no "previously / no longer", no before-and-after baselines, no test-count growth, no "the bug found in the pass that…". Keep the _reasoning_ behind a decision; drop the _story_ of how it got there. History and historical hints belong exclusively to `task-plans/` artifacts. Write for someone brand new to the codebase. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
 - **Documentation location**:
   - Persistent architecture/requirements/verification docs → `docs/`
   - Static agent guidance → `agents-instructions/`
   - Ephemeral agent planning/logs → `task-plans/` (not gitignored)
   - All other `.md` files should only be created inside `task-plans/` or `docs/` unless the task explicitly requires otherwise.
+    Documentation reflects the current state. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
+
+- **No work items in live docs**: `docs/`, `README.md`, `AGENTS.md` and `agents-instructions/` describe what the system **is**. Pending states, TODOs, "not yet done", "applicable-later" and "when X lands, do Y" belong only under `task-plans/` — ordered work in `todo/backlog.md`, small independent items in `todo/scratch.md`, tracked work in its own artifact.
+- **`task-plans/todo/backlog.md` is both** the ordered work list and the index of artifacts in `todo/`; `todo/scratch.md` holds the small independent items that will never need an artifact.
 - **No backward compatibility**: the POC has no external consumers. Never add shims, compat layers, aliasing or transitional adapters — implement the cleanest design.
 - **Specs vs. code**: `docs/REQUIREMENTS.md` is the requirements source of truth. If code deviates from it but the code is better, propose updating the document — don't "fix" working code.
 
 ### Non-negotiables
 
 1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts` or `packages/core/src/vision/prompts.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one.
-2. **Keep the core runtime dependency count at 1** (`sharp`). That single dependency is what makes the mobile port a port instead of a rewrite (D14). Do not add a dependency to a host without saying so.
+2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` count at **0** — the record is written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32). Do not add a dependency to a host without saying so.
 3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
 4. **Shut down everything you start.** After any run, check
    `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
@@ -115,6 +121,8 @@ pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-w
 curl -s localhost:3000/api/state | head -c 400
 curl -sN --max-time 6 localhost:3000/api/events | head
 curl -s 'localhost:3000/api/health?refresh=1'
+curl -s localhost:3000/api/sources | head -c 400   # camera/model picker data
+curl -s 'localhost:3000/api/history?limit=3'       # the record (needs recording on)
 ```
 
 Flags after a pnpm script need `run` and a separator:
@@ -131,9 +139,9 @@ Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s` s
 Quality gates. Run all of these from the repo root before completing any task, and fix every failure.
 
 ```sh
-pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 4 tasks
-pnpm build              # core -> dist/, cli -> dist/, next build, 3 tasks
-pnpm test               # vitest across the three packages (294 tests)
+pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 6 tasks
+pnpm build              # core -> dist/, cli -> dist/, history -> dist/, next build, 4 tasks
+pnpm test               # vitest across the four packages (598 tests)
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
@@ -172,11 +180,14 @@ When the user asks for **New PR Creation Data**, give each field below under a b
 - PR title
 - PR description
 
-## Environment This Was Verified On
+## Verified Environment
+
+The machine and tool versions the POC is known to run on. Nothing here is a
+historical record: it is the current supported configuration.
 
 |                 |                                                                                                            |
 | --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Date            | 2026-11-24                                                                                                 |
+| Verified        | 2026-12-07                                                                                                 |
 | OS / arch       | macOS (darwin) arm64, MacBook Pro M4 Pro                                                                   |
 | Node            | v22.22.0 (`engines` allow >= 20.9)                                                                         |
 | pnpm / turbo    | 10.32.1 (`packageManager`) / turbo 2.11.13                                                                 |
@@ -184,33 +195,37 @@ When the user asks for **New PR Creation Data**, give each field below under a b
 | Ollama          | 0.33.3 at `http://127.0.0.1:11434`                                                                         |
 | Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
 | ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests           | 294 (core 136 · cli 40 · web 118), vitest 4.1.12                                                           |
+| Tests           | 598 (core 284 · cli 70 · history 22 · web 221), vitest 4.1.12                                              |
 
 ## Gotchas That Cost Hours
 
+These are the repo-wide workflow traps. The operational ones — a run that hangs
+silently, a camera that stays busy, a host contract that bites — are in
+[`agents-instructions/gotchas-reference.md`](agents-instructions/gotchas-reference.md).
+
 - `apps/web/src` uses **extensionless** relative imports (`'./session'`). Turbopack does not map `.js` → `.ts` in the server/instrumentation graph, so a `./session.js` specifier fails to resolve at build time. Vitest tests under `apps/web/test` _do_ use `.js` specifiers — that asymmetry is intentional.
-- `next start` serves `.next`. After editing `apps/web/src`, rebuild and restart, or you are testing the old bundle.
+- `next start` serves `.next`, and the server binds `packages/core/dist` at startup. After editing `apps/web/src` **or** `packages/core`, run `pnpm build` and restart the web host, or you are testing the old bundle. A stale server looks like a feature that does nothing: compare `stat -f %Sm apps/web/.next/BUILD_ID` with the `next-server` start time.
 - `tsc` does not delete the output of a deleted input. After removing a source file, `pnpm clean` and rebuild, and grep the build output — stale `dist/` files once kept a removed feature greppable in the shipped build.
 - The Environment panel is inside a `<details>` element, so it is invisible to DOM/accessibility searches until "Details" is expanded.
 - A background health check fires when the first tab subscribes, so "last event" assertions in web tests need a `settle()` tick first (`apps/web/test/session.test.ts`).
-- Turbopack prints Edge-runtime warnings about `process.arch` / `process.exit` from the instrumentation graph. They are warnings; the build exits 0.
+- `apps/web/src/instrumentation.ts` must load `./server/shutdown` with a dynamic `await import()` inside `register()`. A static import is compiled for the Edge runtime too, which drags the Node-only engine into that graph: the terminal fills with Edge-runtime warnings and the dev server loops on Turbopack `restart` updates, so the page reloads several times a second. Check with `grep -c 'Compiled in' apps/web/.next/dev/logs/next-development.log` over 15 idle seconds — it must not grow.
+- `pnpm start` at the repo root starts the **CLI**, not the web app — it takes the camera and the terminal. The web host is `pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start`; `pnpm web` is its dev server.
 - pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig` filters it. `pnpm exec privatic` does not work (the bin is not linked at the root), and neither does `pnpm --filter privaticai exec privatic` — use the root scripts or `node packages/cli/dist/main.js`. The same name-shadowing rule is why bare `pnpm doctor` never reaches the script — always `pnpm run doctor`.
 
 ## Documentation Map
 
-| File                                                   | Answers                                                                          |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| [README.md](./README.md)                               | What a user sees: install, flags, web env vars, examples, troubleshooting        |
-| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md)         | What was asked for, acceptance criteria, standing instructions                   |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)         | How it is built: data flow, packages, contracts, port to mobile                  |
-| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps)                         |
-| [docs/VERIFICATION.md](./docs/VERIFICATION.md)         | What was tested, with real observed output, and how to re-run it                 |
-| [docs/BACKLOG.md](./docs/BACKLOG.md)                   | Suggested next work, ordered                                                     |
-| [docs/HANDOVER.md](./docs/HANDOVER.md)                 | Current state, open questions, gotchas that cost hours                           |
-| [docs/BRANDING.md](./docs/BRANDING.md)                 | Brand system in use: AI ⇄ Eye rule, slogans, voice rules, vocabulary             |
-| [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming history: candidate research, availability evidence               |
-| [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions |
-| [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                   |
-| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`   |
+| File                                                   | Answers                                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [README.md](./README.md)                               | What a user sees: install, flags, web env vars, examples, troubleshooting                             |
+| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md)         | What was asked for, acceptance criteria, standing instructions                                        |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)         | How it is built: data flow, packages, contracts, port to mobile                                       |
+| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps)                                              |
+| [docs/VERIFICATION.md](./docs/VERIFICATION.md)         | What was tested, with real observed output, and how to re-run it                                      |
+| [docs/BRANDING.md](./docs/BRANDING.md)                 | Brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules                               |
+| [docs/SPEECH-LANGUAGES.md](./docs/SPEECH-LANGUAGES.md) | Install a voice per OS/browser, which languages each model answers in, how a voice is picked          |
+| [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming research: how the current names were chosen                                           |
+| [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas |
+| [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                        |
+| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                        |
 
-Documentation current as of 2026-11-27 (typecheck 4/4, build 3/3, 294 tests green).
+Documentation current as of 2026-12-07 (typecheck 6/6, build 4/4, lint, markdownlint 0 issues, 598 tests green).

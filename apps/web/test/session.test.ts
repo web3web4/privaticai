@@ -7,13 +7,23 @@
  * so nothing here touches the camera, ffmpeg, or Ollama.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MODE_ORDER, type Engine } from '@web3web4/privatic-core';
+import { MODE_ORDER, languageOptions, type Engine } from '@web3web4/privatic-core';
+import { defaultHistoryPath, openHistory } from '@web3web4/privatic-history';
 import { WebSession } from '../src/server/session.js';
-import type { ServerEvent } from '../src/shared/protocol.js';
+import type { AnalysisRecord } from '@web3web4/privatic-core';
+import type { DeviceDto, ServerEvent } from '../src/shared/protocol.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const health = vi.fn(async () => ({ ok: true, checks: [], checkedAt: 1 }));
+/** Every settings object the session handed the health probe, in call order. */
+const healthCalls: unknown[] = [];
 vi.mock('../src/server/health.js', () => ({
-  getHealth: () => health(),
+  getHealth: (settings?: unknown) => {
+    healthCalls.push(settings);
+    return health();
+  },
 }));
 
 /** Session with the engine call stubbed out; returns the fake engine it uses. */
@@ -29,6 +39,12 @@ function fakeEngine() {
     stats: { analyses: 3, descriptions: 2, noResult: 1, empty: 0 },
     setMode: vi.fn(),
     setQuestion: vi.fn(),
+    setLanguage: vi.fn(),
+    setSource: vi.fn(),
+    updateVision: vi.fn(),
+    setAnalyzeIntervalSec: vi.fn(),
+    setHazardCheckEvery: vi.fn(),
+    setDedupEnabled: vi.fn(),
     describeNow: vi.fn(async () => undefined),
     start: vi.fn(),
     stop: vi.fn(),
@@ -59,6 +75,8 @@ const ENV = {
   PRIVATIC_QUESTION: 'What is in front of me?',
   PRIVATIC_SPEAK: '0',
   PRIVATIC_INTERVAL: '4',
+  PRIVATIC_TASHKEEL: '1',
+  PRIVATIC_TASHKEEL_MODEL: 'qwen3-vl:4b-instruct',
 };
 
 const saved = { ...process.env };
@@ -94,7 +112,12 @@ describe('WebSession before the engine exists', () => {
       ollamaUrl: state.settings.ollamaUrl,
       intervalSec: 4,
       question: 'What is in front of me?',
+      language: state.settings.language,
+      tashkeel: true,
+      tashkeelModel: 'qwen3-vl:4b-instruct',
     });
+    // Nothing pinned it, so it is whatever this machine speaks by default.
+    expect(['en', 'de', 'ar', 'tr']).toContain(state.settings.language);
     expect(state.mode).toBe('guide');
     expect(state.speak).toBe(false); // PRIVATIC_SPEAK=0
     expect(state.caption).toBeNull();
@@ -102,10 +125,430 @@ describe('WebSession before the engine exists', () => {
     expect(state.modes.map((m) => m.key)).toEqual([...MODE_ORDER]);
   });
 
+  it('reports the voweller as it was configured, including when it is off', () => {
+    expect(makeSession().session.state().settings.tashkeel).toBe(true);
+    process.env.PRIVATIC_TASHKEEL = '0';
+    process.env.PRIVATIC_TASHKEEL_MODEL = 'ara-model:1b';
+    const settings = makeSession().session.state().settings;
+    expect(settings.tashkeel).toBe(false);
+    expect(settings.tashkeelModel).toBe('ara-model:1b');
+  });
+
   it('can be closed before anything was started', async () => {
     const { session } = makeSession();
     await expect(session.close()).resolves.toBeUndefined();
     await expect(session.close()).resolves.toBeUndefined();
+  });
+});
+
+describe('WebSession: runtime settings', () => {
+  const DEVICES: DeviceDto[] = [{ index: 0, name: 'Test Camera' }];
+  const MODELS = ['qwen3-vl:2b-instruct', 'llama3.2-vision:11b'];
+
+  // The probe helpers reach the real camera and the real Ollama, so each test
+  // replaces them with a fixed answer and asserts what the page would receive.
+  type Probes = {
+    listDevices(): Promise<{ devices: DeviceDto[]; error: string | null }>;
+    listModels(): Promise<{ models: string[]; error: string | null }>;
+  };
+
+  function mockProbes(session: WebSession, devices = DEVICES, models = MODELS) {
+    const target = session as unknown as Probes;
+    vi.spyOn(target, 'listDevices').mockResolvedValue({ devices, error: null });
+    vi.spyOn(target, 'listModels').mockResolvedValue({ models, error: null });
+  }
+
+  /**
+   * The setters talk to `this.engine` directly and never build one, so a test
+   * that expects a live effect has to install the fake the same way `ensure()`
+   * would have.
+   */
+  function withEngine(session: WebSession, engine: ReturnType<typeof fakeEngine>) {
+    (session as unknown as { engine: unknown }).engine = engine;
+  }
+
+  function verifiedCodes(session: WebSession): string[] {
+    return session
+      .state()
+      .languages.filter((option) => option.verified)
+      .map((option) => option.code);
+  }
+
+  const saved = { ...process.env };
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    process.env.PRIVATIC_SOURCE = 'demo';
+    process.env.PRIVATIC_MODE = 'guide';
+    process.env.PRIVATIC_QUESTION = '';
+    process.env.PRIVATIC_SPEAK = '0';
+    process.env.PRIVATIC_INTERVAL = '4';
+    // A leaked PRIVATIC_RECORD / PRIVATIC_HISTORY_DB from another suite would
+    // silently change what the record tests assert.
+    delete process.env.PRIVATIC_RECORD;
+    delete process.env.PRIVATIC_HISTORY_DB;
+  });
+
+  afterEach(async () => {
+    for (const key of Object.keys(ENV)) delete process.env[key];
+    Object.assign(process.env, saved);
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+
+  it('reports the live config before anything is built', () => {
+    const { session } = makeSession();
+    expect(session.runtime()).toEqual({
+      sourceKind: 'demo',
+      device: '',
+      intervalSec: 4,
+      hazardCheckEvery: 0,
+      ollamaUrl: 'http://127.0.0.1:11434',
+      model: session.settings.model,
+      dedup: true,
+      recording: false,
+    });
+    // The same numbers ride on every stats event, which is what the UI reads.
+    expect(session.stats().runtime.intervalSec).toBe(4);
+  });
+
+  it('lists what the server can offer', async () => {
+    const { session } = makeSession();
+    mockProbes(session);
+    await expect(session.sources()).resolves.toEqual({
+      sourceKind: 'demo',
+      device: '',
+      intervalSec: 4,
+      hazardCheckEvery: 0,
+      dedup: true,
+      recording: false,
+      devices: DEVICES,
+      devicesError: null,
+      models: MODELS,
+      modelsError: null,
+      recordPath: defaultHistoryPath(),
+    });
+    await session.close();
+  });
+
+  it('surfaces a device scan that failed instead of hiding it', async () => {
+    const { session } = makeSession();
+    mockProbes(session, [], MODELS);
+    vi.spyOn(session as unknown as Probes, 'listDevices').mockResolvedValue({
+      devices: [],
+      error: 'ffmpeg is not installed',
+    });
+    const sources = await session.sources();
+    expect(sources.devices).toEqual([]);
+    expect(sources.devicesError).toBe('ffmpeg is not installed');
+    await session.close();
+  });
+
+  it('moves the analyse interval without restarting the loop', async () => {
+    const { session, engine } = makeSession();
+    mockProbes(session);
+    withEngine(session, engine);
+    await session.setIntervalSec(7);
+    expect(engine.setAnalyzeIntervalSec).toHaveBeenCalledWith(7);
+    expect(session.runtime().intervalSec).toBe(7);
+    expect(session.stats().runtime.intervalSec).toBe(7);
+    expect((await session.sources()).intervalSec).toBe(7);
+    await session.close();
+  });
+
+  it('moves the hazard beat and the dedup gate', async () => {
+    const { session, engine } = makeSession();
+    withEngine(session, engine);
+    await session.setHazardCheckEvery(6);
+    expect(engine.setHazardCheckEvery).toHaveBeenCalledWith(6);
+    expect(session.runtime().hazardCheckEvery).toBe(6);
+
+    await session.setDedup(false);
+    expect(engine.setDedupEnabled).toHaveBeenCalledWith(false);
+    expect(session.runtime().dedup).toBe(false);
+    await session.close();
+  });
+
+  it('rebuilds the model, the endpoint and the language list', async () => {
+    const { session, engine } = makeSession();
+    mockProbes(session);
+    withEngine(session, engine);
+    const before = verifiedCodes(session);
+
+    await session.setModel('gemma3:4b');
+    expect(engine.updateVision).toHaveBeenCalled();
+    expect(session.runtime().model).toBe('gemma3:4b');
+    // `settings` is the startup snapshot and stays behind on purpose.
+    expect(session.settings.model).not.toBe('gemma3:4b');
+    // Every language stays on offer; the model decides which ones are verified.
+    const after = verifiedCodes(session);
+    expect(after).toEqual(['en', 'de', 'ar']);
+    expect(before).toContain('tr');
+    expect(after).not.toContain('tr');
+    expect(session.state().languages.length).toBe(languageOptions('gemma3:4b').length);
+    expect((await session.sources()).models).toEqual(MODELS);
+
+    await session.setOllamaUrl('http://gpu.local:11434/');
+    expect(session.runtime().ollamaUrl).toBe('http://gpu.local:11434');
+    expect(engine.updateVision).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        baseUrl: 'http://gpu.local:11434',
+        model: 'gemma3:4b',
+      }),
+    );
+    await session.close();
+  });
+
+  it('carries an endpoint credential to the engine and forgets it on request', async () => {
+    const { session, engine } = makeSession();
+    withEngine(session, engine);
+    mockProbes(session);
+    healthCalls.length = 0;
+    const lastVision = () => engine.updateVision.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+    await session.setOllamaUrl('https://gpu.lan:11434', 'Bearer secret-token');
+    expect(session.runtime().ollamaUrl).toBe('https://gpu.lan:11434');
+    expect(lastVision()).toMatchObject({
+      baseUrl: 'https://gpu.lan:11434',
+      authorization: 'Bearer secret-token',
+    });
+    // A model-only change must not drop a credential the endpoint needs.
+    await session.setModel('gemma3:4b');
+    expect(lastVision()).toMatchObject({
+      model: 'gemma3:4b',
+      authorization: 'Bearer secret-token',
+    });
+    expect(healthCalls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ollamaUrl: 'https://gpu.lan:11434',
+          authorization: 'Bearer secret-token',
+        }),
+      ]),
+    );
+
+    // A new address without a credential must not inherit the previous one.
+    await session.setOllamaUrl('http://localhost:11434');
+    expect(lastVision().authorization).toBeUndefined();
+
+    await session.setOllamaUrl('https://gpu.lan:11434', 'Bearer secret-token');
+    expect(lastVision().authorization).toBe('Bearer secret-token');
+    await session.setOllamaUrl('https://gpu.lan:11434', '');
+    expect(lastVision().authorization).toBeUndefined();
+    await session.close();
+  });
+
+  it('never echoes an endpoint credential back to the browser', async () => {
+    const { session, engine } = makeSession();
+    withEngine(session, engine);
+    mockProbes(session);
+
+    await session.setOllamaUrl('https://gpu.lan:11434', 'Bearer secret-token');
+    const visible = JSON.stringify({
+      state: session.state(),
+      stats: session.stats(),
+      sources: await session.sources(),
+    });
+    expect(visible).toContain('https://gpu.lan:11434');
+    expect(visible).not.toContain('secret-token');
+    await session.close();
+  });
+
+  it('switches to the demo source while it runs', async () => {
+    const { session, engine } = makeSession();
+    withEngine(session, engine);
+    expect(session.stats().source).toBe('demo starting…');
+
+    await session.setSource('demo');
+    expect(engine.setSource).toHaveBeenCalled();
+    expect(session.runtime().sourceKind).toBe('demo');
+    expect(session.stats().source).toMatch(/^demo/);
+    await session.close();
+  });
+
+  it('keeps the running source when a real one will not open', async () => {
+    const { session, engine } = makeSession();
+    withEngine(session, engine);
+    await session.setSource('demo');
+    const before = session.stats().source;
+    engine.setSource.mockClear();
+
+    // A folder without images cannot start, and the message says which one.
+    await expect(session.setSource('file', '/no/such/frames-folder')).rejects.toThrow(
+      /frames-folder/,
+    );
+    expect(session.runtime().sourceKind).toBe('demo');
+    expect(session.stats().source).toBe(before);
+    expect(engine.setSource).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it('turns the record on and off, and refuses to clear when it is off', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'privatic-web-runtime-'));
+    process.env.PRIVATIC_HISTORY_DB = join(dir, 'runtime.db');
+    const { session } = makeSession();
+
+    expect(session.runtime().recording).toBe(false);
+    await session.setRecord(false); // already off: no reopen, no throw
+    await expect(session.clearRecord()).rejects.toThrow(/nothing to clear/);
+
+    if (await sqliteAvailable()) {
+      await session.setRecord(true);
+      expect(session.runtime().recording).toBe(true);
+      await session.clearRecord();
+      await session.setRecord(false);
+      expect(session.runtime().recording).toBe(false);
+    }
+    await session.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('broadcasts the new values to every subscribed tab', async () => {
+    const { session, engine } = makeSession();
+    mockProbes(session);
+    withEngine(session, engine);
+    const events: ServerEvent[] = [];
+    const stop = session.subscribe((e) => events.push(e));
+    await settle();
+    events.length = 0;
+
+    await session.setIntervalSec(9);
+    const stats = events.filter((e) => e.type === 'stats').at(-1);
+    expect(stats).toEqual({ type: 'stats', stats: expect.objectContaining({}) });
+    expect(
+      (stats as { stats: { runtime: { intervalSec: number } } }).stats.runtime.intervalSec,
+    ).toBe(9);
+
+    events.length = 0;
+    await session.setModel('gemma3:4b');
+    expect(events.some((e) => e.type === 'health')).toBe(true);
+
+    stop();
+    await session.close();
+  });
+});
+
+async function sqliteAvailable(): Promise<boolean> {
+  try {
+    await import('node:sqlite');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SQLITE = await sqliteAvailable();
+
+function storedRecord(id: number): AnalysisRecord {
+  return {
+    outcome: 'description',
+    system: 'You are a guide for a blind person.',
+    prompt: 'Describe what is directly in front of the camera.',
+    mode: 'guide',
+    question: '',
+    model: 'qwen3-vl:2b-instruct',
+    language: 'en',
+    source: 'demo:kitchen',
+    frameSeq: id,
+    capturedAt: 1700000000000 + id,
+    latencyMs: 900,
+    text: `Sentence ${id}`,
+    error: '',
+    spokenAt: 1700000001000 + id,
+    image: Buffer.from(`jpeg-${id}`),
+  };
+}
+
+describe('WebSession: the record', () => {
+  const saved = { ...process.env };
+  let dir = '';
+
+  afterEach(async () => {
+    process.env = { ...saved };
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = '';
+  });
+
+  it('answers null for every read while nothing is recorded', async () => {
+    process.env.PRIVATIC_RECORD = '';
+    const session = new WebSession();
+    expect(await session.historyList({})).toBeNull();
+    expect(await session.historyDetail(1)).toBeNull();
+    expect(await session.historyImage(1)).toBeNull();
+    expect(session.stats().stored).toBeNull();
+    await session.close();
+  });
+
+  it('names the file recording would use, default or configured', () => {
+    process.env.PRIVATIC_RECORD = '';
+    delete process.env.PRIVATIC_HISTORY_DB;
+    const own = new WebSession();
+    expect(own.historyPath()).toBe(defaultHistoryPath());
+    own.close();
+
+    process.env.PRIVATIC_HISTORY_DB = '/tmp/elsewhere.db';
+    const other = new WebSession();
+    expect(other.historyPath()).toBe('/tmp/elsewhere.db');
+    other.close();
+  });
+
+  it.skipIf(!SQLITE)('serves rows written to the configured database', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'privatic-web-history-'));
+    process.env.PRIVATIC_RECORD = '1';
+    process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+
+    const opened = await openHistory({ path: process.env.PRIVATIC_HISTORY_DB });
+    if (!('store' in opened)) throw new Error(opened.failure.reason);
+    await opened.store.record(storedRecord(1));
+    opened.store.close();
+
+    const session = new WebSession();
+    // A tab is told the row count as soon as it subscribes, without waiting
+    // for the engine to exist.
+    const { events } = recorder(session);
+    // Any read opens the store, and opening counts the rows already in it.
+    const page = await session.historyList({});
+    expect(page).not.toBeNull();
+    const stats = events.filter((e) => e.type === 'stats').at(-1);
+    expect(stats?.type === 'stats' ? stats.stats.stored : null).toBe(1);
+    expect(page?.entries).toHaveLength(1);
+    expect(page?.entries[0]).toMatchObject({ id: 1, text: 'Sentence 1', hasImage: true });
+    expect(page?.entries[0]).not.toHaveProperty('prompt');
+
+    const detail = await session.historyDetail(1);
+    expect(detail?.prompt).toBe('Describe what is directly in front of the camera.');
+    expect(detail?.system).toContain('blind');
+
+    const image = await session.historyImage(1);
+    expect(image?.body.toString()).toBe('jpeg-1');
+    expect(image?.mime).toBe('image/jpeg');
+
+    expect(await session.historyDetail(99)).toBeNull();
+    await session.close();
+  });
+
+  it.skipIf(!SQLITE)('keeps the file closed after close', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'privatic-web-close-'));
+    process.env.PRIVATIC_RECORD = '1';
+    process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+
+    const session = new WebSession();
+    const page = await session.historyList({});
+    expect(page).not.toBeNull();
+
+    await session.close();
+    await session.close();
+    expect(await session.historyList({})).toBeNull();
+    expect(await session.historyDetail(1)).toBeNull();
+    expect(await session.historyImage(1)).toBeNull();
+    expect(session.stats().stored).toBeNull();
+
+    // A reopened file would answer again, so the record stays out of reach.
+    const reopened = await openHistory({ path: process.env.PRIVATIC_HISTORY_DB });
+    if (!('store' in reopened)) throw new Error(reopened.failure.reason);
+    await reopened.store.record(storedRecord(7));
+    reopened.store.close();
+    expect(await session.historyList({})).toBeNull();
   });
 });
 
@@ -210,5 +653,50 @@ describe('WebSession commands', () => {
     await session.refreshHealth(true);
     const { events } = recorder(session);
     expect(events.map((e) => e.type)).toEqual(['state', 'health']);
+  });
+});
+
+describe('WebSession spoken language', () => {
+  it('lists one row per language the model can answer in', () => {
+    const { session } = makeSession();
+    const { languages } = session.state();
+    expect(languages.length).toBeGreaterThan(0);
+    expect(languages[0]).toHaveProperty('verified');
+    expect(languages.some((l) => !l.verified)).toBe(false);
+  });
+
+  it('tells subscribed tabs the language and the answer language changed', async () => {
+    const { session, engine } = makeSession();
+    const { events, stop } = recorder(session);
+    await settle();
+    events.length = 0;
+
+    await session.setLanguage('de');
+    expect(engine.setLanguage).toHaveBeenCalledWith('de');
+    expect(session.state().language).toBe('de');
+    // `settings.language` is what the process started with; the live value is `state.language`.
+    expect(session.state().settings.language).not.toBe('de');
+    expect(events.filter((e) => e.type === 'language')).toEqual([
+      { type: 'language', language: 'de' },
+    ]);
+    stop();
+  });
+
+  it('does nothing when asked for the language already in use', async () => {
+    const { session, engine } = makeSession();
+    const current = session.state().language;
+    const { events, stop } = recorder(session);
+    await settle();
+    events.length = 0;
+
+    await session.setLanguage(current);
+    expect(engine.setLanguage).not.toHaveBeenCalled();
+    expect(events.filter((e) => e.type === 'language')).toEqual([]);
+    stop();
+  });
+
+  it('rejects a language it does not support', async () => {
+    const { session } = makeSession();
+    await expect(session.setLanguage('xx' as 'en')).rejects.toThrow('unsupported language: xx');
   });
 });

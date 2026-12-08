@@ -9,6 +9,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import type { LanguageOption } from '@web3web4/privatic-core/types';
 import type { Hud } from './use-hud';
 
 export function Controls({ hud }: { hud: Hud }) {
@@ -42,6 +43,33 @@ export function Controls({ hud }: { hud: Hud }) {
         >
           {hud.speech.speak ? 'Voice on' : 'Voice off'}
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
+        <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
+          Spoken language
+          <select
+            value={hud.language}
+            disabled={!hud.connected}
+            onChange={(e) => {
+              const chosen = hud.languageChoices.find((o) => o.code === e.target.value);
+              if (chosen) hud.setLanguage(chosen.code);
+            }}
+          >
+            {hud.languageChoices.map((option) => (
+              <option
+                key={option.code}
+                value={option.code}
+                disabled={!isLanguageUsable(option, hud.speechSupported, hud.speakable)}
+              >
+                {option.nativeName} ({option.name})
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="m-0 max-w-[26rem] text-[0.78rem] text-muted">
+          {languageNote(hud.languageChoices, hud.language, hud.speechSupported, hud.speakable)}
+        </p>
       </div>
 
       <form className="flex w-[min(460px,100%)] items-center gap-2" onSubmit={submitQuestion}>
@@ -112,4 +140,32 @@ export function Controls({ hud }: { hud: Hud }) {
       )}
     </div>
   );
+}
+
+/**
+ * Whether this language can be picked. The model has to answer in it; a voice
+ * is only required when the browser can speak at all, because a browser with no
+ * speech engine still shows captions in any language the model supports.
+ */
+function isLanguageUsable(
+  option: LanguageOption,
+  speechSupported: boolean,
+  speakable: ReadonlySet<LanguageOption['code']>,
+): boolean {
+  return option.verified && (!speechSupported || speakable.has(option.code));
+}
+
+function languageNote(
+  options: readonly LanguageOption[],
+  current: LanguageOption['code'],
+  speechSupported: boolean,
+  speakable: ReadonlySet<LanguageOption['code']>,
+): string {
+  const option = options.find((o) => o.code === current);
+  if (!option) return '';
+  if (!option.verified) return `The selected model cannot answer in ${option.name}.`;
+  if (speechSupported && !speakable.has(option.code)) {
+    return `No installed voice speaks ${option.name} — captions only. See docs/SPEECH-LANGUAGES.md.`;
+  }
+  return option.rtl ? `${option.name} is written right to left.` : '';
 }

@@ -7,14 +7,26 @@
  */
 import { createLogger } from '../logger.js';
 import { detectSpeechEngine } from '../audio/speech.js';
+import {
+  languageInfo,
+  modelLanguageSupport,
+  selectableLanguages,
+  voiceNameForLanguage,
+} from '../audio/languages.js';
 import { explainError } from '../errors.js';
+import type { SpokenLanguage } from '../types.js';
 import {
   ffmpegVersion,
   findFfmpeg,
   listVideoDevices,
   platformCaptureFormat,
 } from '../sources/ffmpeg.js';
-import { isReasoningModel, OllamaVision, PREFERRED_MODEL } from '../vision/ollama.js';
+import {
+  isReasoningModel,
+  OllamaVision,
+  PREFERRED_MODEL,
+  redactEndpoint,
+} from '../vision/ollama.js';
 
 const log = createLogger('health');
 
@@ -57,9 +69,16 @@ export interface HealthReport {
 export interface HealthOptions {
   ollamaUrl: string;
   model: string;
+  /**
+   * Language the caller intends to be answered in. Checked against both the
+   * model's known languages and the installed voices. Defaults to English.
+   */
+  language?: SpokenLanguage;
   /** Probe capture devices (spawns ffmpeg; slow, so callers may skip it). */
   devices?: boolean;
   timeoutMs?: number;
+  /** `Authorization` header for a server behind a token gate. Never logged. */
+  authorization?: string;
 }
 
 export function isVisionModel(model: string): boolean {
@@ -109,10 +128,14 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
     timeoutMs: opts.timeoutMs ?? 20_000,
     temperature: 0.2,
     numPredict: 60,
+    authorization: opts.authorization,
   });
+  // Every line below names the server the user pointed at, and a URL may carry
+  // credentials, so it is always the redacted form that reaches the report.
+  const endpoint = redactEndpoint(opts.ollamaUrl) || opts.ollamaUrl;
   try {
     const models = await vision.listModels();
-    items.push({ status: 'ok', group: 'ollama', text: `Ollama reachable at ${opts.ollamaUrl}` });
+    items.push({ status: 'ok', group: 'ollama', text: `Ollama reachable at ${endpoint}` });
     const pulled = new Set(models);
     if (pulled.has(opts.model)) {
       items.push(
@@ -127,6 +150,29 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
               group: 'ollama',
               text: `model ${opts.model} is present`,
               hint: 'make sure it is a VISION model (image-capable)',
+            },
+      );
+      const wanted = opts.language ?? 'en';
+      const support = modelLanguageSupport(opts.model);
+      items.push(
+        support.languages.includes(wanted)
+          ? {
+              status: support.verified ? 'ok' : 'warn',
+              group: 'ollama',
+              text: support.verified
+                ? `${opts.model} answers in ${wanted}`
+                : `${opts.model} is an unknown model family — answering in ${wanted} is untested`,
+              ...(!support.verified
+                ? {
+                    hint: 'try qwen3-vl or minicpm-v, which are known to answer in several languages',
+                  }
+                : {}),
+            }
+          : {
+              status: 'warn',
+              group: 'ollama',
+              text: `${opts.model} is known to answer in ${support.languages.join(', ')}, not ${wanted}`,
+              hint: `--language ${support.languages[0]}  or  --model <a multilingual vision model>`,
             },
       );
       if (
@@ -169,19 +215,20 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
     items.push({
       status: 'problem',
       group: 'ollama',
-      text: `Ollama not reachable at ${opts.ollamaUrl}: ${explainError(e)}`,
+      text: `Ollama not reachable at ${endpoint}: ${explainError(e)}`,
       hint: 'start it with: ollama serve',
     });
   }
 
   // ---- Speech -----------------------------------------------------------
+  const language = opts.language ?? 'en';
   const engine = detectSpeechEngine();
   items.push(
     engine
       ? {
           status: 'ok',
           group: 'speech',
-          text: `text-to-speech: ${engine.id} (${engine.voices.length} voices; default "${engine.voices[0] ?? 'system'}")`,
+          text: `text-to-speech: ${engine.id} (${engine.voices.length} voices; default "${engine.voices[0]?.name ?? 'system'}")`,
         }
       : {
           status: 'problem',
@@ -189,6 +236,26 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
           text: 'no text-to-speech engine found — speech will be silent',
         },
   );
+  if (engine) {
+    const spoken = selectableLanguages(engine.voices);
+    const voice = voiceNameForLanguage(engine.voices, language);
+    items.push(
+      voice
+        ? {
+            status: 'ok',
+            group: 'speech',
+            text: `${languageInfo(language).name} voice: ${voice}`,
+          }
+        : {
+            status: 'warn',
+            group: 'speech',
+            text: `no installed voice speaks ${languageInfo(language).name}; the system default reads it`,
+            hint: spoken.length
+              ? `voices here cover ${spoken.join(', ')} — see docs/SPEECH-LANGUAGES.md to add ${language}`
+              : 'install a voice pack — see docs/SPEECH-LANGUAGES.md',
+          },
+    );
+  }
 
   const report: HealthReport = {
     platform: process.platform,

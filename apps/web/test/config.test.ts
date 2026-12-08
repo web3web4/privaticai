@@ -14,6 +14,8 @@ import {
   FRAME_CACHE_S,
   HEALTH_TTL_MS,
 } from '../src/server/settings.js';
+import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
+import { TASHKEEL_MODEL } from '@web3web4/privatic-core';
 import {
   json,
   badRequest,
@@ -104,12 +106,34 @@ describe('readSettings: strings', () => {
     expect(readSettings({ OLLAMA_MODEL: 'llava:13b' }).model).toBe('llava:13b');
   });
 
+  it('starts with no endpoint credential and keeps the typed header value', () => {
+    expect(readSettings({}).authorization).toBe('');
+    const s = readSettings({
+      PRIVATIC_TOKEN: '  Bearer sk-abc ',
+      OLLAMA_URL: 'https://gpu.lan:11434',
+    });
+    expect(s.authorization).toBe('Bearer sk-abc');
+    expect(s.ollamaUrl).toBe('https://gpu.lan:11434');
+  });
+
   it('turns browser speech off for the usual falsy spellings only', () => {
     for (const off of ['0', 'false', 'NO', 'off']) {
       expect(readSettings({ PRIVATIC_SPEAK: off }).speakDefault).toBe(false);
     }
     expect(readSettings({ PRIVATIC_SPEAK: 'yes' }).speakDefault).toBe(true);
     expect(readSettings({ PRIVATIC_SPEAK: '' }).speakDefault).toBe(true);
+  });
+
+  it('keeps the Arabic tashkeel pass on unless it is switched off', () => {
+    expect(readSettings({}).tashkeel).toBe(true);
+    for (const off of ['0', 'false', 'NO', 'off']) {
+      expect(readSettings({ PRIVATIC_TASHKEEL: off }).tashkeel).toBe(false);
+    }
+    expect(readSettings({ PRIVATIC_TASHKEEL: '' }).tashkeel).toBe(true);
+    expect(readSettings({}).tashkeelModel).toBe(TASHKEEL_MODEL);
+    expect(readSettings({ PRIVATIC_TASHKEEL_MODEL: 'qwen3-vl:4b' }).tashkeelModel).toBe(
+      'qwen3-vl:4b',
+    );
   });
 
   it('reads only the names it documents', () => {
@@ -122,8 +146,40 @@ describe('readSettings: strings', () => {
       PRIVATIC_SPEECH: 'off',
       OLLAMA_PORT: '11435',
       MODEL: 'llava:13b',
+      PRIVATIC_TTS_TOKEN: 'sk-nope',
     });
     expect(unrelated).toEqual(readSettings({}));
+  });
+});
+
+describe('readSettings: the record', () => {
+  it('keeps nothing unless it is asked to', () => {
+    const s = readSettings({});
+    expect(s.record).toBe(false);
+    expect(s.historyDb).toBe('');
+    expect(s.historyLimit).toBe(DEFAULT_MAX_ROWS);
+  });
+
+  it('turns on for the same spellings as every other flag here', () => {
+    for (const on of ['1', 'true', 'TRUE']) {
+      expect(readSettings({ PRIVATIC_RECORD: on }).record).toBe(true);
+    }
+    for (const off of ['0', 'false', 'yes ', '']) {
+      expect(readSettings({ PRIVATIC_RECORD: off }).record).toBe(false);
+    }
+  });
+
+  it('reads the database path verbatim, since it is a filesystem path', () => {
+    expect(readSettings({ PRIVATIC_HISTORY_DB: ' /tmp/eye.db ' }).historyDb).toBe('/tmp/eye.db');
+    expect(readSettings({ PRIVATIC_HISTORY_DB: '   ' }).historyDb).toBe('');
+  });
+
+  it('clamps the retention so a typo cannot grow the file without bound', () => {
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '50' }).historyLimit).toBe(50);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '0' }).historyLimit).toBe(1);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '-4' }).historyLimit).toBe(1);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '99999999' }).historyLimit).toBe(100_000);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: 'often' }).historyLimit).toBe(DEFAULT_MAX_ROWS);
   });
 });
 

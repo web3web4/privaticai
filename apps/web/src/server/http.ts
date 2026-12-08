@@ -7,8 +7,11 @@
  */
 import { z } from 'zod';
 import { getSession } from './session';
-import type { AssistMode } from '@web3web4/privatic-core/types';
+import { WEB_SOURCE_KINDS } from '../shared/protocol';
+import { isAnalysisOutcome, SUPPORTED_LANGUAGES, isSpokenLanguage } from '@web3web4/privatic-core';
+import type { AnalysisOutcome, AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
+import type { HistoryQuery } from '@web3web4/privatic-history';
 import type { ClientCommand } from '../shared/protocol';
 
 export function json(body: unknown, init?: ResponseInit): Response {
@@ -57,14 +60,48 @@ export function parseMode(value: unknown): AssistMode | null {
  */
 const modeField = z.custom<AssistMode>((v) => isAssistMode(v)).optional();
 const requiredModeField = z.custom<AssistMode>((v) => isAssistMode(v));
+const languageField = z.custom<SpokenLanguage>((v) => isSpokenLanguage(v));
+
+/** Frame sources the page may switch between. */
+const sourceKindField = z.enum(WEB_SOURCE_KINDS);
+/** Same bounds as the CLI's `--interval` / `--hazard-every`. */
+const intervalField = z.number().min(0.2).max(3600);
+const hazardField = z.number().int().min(0).max(1000);
+const nonBlankField = z.string().refine((v) => v.trim().length > 0);
+/**
+ * An Ollama base URL. `URL` accepts anything with a scheme, so the protocol is
+ * pinned: a typo like `127.0.0.1:11434` would otherwise be stored and then
+ * fail on every single analysis.
+ */
+const urlField = z.string().refine((v) => {
+  try {
+    const url = new URL(v.trim().replace(/\/$/, ''));
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}, 'Provide a full URL such as http://127.0.0.1:11434.');
 
 const commandSchemas = {
   mode: z.object({ mode: requiredModeField, question: z.string().optional() }),
   describe: z.object({ mode: modeField }),
   // Keep the caller's exact string (only non-blank is required), so a
   // question is spoken exactly as typed.
-  question: z.object({ question: z.string().refine((v) => v.trim().length > 0) }),
+  question: z.object({ question: nonBlankField }),
+  language: z.object({ language: languageField }),
   run: z.object({ run: z.boolean() }),
+  source: z.object({ kind: sourceKindField, device: z.string().optional() }),
+  interval: z.object({ intervalSec: intervalField }),
+  model: z.object({ model: nonBlankField }),
+  ollama: z.object({
+    url: urlField,
+    // A Bearer token is opaque and can be long; it is a credential, so the
+    // ceiling only stops someone posting a megabyte into a request body.
+    authorization: z.string().trim().max(4096).optional(),
+  }),
+  hazard: z.object({ every: hazardField }),
+  dedup: z.object({ on: z.boolean() }),
+  record: z.object({ on: z.boolean() }),
 };
 
 /** Error a caller can act on, per command, matching the HUD's wording. */
@@ -72,7 +109,15 @@ const commandErrors = {
   mode: 'Unknown mode.',
   describe: 'Unknown mode.',
   question: 'A non-empty "question" string is required.',
+  language: `"language" must be one of: ${SUPPORTED_LANGUAGES.join(', ')}.`,
   run: '"run" must be true or false.',
+  source: '"kind" must be demo, webcam or file.',
+  interval: '"intervalSec" must be a number between 0.2 and 3600.',
+  model: 'A non-empty "model" string is required.',
+  ollama: '"url" must be a full http:// or https:// URL.',
+  hazard: '"every" must be a whole number between 0 and 1000.',
+  dedup: '"on" must be true or false.',
+  record: '"on" must be true or false.',
 };
 
 /**
@@ -100,15 +145,110 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
       const p = commandSchemas.question.safeParse(body);
       return p.success ? { type: 'question', question: p.data.question } : commandErrors.question;
     }
+    case 'language': {
+      const p = commandSchemas.language.safeParse(body);
+      return p.success ? { type: 'language', language: p.data.language } : commandErrors.language;
+    }
     case 'run': {
       const p = commandSchemas.run.safeParse(body);
       return p.success ? { type: 'run', run: p.data.run } : commandErrors.run;
     }
     case 'health':
       return { type: 'health' };
+    case 'source': {
+      const p = commandSchemas.source.safeParse(body);
+      if (!p.success) return commandErrors.source;
+      const device = p.data.device?.trim();
+      return device
+        ? { type: 'source', kind: p.data.kind, device }
+        : { type: 'source', kind: p.data.kind };
+    }
+    case 'interval': {
+      const p = commandSchemas.interval.safeParse(body);
+      return p.success
+        ? { type: 'interval', intervalSec: p.data.intervalSec }
+        : commandErrors.interval;
+    }
+    case 'model': {
+      const p = commandSchemas.model.safeParse(body);
+      return p.success ? { type: 'model', model: p.data.model.trim() } : commandErrors.model;
+    }
+    case 'ollama': {
+      const p = commandSchemas.ollama.safeParse(body);
+      if (!p.success) return commandErrors.ollama;
+      return {
+        type: 'ollama',
+        url: p.data.url.trim().replace(/\/$/, ''),
+        // Only an explicit field touches the credential; a payload that carries
+        // none must not silently drop the token the visitor already entered.
+        ...(p.data.authorization === undefined
+          ? {}
+          : { authorization: p.data.authorization.trim() }),
+      };
+    }
+    case 'hazard': {
+      const p = commandSchemas.hazard.safeParse(body);
+      return p.success ? { type: 'hazard', every: p.data.every } : commandErrors.hazard;
+    }
+    case 'dedup': {
+      const p = commandSchemas.dedup.safeParse(body);
+      return p.success ? { type: 'dedup', on: p.data.on } : commandErrors.dedup;
+    }
+    case 'record': {
+      const p = commandSchemas.record.safeParse(body);
+      return p.success ? { type: 'record', on: p.data.on } : commandErrors.record;
+    }
+    case 'clearRecord':
+      return { type: 'clearRecord' };
     default:
       return `Unknown command "${body.type}".`;
   }
+}
+
+/**
+ * Query-string schema for `GET /api/history`.
+ *
+ * Accepts strings (what a URLSearchParams yields), so every numeric field is
+ * coerced explicitly. An unknown `mode`/`outcome` is a typo in the URL, not a
+ * reason to answer with an empty list, so it is rejected rather than ignored.
+ */
+const historyQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  before: z.coerce.number().int().positive().optional(),
+  mode: z.custom<AssistMode>((v) => isAssistMode(v)).optional(),
+  outcome: z.custom<AnalysisOutcome>((v) => isAnalysisOutcome(v)).optional(),
+});
+
+const HISTORY_QUERY_ERROR =
+  '"limit" must be 1-500, "before" a positive id, "mode" one of the assist modes, "outcome" one of: description, no-result, empty, deduped, error.';
+
+/**
+ * Parse history query params; returns an error string when they are not usable.
+ *
+ * `mode` and `outcome` reach the store as opaque strings, so validating them
+ * here is what keeps an arbitrary URL fragment out of the SQL parameters.
+ */
+export function parseHistoryQuery(
+  params: URLSearchParams,
+): { query: HistoryQuery } | { error: string } {
+  const pick = (key: string): string | undefined => {
+    const value = params.get(key);
+    return value === null || value === '' ? undefined : value;
+  };
+  const p = historyQuerySchema.safeParse({
+    limit: pick('limit'),
+    before: pick('before'),
+    mode: pick('mode'),
+    outcome: pick('outcome'),
+  });
+  return p.success ? { query: p.data } : { error: HISTORY_QUERY_ERROR };
+}
+
+/** Positive integer id from a path segment, or null. */
+export function parseId(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
 }
 
 /**
@@ -127,11 +267,38 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'question':
       await session.setQuestion(command.question);
       return;
+    case 'language':
+      await session.setLanguage(command.language);
+      return;
     case 'run':
       await session.setRunning(command.run);
       return;
     case 'health':
       await session.refreshHealth(true);
+      return;
+    case 'source':
+      await session.setSource(command.kind, command.device);
+      return;
+    case 'interval':
+      await session.setIntervalSec(command.intervalSec);
+      return;
+    case 'model':
+      await session.setModel(command.model);
+      return;
+    case 'ollama':
+      await session.setOllamaUrl(command.url, command.authorization);
+      return;
+    case 'hazard':
+      await session.setHazardCheckEvery(command.every);
+      return;
+    case 'dedup':
+      await session.setDedup(command.on);
+      return;
+    case 'record':
+      await session.setRecord(command.on);
+      return;
+    case 'clearRecord':
+      await session.clearRecord();
       return;
   }
 }

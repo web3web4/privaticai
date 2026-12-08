@@ -17,9 +17,11 @@ interface Props {
   mode: ModeDto | undefined;
   running: boolean;
   model: string;
+  /** Text direction of the caption's language. */
+  rtl: boolean;
 }
 
-export function CaptionCard({ caption, silent, mode, running, model }: Props) {
+export function CaptionCard({ caption, silent, mode, running, model, rtl }: Props) {
   const text = caption
     ? caption.text
     : (silent ?? (running ? 'Analysing the first frame…' : 'Paused.'));
@@ -43,6 +45,7 @@ export function CaptionCard({ caption, silent, mode, running, model }: Props) {
             : 'm-0 text-[1.15rem] text-muted'
         }
         aria-live="polite"
+        dir={rtl ? 'rtl' : 'ltr'}
       >
         {text}
       </p>

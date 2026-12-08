@@ -1,5 +1,5 @@
 /**
- * The live picture.
+ * The last picture processed.
  *
  * A plain `<img>` pointed at `/api/frame.jpg`; the `key` changes with the frame
  * sequence so React re-mounts it and the browser refetches. The route answers
@@ -8,6 +8,7 @@
  */
 'use client';
 
+import Link from 'next/link';
 import { sourceLabel } from './labels';
 import type { StatsDto } from '../shared/protocol';
 
@@ -15,9 +16,11 @@ interface Props {
   seq: number | null;
   stats: StatsDto | null;
   connected: boolean;
+  /** Rows in the record, or null when recording is off. */
+  stored: number | null;
 }
 
-export function FrameView({ seq, stats, connected }: Props) {
+export function FrameView({ seq, stats, connected, stored }: Props) {
   const source = sourceLabel(stats);
 
   return (
@@ -39,8 +42,20 @@ export function FrameView({ seq, stats, connected }: Props) {
         </div>
       )}
       <figcaption className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
+        <span className="text-[0.85rem] font-bold">Last picture processed</span>
         <span className="font-mono text-[0.75rem] text-muted">{source}</span>
         {seq ? <span className="font-mono text-[0.75rem] text-muted">frame #{seq}</span> : null}
+        {stats?.runtime && stats.runtime.sourceKind !== 'demo' ? (
+          <span className="flex items-center gap-[0.4em] rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.72rem] text-accent">
+            <span className="h-[0.45rem] w-[0.45rem] rounded-full bg-current" aria-hidden="true" />
+            camera
+          </span>
+        ) : null}
+        {stats?.runtime?.recording ? (
+          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.72rem] text-muted">
+            recording
+          </span>
+        ) : null}
         {stats && !stats.running ? (
           <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.72rem] text-warn">
             paused
@@ -53,6 +68,14 @@ export function FrameView({ seq, stats, connected }: Props) {
           >
             capture problem
           </span>
+        ) : null}
+        {stored !== null ? (
+          <Link
+            href="/history"
+            className="ml-auto inline-flex min-h-11 items-center text-[0.9rem] font-bold text-accent underline underline-offset-4"
+          >
+            Full record ({stored})
+          </Link>
         ) : null}
       </figcaption>
     </figure>

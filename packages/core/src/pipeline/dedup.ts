@@ -14,15 +14,27 @@
  */
 
 /**
+ * Comparison form shared by both layers. Letters and digits of any script
+ * survive; an ASCII-only class would erase Arabic entirely and collapse every
+ * sentence onto the same key.
+ *
+ * Combining marks are removed here and only here: the model may re-state a
+ * scene with different vowel marks, and that is still the same sentence. The
+ * text the user hears keeps them — see the split described in D33.
+ */
+function matchForm(text: string): string {
+  return text.toLowerCase().replace(/\p{M}/gu, '');
+}
+
+/**
  * Bag-of-words key so tiny rewordings of the same scene count as repeats.
  * Digits survive at any length (same rule as `contentWords`), otherwise
  * "at 2 o'clock" and "at 3 o'clock" would share a key and the second would be
  * swallowed as a repeat.
  */
 function nearKey(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, '')
+  return matchForm(text)
+    .replace(/[^\p{L}\p{N} ]/gu, '')
     .split(/\s+/)
     .filter((w) => w.length > 2 || /\d/.test(w))
     .sort()
@@ -106,9 +118,8 @@ const STOPWORDS = new Set([
 /** Content words of an utterance; numbers are kept at any length ("2 o'clock"). */
 function contentWords(text: string): Set<string> {
   const words = new Set<string>();
-  for (const raw of text
-    .toLowerCase()
-    .replace(/[^a-z0-9 ]/g, ' ')
+  for (const raw of matchForm(text)
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
     .split(/\s+/)) {
     if (raw.length > 2 || /\d/.test(raw)) {
       if (!STOPWORDS.has(raw)) words.add(raw);
@@ -158,7 +169,11 @@ export class Deduper {
     this.recentWords = this.recentWords.filter((r) => r.at > cutoff);
 
     const key = nearKey(text);
-    if (this.recent.get(key) !== undefined) return true;
+    // An empty key means "nothing left to compare", not "repeat of everything":
+    // matching it would silence every sentence after the first one that had no
+    // letters or digits. It is still recorded, so the speech throttle keeps
+    // counting this utterance.
+    if (key !== '' && this.recent.get(key) !== undefined) return true;
 
     // Throttle: never two utterances back-to-back faster than minGapMs.
     // Checked before recording so a throttled sentence is only delayed, not

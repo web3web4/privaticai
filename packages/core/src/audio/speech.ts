@@ -8,10 +8,15 @@
  * A FIFO queue keeps utterances in order; `priority: "high"` (hazards)
  * interrupts whatever is currently being spoken, which is the one behaviour
  * an assistive system really needs.
+ *
+ * The language the sentences are in decides the voice: a German sentence read
+ * by an English voice is unintelligible. Each backend reports the locale of
+ * its voices, and a requested language resolves to a voice that can speak it.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createLogger } from '../logger.js';
-import type { Priority } from '../types.js';
+import type { Priority, SpokenLanguage } from '../types.js';
+import { selectableLanguages, voiceNameForLanguage, type SpeechVoice } from './languages.js';
 
 const log = createLogger('speech');
 
@@ -19,6 +24,12 @@ export interface SpeechOptions {
   enabled: boolean;
   /** Voice name understood by the platform engine ("" = system default). */
   voice: string;
+  /**
+   * Language the sentences are in. Used only when `voice` is empty: the first
+   * installed voice able to speak the language is picked. An explicit voice
+   * always wins, even when it cannot speak the language.
+   */
+  language?: SpokenLanguage;
   /** Words per minute. */
   rate: number;
 }
@@ -26,7 +37,8 @@ export interface SpeechOptions {
 export interface SpeechEngine {
   readonly id: string;
   readonly label: string;
-  readonly voices: string[];
+  /** Voices installed on this machine, with their locale when reported. */
+  readonly voices: SpeechVoice[];
   speak(text: string, opts: { voice: string; rate: number }): ChildProcess;
 }
 
@@ -39,7 +51,11 @@ function trySync(cmd: string, args: string[]): boolean {
   }
 }
 
-function collect(cmd: string, args: string[], parse: (out: string) => string[]): string[] {
+function collect(
+  cmd: string,
+  args: string[],
+  parse: (out: string) => SpeechVoice[],
+): SpeechVoice[] {
   try {
     const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 6000 });
     return r.status === 0 ? parse(String(r.stdout)) : [];
@@ -50,10 +66,13 @@ function collect(cmd: string, args: string[], parse: (out: string) => string[]):
 
 function macEngine(): SpeechEngine | null {
   if (process.platform !== 'darwin') return null;
+  // `say -v '?'` prints `<name>  <locale>  # greeting`, two spaces between
+  // fields; the name itself may contain single spaces.
   const voices = collect('/usr/bin/say', ['-v', '?'], (out) =>
     out.split('\n').flatMap((line) => {
-      const m = /^\s*(.+?)\s{2,}/.exec(line)?.[1]?.trim();
-      return m && !/^Voices/i.test(m) ? [m] : [];
+      const m = /^\s*(.+?)\s{2,}(\S+)\s/.exec(line);
+      const name = m?.[1]?.trim();
+      return name && !/^Voices/i.test(name) ? [{ name, language: m?.[2] }] : [];
     }),
   );
   return {
@@ -70,19 +89,21 @@ function macEngine(): SpeechEngine | null {
 
 function linuxEngine(): SpeechEngine | null {
   if (process.platform !== 'linux') return null;
+  // Column order is `<name> <language> ...`; a language may be a name
+  // (`English`) or a tag (`en-GB`), and only the latter yields a language.
   const espeakVoices = collect('espeak-ng', ['--voices'], (out) =>
     out
       .split('\n')
       .slice(1)
       .flatMap((l) => {
-        const name = l.trim().split(/\s+/)[1];
-        return name ? [name] : [];
+        const [name, language] = l.trim().split(/\s+/);
+        return name && !/^name$/i.test(name) ? [{ name, language }] : [];
       }),
   );
   const make = (
     cmd: string,
     voiceArgs: (v: string) => string[],
-    voices: string[],
+    voices: SpeechVoice[],
   ): SpeechEngine | null =>
     trySync(cmd, ['--version'])
       ? {
@@ -119,13 +140,17 @@ function windowsEngine(): SpeechEngine | null {
       [
         '-NoProfile',
         '-Command',
-        '(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }',
+        "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Culture.Name }",
       ],
       (out) =>
         out
           .split(/\r?\n/)
           .map((s) => s.trim())
-          .filter(Boolean),
+          .filter(Boolean)
+          .flatMap((line) => {
+            const [name, language] = line.split('|');
+            return name ? [{ name, language }] : [];
+          }),
     ),
     speak(text, { voice, rate }) {
       const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -148,18 +173,79 @@ export function detectSpeechEngine(): SpeechEngine | null {
   return macEngine() ?? linuxEngine() ?? windowsEngine();
 }
 
+/**
+ * The voice a language is spoken with: an explicit `voice` always wins, so a
+ * mismatch is reported instead of being silently overridden. An empty name
+ * means "the OS default", which is the honest fallback when no installed voice
+ * speaks the language — going silent would be worse than an accent.
+ */
+export interface VoiceResolution {
+  voice: string;
+  language: SpokenLanguage;
+  /** False when no installed voice can speak `language`. */
+  matched: boolean;
+}
+
+export function resolveVoice(
+  engine: SpeechEngine | null,
+  language: SpokenLanguage,
+  voice = '',
+): VoiceResolution {
+  if (voice) return { voice, language, matched: true };
+  const names = engine?.voices ?? [];
+  const found = voiceNameForLanguage(names, language);
+  return { voice: found ?? '', language, matched: found !== null };
+}
+
 export class Speech {
   private readonly engine: SpeechEngine | null;
   private current: ChildProcess | null = null;
   private readonly queue: { text: string; priority: Priority }[] = [];
   private muted: boolean;
+  private language: SpokenLanguage;
+  private resolution: VoiceResolution;
 
   constructor(private readonly opts: SpeechOptions) {
     this.engine = opts.enabled ? detectSpeechEngine() : null;
     this.muted = !opts.enabled;
+    this.language = opts.language ?? 'en';
+    this.resolution = resolveVoice(this.engine, this.language, opts.voice);
     if (opts.enabled && !this.engine) {
       log.warn('No text-to-speech engine found (install espeak-ng on Linux). Continuing silently.');
+    } else if (opts.enabled && !this.resolution.matched && !opts.voice) {
+      log.warn(
+        `No installed voice speaks ${this.language}. Using the system default; see docs/SPEECH-LANGUAGES.md.`,
+      );
     }
+  }
+
+  /** Language currently being spoken. */
+  get spokenLanguage(): SpokenLanguage {
+    return this.language;
+  }
+
+  /** The voice name passed to the backend ("" = OS default). */
+  get resolvedVoice(): string {
+    return this.resolution.voice;
+  }
+
+  /** Supported languages at least one installed voice can speak. */
+  availableLanguages(): SpokenLanguage[] {
+    return selectableLanguages(this.engine?.voices ?? []);
+  }
+
+  /**
+   * Speak `language` from now on. Returns false when no installed voice can
+   * speak it; the sentences still play through the OS default voice.
+   */
+  setLanguage(language: SpokenLanguage): boolean {
+    if (language === this.language) return this.resolution.matched;
+    this.language = language;
+    this.resolution = resolveVoice(this.engine, language, this.opts.voice);
+    if (!this.resolution.matched && !this.opts.voice) {
+      log.warn(`No installed voice speaks ${language}. Using the system default.`);
+    }
+    return this.resolution.matched;
   }
 
   get engineName(): string {
@@ -197,7 +283,10 @@ export class Speech {
     const next = this.queue.shift()!;
     let child: ChildProcess;
     try {
-      child = this.engine.speak(next.text, { voice: this.opts.voice, rate: this.opts.rate });
+      child = this.engine.speak(next.text, {
+        voice: this.resolution.voice,
+        rate: this.opts.rate,
+      });
     } catch (err) {
       log.warn(`speech failed: ${(err as Error).message}`);
       return;

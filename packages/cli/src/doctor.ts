@@ -12,6 +12,7 @@ import {
   type HealthReport,
 } from '@web3web4/privatic-core';
 import type { Config } from './config.js';
+import { resolveSpokenLanguage } from './language.js';
 import { colorsEnabled, paint } from './terminal.js';
 
 const log = createLogger('doctor');
@@ -47,9 +48,12 @@ export function renderHealthReport(report: HealthReport): string {
 
 /** Run the health checks, print them, and return the process exit code. */
 export async function runDoctor(cfg: Config): Promise<number> {
+  const { language } = await resolveSpokenLanguage(cfg);
   const report = await checkEnvironment({
     ollamaUrl: cfg.ollamaUrl,
+    authorization: cfg.authorization || undefined,
     model: cfg.model,
+    language,
     devices: true,
     timeoutMs: cfg.llmTimeoutMs,
   });

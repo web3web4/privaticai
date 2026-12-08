@@ -12,27 +12,37 @@
  */
 import {
   createLogger,
+  defaultLanguage,
+  languageInfo,
   DemoSource,
+  detectSpeechEngine,
   Engine,
   FileFrameSource,
   findFfmpeg,
+  languageOptions,
   listVideoDevices,
   MODE_ORDER,
   MODES,
   OllamaVision,
   PREFERRED_MODEL,
+  redactEndpoint,
   Speech,
   WebcamSource,
   type Binaries,
   type EngineOptions,
   type FrameSource,
+  type LanguageOption,
+  type SpokenLanguage,
 } from '@web3web4/privatic-core';
+import { forwardAnalyses, type HistoryStore } from '@web3web4/privatic-history';
 import { loadConfig, helpText, type Config } from './config.js';
+import { resolveSpokenLanguage } from './language.js';
 import { installCliLogger } from './logger.js';
 import { directoryFrameSink } from './frames.js';
+import { clearHistoryDb, openHistoryStore, printHistoryList } from './history.js';
 import { Hud } from './ui/hud.js';
 import { installKeyboard } from './ui/keyboard.js';
-import { paint } from './terminal.js';
+import { paint, stripAnsi } from './terminal.js';
 import { runDoctor } from './doctor.js';
 
 const log = createLogger('main');
@@ -68,6 +78,22 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cfg.listLanguages) {
+    const voices = detectSpeechEngine()?.voices ?? [];
+    printLanguages(languageOptions(cfg.model, voices), cfg.model, defaultLanguage(voices) ?? 'en');
+    return;
+  }
+
+  if (cfg.listHistory > 0) {
+    process.stdout.write(await printHistoryList(cfg, cfg.listHistory));
+    return;
+  }
+
+  if (cfg.clearHistory) {
+    process.stdout.write(await clearHistoryDb(cfg));
+    return;
+  }
+
   const hud = new Hud(cfg.plain);
   const needFfmpeg = cfg.source === 'webcam';
   let bin: Binaries | null = null;
@@ -82,6 +108,7 @@ async function main(): Promise<void> {
 
   const vision = new OllamaVision({
     baseUrl: cfg.ollamaUrl,
+    authorization: cfg.authorization || undefined,
     model: cfg.model,
     timeoutMs: cfg.llmTimeoutMs,
     temperature: 0.2,
@@ -92,8 +119,32 @@ async function main(): Promise<void> {
   });
 
   const source = await buildSource(cfg, bin);
-  const speech = new Speech({ enabled: cfg.speak, voice: cfg.voice, rate: cfg.speechRate });
-  const engine = new Engine(source, vision, engineOptions(cfg));
+  const { language, notice } = await resolveSpokenLanguage(cfg);
+  const speech = new Speech({
+    enabled: cfg.speak,
+    language,
+    voice: cfg.voice,
+    rate: cfg.speechRate,
+  });
+  const engine = new Engine(source, vision, engineOptions(cfg, language));
+
+  // --- record of analysed frames -------------------------------------------
+  let history: HistoryStore | null = null;
+  let forwardAll: (() => Promise<void>) | null = null;
+  if (cfg.record) {
+    const opened = await openHistoryStore(cfg);
+    if (opened.ok) {
+      history = opened.store;
+      const forward = forwardAnalyses(history, (msg) => hud.fail(msg));
+      forwardAll = forward.flush;
+      engine.on('analysis', (record) => {
+        hud.recorded(record);
+        forward(record);
+      });
+    } else {
+      hud.info(`  history disabled: ${opened.reason}`);
+    }
+  }
 
   // --- HUD wiring -----------------------------------------------------------
   let lastLatency = 0;
@@ -101,6 +152,7 @@ async function main(): Promise<void> {
     hud.update({
       source: source.id,
       mode: engine.mode,
+      language,
       model: cfg.model,
       frames: source.latest()?.seq ?? 0,
       descriptions: engine.stats.descriptions,
@@ -125,9 +177,14 @@ async function main(): Promise<void> {
     '',
     `  ${paint('bold', 'PrivaticEye')}  private assistive vision`,
     `  source  ${source.id}`,
-    `  model   ${cfg.model} @ ${cfg.ollamaUrl}`,
-    `  voice   ${speech.available ? `${speech.engineName}${cfg.voice ? ` (${cfg.voice})` : ''}` : 'none'}`,
+    `  model   ${cfg.model} @ ${redactEndpoint(cfg.ollamaUrl) || cfg.ollamaUrl}`,
+    `  speech  ${languageInfo(language).name} (${language})`,
+    `  voice   ${speech.available ? `${speech.engineName}${speech.resolvedVoice ? ` · ${speech.resolvedVoice}` : ''}` : 'none'}`,
     `  mode    ${cfg.mode} — keys: ${MODE_KEYS} switch · tab next · m mute · space analyse now · q quit`,
+    ...(history
+      ? ['', `  record  ${paint('green', 'on')} — ${history.path} (camera images are stored)`]
+      : []),
+    ...(notice ? ['', `  ${paint('yellow', notice)}`] : []),
     '',
   ]);
 
@@ -182,25 +239,37 @@ async function main(): Promise<void> {
     const s = engine.stats;
     const silent = s.noResult ? `, ${s.noResult} nothing-to-report` : '';
     const empty = s.empty ? `, ${s.empty} empty` : '';
+    const stored = history ? await countStored(history, forwardAll) : 0;
     process.stdout.write(
-      `\n  stopped — ${s.analyses} analyses, ${s.descriptions} descriptions${silent}${empty}\n`,
+      `\n  stopped — ${s.analyses} analyses, ${s.descriptions} descriptions${silent}${empty}` +
+        `${history ? `, ${stored} stored` : ''}\n`,
     );
+    history?.close();
     process.exit(code);
   }
   process.on('SIGINT', () => void shutdown());
   process.on('SIGTERM', () => void shutdown());
 }
 
+/** Row count, once the writes already accepted have landed. */
+async function countStored(store: HistoryStore, flush: (() => Promise<void>) | null) {
+  await flush?.();
+  return store.count().catch(() => 0);
+}
+
 /** Translate parsed flags into the engine's plain-data options. */
-function engineOptions(cfg: Config): EngineOptions {
+function engineOptions(cfg: Config, language: SpokenLanguage): EngineOptions {
   return {
     mode: cfg.mode,
+    language,
     analyzeIntervalSec: cfg.analyzeIntervalSec,
     question: cfg.question || undefined,
     hazardCheckEvery: cfg.hazardCheckEvery,
     dedup: cfg.dedup,
     dedupWindowMs: cfg.dedupWindowMs,
     minSpeechGapMs: cfg.minSpeechGapMs,
+    tashkeel: cfg.tashkeel,
+    tashkeelModel: cfg.tashkeelModel,
     frameSink: cfg.saveFramesDir ? directoryFrameSink(cfg.saveFramesDir) : undefined,
   };
 }
@@ -230,6 +299,38 @@ async function buildSource(
         fps: cfg.captureFps,
       });
   }
+}
+
+/** Render `privatic --language list`: one row per supported language. */
+function printLanguages(
+  options: readonly LanguageOption[],
+  model: string,
+  preferred: SpokenLanguage,
+): void {
+  const head = options.map(
+    (o) => `  ${o.code}  ${o.name}${o.nativeName === o.name ? '' : ` \u00b7 ${o.nativeName}`}`,
+  );
+  const width = Math.max(...head.map((h) => stripAnsi(h).length));
+  process.stdout.write('Spoken languages:\n');
+  for (const [i, o] of options.entries()) {
+    const notes: string[] = [];
+    if (!o.voice) notes.push('no voice installed \u2014 docs/SPEECH-LANGUAGES.md');
+    if (!o.verified) notes.push(`${model} may answer in English instead`);
+    if (o.code === preferred) notes.push('default here');
+    const tail = notes.map((n, k) => (k === 0 ? '' : '; ') + n).join('');
+    process.stdout.write(
+      `${pad(head[i] ?? '', width)}  ${pad(o.voice || 'no voice', VOICE_WIDTH)}${tail ? `  ${paint('yellow', tail)}` : ''}\n`,
+    );
+  }
+  process.stdout.write(
+    `\nSwitch with --language <code> or PRIVATIC_LANGUAGE. Only the languages listed above can be spoken.\n`,
+  );
+}
+
+const VOICE_WIDTH = 12;
+
+function pad(text: string, width: number): string {
+  return text + ' '.repeat(Math.max(0, width - stripAnsi(text).length));
 }
 
 main().catch((err) => {

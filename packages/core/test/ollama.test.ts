@@ -8,15 +8,23 @@
  * nothing here may touch the real one on 127.0.0.1:11434.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   isReasoningModel,
   OllamaVision,
+  redactEndpoint,
+  redactSecrets,
   PREFERRED_MODEL,
   type OllamaConfig,
 } from '../src/vision/ollama.js';
-import { MODE_ORDER, MODES, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
+import { MODE_ORDER, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
 /* ------------------------------------------------------------------------ *
@@ -50,7 +58,12 @@ interface GenerateRequest {
 class StubOllama {
   /** Queue consumed front-to-back; the last entry repeats once it is empty. */
   private readonly replies: Reply[] = [];
-  readonly requests: { url: string; body: GenerateRequest; raw: string }[] = [];
+  readonly requests: {
+    url: string;
+    body: GenerateRequest;
+    raw: string;
+    headers: IncomingHttpHeaders;
+  }[] = [];
 
   private pending: (() => void)[] = [];
   private readonly server: Server = createServer((req, res) => {
@@ -105,7 +118,12 @@ class StubOllama {
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks).toString('utf8');
     const url = req.url ?? '';
-    this.requests.push({ url, raw, body: raw ? (JSON.parse(raw) as GenerateRequest) : {} });
+    this.requests.push({
+      url,
+      raw,
+      headers: req.headers,
+      body: raw ? (JSON.parse(raw) as GenerateRequest) : {},
+    });
 
     const reply = this.nextReply();
     let release = (): void => {};
@@ -238,13 +256,13 @@ describe('request shape', () => {
     stub.answer('ok');
     for (const mode of MODE_ORDER) {
       await client().describe({
-        system: systemPrompt(mode),
-        prompt: resolvePrompt(mode, 'the door?'),
+        system: systemPrompt(mode, 'de'),
+        prompt: resolvePrompt(mode, 'the door?', 'de'),
         jpeg: JPEG,
       });
       const body = stub.lastGenerate();
-      expect(body.system, mode).toContain(MODES[mode].system ?? '');
-      expect(body.prompt, mode).toBe(resolvePrompt(mode, 'the door?'));
+      expect(body.system, mode).toBe(systemPrompt(mode, 'de'));
+      expect(body.prompt, mode).toBe(resolvePrompt(mode, 'the door?', 'de'));
     }
     expect(stub.generateCount).toBe(MODE_ORDER.length);
   });
@@ -375,7 +393,7 @@ describe('transport failures', () => {
     // Port 9 (discard) is never listening; nothing else is contacted.
     const dead = new OllamaVision(config({ baseUrl: 'http://127.0.0.1:9' }));
     await expect(dead.describe({ system: 's', prompt: 'p', jpeg: JPEG })).rejects.toThrow(
-      /Ollama not reachable at http:\/\/127\.0\.0\.1:9/,
+      /Ollama not reachable at 127\.0\.0\.1:9/,
     );
   });
 
@@ -494,5 +512,69 @@ describe('OllamaVision', () => {
   it('exposes the configured model name for the HUD and doctor', () => {
     const v = new OllamaVision(config({ model: 'qwen3-vl:4b' }));
     expect(v.model).toBe('qwen3-vl:4b');
+  });
+
+  it('names its server by host and port only', () => {
+    expect(
+      new OllamaVision(config({ baseUrl: 'https://me:s3cret@box.lan:11434/ollama' })).endpoint,
+    ).toBe('box.lan:11434');
+  });
+
+  it('sends the bearer token to every endpoint it calls', async () => {
+    stub.answer('a desk with a lamp');
+    stub.queue({ body: { models: [{ name: 'test-vl' }] } });
+    const v = client({ authorization: 'Bearer proxy-token' });
+    await v.describe({ system: 's', prompt: 'p', jpeg: JPEG });
+    await v.listModels();
+    expect(stub.requests.map((r) => r.headers.authorization)).toEqual([
+      'Bearer proxy-token',
+      'Bearer proxy-token',
+    ]);
+  });
+
+  it('sends no authorization header when no token is configured', async () => {
+    stub.answer('a desk');
+    await client().describe({ system: 's', prompt: 'p', jpeg: JPEG });
+    expect(stub.requests[0]?.headers.authorization).toBeUndefined();
+  });
+
+  it('stops sending a token the moment the config is replaced', async () => {
+    stub.answer('first');
+    stub.answer('second');
+    const v = client({ authorization: 'Bearer old-token' });
+    await v.describe({ system: 's', prompt: 'p', jpeg: JPEG });
+    v.update(config({ baseUrl: stub.baseUrl, model: 'other-vl' }));
+    await v.describe({ system: 's', prompt: 'p', jpeg: JPEG });
+    expect(stub.requests.map((r) => r.headers.authorization)).toEqual([
+      'Bearer old-token',
+      undefined,
+    ]);
+    expect(v.model).toBe('other-vl');
+  });
+});
+
+describe('redactEndpoint', () => {
+  it('keeps host and port and drops scheme, credentials and path', () => {
+    expect(redactEndpoint('http://192.168.1.9:11434')).toBe('192.168.1.9:11434');
+    expect(redactEndpoint('https://u:p@ai.example.com:8443/v1/x?y=1')).toBe('ai.example.com:8443');
+  });
+
+  it('still strips credentials from a value that is not a valid URL', () => {
+    expect(redactEndpoint('u:p@box.local:11434')).toBe('box.local:11434');
+  });
+});
+
+describe('redactSecrets', () => {
+  it('replaces a token echoed in a proxy error body', () => {
+    expect(redactSecrets('{"error":"bad Authorization: Bearer abc123"}')).toBe(
+      '{"error":"bad Authorization: Bearer [redacted]"}',
+    );
+    expect(redactSecrets('authorization = hunter2, other=kept')).toBe(
+      'authorization = [redacted], other=kept',
+    );
+  });
+
+  it('leaves text without credentials alone', () => {
+    expect(redactSecrets('model requires a gpu')).toBe('model requires a gpu');
   });
 });

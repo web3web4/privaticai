@@ -40,6 +40,17 @@ export function paint(name: AnsiName, text: string, enabled = colorsEnabled()): 
   return `\x1b[${CODES[name]}m${text}${RESET}`;
 }
 
+/**
+ * Remove every SGR sequence so column maths uses the visible text. The escape
+ * character is built from its code point: a literal one trips
+ * `no-control-regex`, which is right that nobody wants it in a pattern.
+ */
+const ANSI_PATTERN = new RegExp(`[${String.fromCharCode(27)}\\u009b]\\[[0-9;]*m`, 'g');
+
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI_PATTERN, '');
+}
+
 /** A colour helper bound to one output stream: `const { dim } = createAnsi()`. */
 export function createAnsi(enabled = colorsEnabled()): Record<AnsiName, (text: string) => string> {
   const out = {} as Record<AnsiName, (text: string) => string>;

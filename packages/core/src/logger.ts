@@ -57,9 +57,40 @@ function consoleSink(record: LogRecord): void {
   console.log(`${stamp} [${record.level}] [${record.ns}]`, ...record.args);
 }
 
+/**
+ * Values that must never reach a log sink. A host registers the user's model
+ * endpoint credential here; every record is scrubbed before the sink sees it,
+ * so a token cannot escape through an error message that echoes a request.
+ */
+const secrets = new Set<string>();
+
+/** Register a value to scrub from every log record. Empty values are ignored. */
+export function addLogSecret(value: string): void {
+  if (value.length >= 4) secrets.add(value);
+}
+
+export function clearLogSecrets(): void {
+  secrets.clear();
+}
+
+function scrub(value: unknown): unknown {
+  if (secrets.size === 0) return value;
+  if (typeof value === 'string') {
+    let out = value;
+    for (const secret of secrets) out = out.split(secret).join('[redacted]');
+    return out;
+  }
+  if (value instanceof Error) {
+    const copy = new Error(scrub(value.message) as string);
+    copy.name = value.name;
+    return copy;
+  }
+  return value;
+}
+
 function emit(level: Level, ns: string, args: unknown[]): void {
   if (order[level] < threshold) return;
-  (sink ?? consoleSink)({ level, ns, args });
+  (sink ?? consoleSink)({ level, ns, args: secrets.size ? args.map(scrub) : args });
 }
 
 export function createLogger(ns: string): Logger {

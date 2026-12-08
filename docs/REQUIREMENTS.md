@@ -6,7 +6,7 @@ added by the re-architecture that turned the implementation into a library and
 added a web application. Standing instructions (S-block) apply to all of them.
 
 Original date: 2026-11-23. Monorepo requirements added: 2026-11-24.
-Camera-scope change (X1): 2026-11-26.
+Camera-scope change (X1): 2026-11-26. Web feature-parity change (X3): 2026-12-07.
 
 ---
 
@@ -104,18 +104,57 @@ any future source. The original bullets:
 - Supersedes the camera half of R4 and all of R9. Reasoning and consequences:
   `DESIGN-DECISIONS.md` D28.
 
+### X2 — What was processed must be inspectable (2026-12-07)
+
+> Let the UI show the last picture processed, and a list of earlier processed
+> pictures (image + input at that time + the output text), so the early output
+> can be checked and understood in order to enhance the system. Save the data in
+> a local SQLite file.
+
+- One row per analysis: the picture, the **verbatim** input that produced the
+  sentence (`system` + `prompt`, not a template id), the output text, the
+  outcome, the model, the language and the latency.
+- The UI shows the last processed picture and lets you browse the earlier ones.
+- The store is a local SQLite file. Nothing leaves the machine, and the engine
+  does not know whether a record is being kept.
+- Recording is **opt-in** and capped, because the rows are camera images of a
+  person's home. Reasoning and consequences: `DESIGN-DECISIONS.md` D32.
+
+### X3 — The web host must try everything the system can do (2026-12-07)
+
+> The demo website needs to be able to switch to real camera pictures. Also any
+> functionality in the system should be available to try in the website. Create
+> subfolders and subpages as needed; keep things simple yet effective.
+
+- The web app can move from synthetic frames to the real camera **while it
+  runs**, and back. A camera that will not open — offline, no ffmpeg, denied by
+  the OS — is a visible warning plus demo frames, never a dead page.
+- Every capability the CLI exposes is reachable from the browser: source and
+  device, interval, model, Ollama URL, hazard cadence, de-dup, recording, the
+  stored record, plus the modes, the language, one-shot describe, one question,
+  run/pause and the health check.
+- Nothing here needs a restart and nothing needs a second code path: the same
+  `Engine`, the same `FrameSource` implementations, the same record file. The
+  browser never receives camera bytes; the server opens the camera exactly as
+  the CLI does.
+- Reasoning and consequences: `DESIGN-DECISIONS.md` D34.
+
 ### Acceptance criteria (original)
 
-| #   | Check                                                                                     | Status                            |
-| --- | ----------------------------------------------------------------------------------------- | --------------------------------- |
-| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                   | ✅                                |
-| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                         | ✅                                |
-| A3  | `pnpm run doctor` reports the whole environment in one screen                             | ✅                                |
-| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg` | ✅                                |
-| A5  | Modes switch live; hazard interrupts                                                      | ✅ (interrupt ladder unit-tested) |
-| A6  | Nothing the model "thinks" can be spoken                                                  | ✅ (D3/D4, `ollama.test.ts`)      |
-| A7  | Repeated identical frames produce one sentence, not a loop                                | ✅                                |
-| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                             | ✅                                |
+| #   | Check                                                                                                     | Status                                                                  |
+| --- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                   | ✅                                                                      |
+| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                         | ✅                                                                      |
+| A3  | `pnpm run doctor` reports the whole environment in one screen                                             | ✅                                                                      |
+| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                 | ✅                                                                      |
+| A5  | Modes switch live; hazard interrupts                                                                      | ✅ (interrupt ladder unit-tested)                                       |
+| A6  | Nothing the model "thinks" can be spoken                                                                  | ✅ (D3/D4, `ollama.test.ts`)                                            |
+| A7  | Repeated identical frames produce one sentence, not a loop                                                | ✅                                                                      |
+| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                                             | ✅                                                                      |
+| A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output     | ✅ (`--record` + `--history-list`; web **Record** panel and `/history`) |
+| A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list        | ✅ (both hosts)                                                         |
+| A11 | The web app switches to the real camera while running, and a camera that will not open still demos        | ✅ (D34, `VERIFICATION.md`)                                             |
+| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only | ✅ (`/settings`, `VERIFICATION.md`)                                     |
 
 ---
 
@@ -158,7 +197,8 @@ any future source. The original bullets:
 - Speech in the browser via `speechSynthesis` — the server's `/usr/bin/say`
   would talk at whoever sits at the machine, and a tab is what the user has open.
 - Configured by `PRIVATIC_*` environment variables: a `next start` process has
-  no flag parser.
+  no flag parser. X3 moved everything except the record file's path and cap onto
+  `/settings`, so the environment now sets the starting point, not the limits.
 
 ### M4 — pnpm + Turborepo
 
@@ -194,8 +234,8 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 - Every claim in these docs is backed by a command that was actually run
   (`VERIFICATION.md`).
 - Review passes were performed after the tests went green; they found and fixed
-  real defects (see `HANDOVER.md` "Bugs found and fixed along the way" — eleven of
-  them, including four pre-existing core defects fixed under D27).
+  real defects (`VERIFICATION.md` lists the eleven, including four pre-existing
+  core defects fixed under D27).
 - **No Git-mutating command was run** — no add, commit, branch, checkout, stash,
   reset or push. Read-only inspection (`git show`, `git log`, `git status`,
   `git diff`) was used to prove moved files were byte-identical to the original
@@ -203,18 +243,18 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 
 ### Acceptance criteria (re-architecture)
 
-| #   | Check                                                               | Status                                     |
-| --- | ------------------------------------------------------------------- | ------------------------------------------ |
-| B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 3/3 tasks                         |
-| B2  | `pnpm typecheck` green in all packages including tests              | ✅ 4/4 tasks                               |
-| B3  | `pnpm test` green                                                   | ✅ 294 tests (core 136 · cli 40 · web 118) |
-| B4  | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅                                         |
-| B5  | CLI behaviour unchanged (help text, exit codes, flag aliases)       | ✅ 40 CLI tests                            |
-| B6  | Web app runs the real engine and streams captions to a browser      | ✅ curl + Playwright                       |
-| B7  | Web app releases the camera on `SIGTERM`/`Ctrl-C`                   | ✅ `instrumentation.ts` + SIGTERM test     |
-| B8  | No stray `ffmpeg` / `say` / `next-server` after runs                | ✅ process check empty                     |
-| B9  | No auth code, no third-party requests from the web app              | ✅                                         |
-| B10 | Repository untouched by Git operations                              | ✅                                         |
+| #   | Check                                                               | Status                                                  |
+| --- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 4/4 tasks                                      |
+| B2  | `pnpm typecheck` green in all packages including tests              | ✅ 6/6 tasks                                            |
+| B3  | `pnpm test` green                                                   | ✅ 598 tests (core 284 · cli 70 · history 22 · web 221) |
+| B4  | Core has exactly 1 runtime dependency and an explicit `exports` map | ✅                                                      |
+| B5  | CLI behaviour unchanged (help text, exit codes, flag aliases)       | ✅ 65 CLI tests                                         |
+| B6  | Web app runs the real engine and streams captions to a browser      | ✅ curl + Playwright                                    |
+| B7  | Web app releases the camera on `SIGTERM`/`Ctrl-C`                   | ✅ `instrumentation.ts` + SIGTERM test                  |
+| B8  | No stray `ffmpeg` / `say` / `next-server` after runs                | ✅ process check empty                                  |
+| B9  | No auth code, no third-party requests from the web app              | ✅                                                      |
+| B10 | Repository untouched by Git operations                              | ✅                                                      |
 
 ---
 
@@ -245,7 +285,9 @@ These were repeated by the user across turns and outrank convenience.
 - User authentication, accounts, multi-tenancy, session persistence across
   restarts (PoC; see D21).
 - HTTPS / public deployment of the web app. localhost only.
-- Database, ORM, queue, or any stateful service. In-memory only.
+- Cloud database, ORM, queue, or any stateful **service**. The engine itself is
+  in-memory; the only stored state is the opt-in local SQLite analysis record
+  (X2 / D32), which is a file in the user's home directory, not a server.
 - Publishing `@web3web4/privatic-core` to a registry — the `exports` map is correct for
   it, but no publish pipeline exists.
 - Mobile builds. The interfaces and the web host prove the port is possible; the
@@ -261,13 +303,10 @@ These were repeated by the user across turns and outrank convenience.
   "network camera unverified" gap was resolved by deleting the code (X1/D28):
   what is left is either tested against hardware or needs no hardware.
 - Four suspected latent core bugs found during review are now fixed, each with a
-  regression test (D27). `HANDOVER.md` records what they were and the one place
-  where the fix deliberately deviates from the original behaviour.
+  regression test (D27). That entry records what they were and the one place where
+  the fix deliberately deviates from the original behaviour.
 - `apps/web/next-env.d.ts` is generated by Next, is included by
   `apps/web/tsconfig.json`, and is matched by neither `.gitignore` — so it shows
   as untracked rather than ignored. Harmless either way (Next owns the file and
   rewrites it on every build), but whoever sets up the first commit should decide
   whether to ignore or track it.
-- Turbopack emits Edge-runtime warnings for `process.arch` (core health check)
-  and `process.exit` (shutdown hook) reached from `instrumentation.ts`. They are
-  warnings, not errors; the build exits 0.

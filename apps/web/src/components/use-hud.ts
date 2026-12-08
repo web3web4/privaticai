@@ -8,9 +8,9 @@
  */
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
-import type { AssistMode } from '@web3web4/privatic-core/types';
+import type { AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
 import type {
   CaptionDto,
   ClientCommand,
@@ -19,7 +19,13 @@ import type {
   ServerEvent,
   StateDto,
   StatsDto,
+  WebSourceKind,
 } from '../shared/protocol';
+import {
+  normalizeEndpoint,
+  readStoredConnection,
+  writeStoredConnection,
+} from '../shared/connection';
 import {
   DEFAULT_SPEECH,
   hasStoredSpeechSettings,
@@ -28,6 +34,7 @@ import {
   onVoicesChanged,
   saveSpeechSettings,
   speak,
+  speakableLanguages,
   speechSupported,
   stopSpeaking,
   type SpeechSettings,
@@ -63,11 +70,27 @@ export function useHud() {
    * overwrite anything again, including on reconnect.
    */
   const serverVoiceApplied = useRef(false);
+  /**
+   * A connection saved in this tab is pushed to the server once, on the first
+   * snapshot. `sessionStorage` is gone when the tab closes, so a reload starts
+   * from the server's own configuration only if the user never chose one.
+   */
+  const connectionRestored = useRef(false);
+  /**
+   * Bearer token for the current endpoint. Held in this component's memory
+   * only: the server never sends it back, and it is written to `sessionStorage`
+   * rather than `localStorage` so it cannot outlive the tab.
+   */
+  const [endpointToken, setEndpointToken] = useState('');
 
   // The SSE handler is registered once, so it reads the speech settings
   // through a ref instead of being rebuilt on every change.
   const speechRef = useRef(speech);
   speechRef.current = speech;
+  // Same reason for the spoken language: it lives in `state`, which arrives
+  // over SSE, but `speak()` is called from the handler's closure.
+  const languageRef = useRef<SpokenLanguage>(state?.language ?? 'en');
+  languageRef.current = state?.language ?? 'en';
 
   useEffect(() => {
     setSpeech(loadSpeechSettings());
@@ -112,7 +135,7 @@ export function useHud() {
         case 'caption':
           setCaption(event.caption);
           setSilent(null);
-          speak(event.caption.text, event.caption.priority, speechRef.current);
+          speak(event.caption.text, event.caption.priority, speechRef.current, languageRef.current);
           break;
         case 'frame':
           setFrameSeq(event.seq);
@@ -131,6 +154,9 @@ export function useHud() {
           setState((prev) =>
             prev ? { ...prev, mode: event.mode, question: event.question } : prev,
           );
+          break;
+        case 'language':
+          setState((prev) => (prev ? { ...prev, language: event.language } : prev));
           break;
         case 'health':
           setHealth(event.health);
@@ -199,8 +225,81 @@ export function useHud() {
     [send],
   );
 
+  const setLanguage = useCallback(
+    (language: SpokenLanguage) => {
+      setState((prev) => (prev ? { ...prev, language } : prev));
+      void send({ type: 'language', language });
+    },
+    [send],
+  );
+
   const setRunning = useCallback((run: boolean) => void send({ type: 'run', run }), [send]);
   const recheckHealth = useCallback(() => void send({ type: 'health' }), [send]);
+
+  /**
+   * Runtime settings the page may change while the server runs.
+   *
+   * None of them is stored optimistically: the server answers a successful
+   * change with a `stats` event carrying the new value, so the page shows what
+   * the engine is really doing. A failed change leaves the old value in place
+   * and `send()` surfaces the reason as a notice.
+   */
+  const setSource = useCallback(
+    (kind: WebSourceKind, device = '') => void send({ type: 'source', kind, device }),
+    [send],
+  );
+  const setIntervalSec = useCallback(
+    (intervalSec: number) => void send({ type: 'interval', intervalSec }),
+    [send],
+  );
+  const setModel = useCallback((model: string) => void send({ type: 'model', model }), [send]);
+  /**
+   * Point the engine at `url`, optionally with the bearer token that unlocks
+   * it. An omitted token means "keep what this tab already holds"; the empty
+   * string drops it. Both go into the command and the tab's storage
+   * synchronously, so a second change made before React re-renders cannot send
+   * the previous token.
+   */
+  const setEndpoint = useCallback(
+    (url: string, authorization?: string) => {
+      const normalized = normalizeEndpoint(url);
+      if (!normalized) return;
+      const token = authorization === undefined ? endpointToken : authorization.trim();
+      writeStoredConnection(window.sessionStorage, {
+        url: normalized,
+        authorization: token || undefined,
+        origin: window.location.origin,
+      });
+      setEndpointToken(token);
+      void send(
+        authorization === undefined
+          ? { type: 'ollama', url: normalized }
+          : { type: 'ollama', url: normalized, authorization: token },
+      );
+    },
+    [endpointToken, send],
+  );
+  const setHazard = useCallback((every: number) => void send({ type: 'hazard', every }), [send]);
+  const setDedup = useCallback((on: boolean) => void send({ type: 'dedup', on }), [send]);
+  const setRecord = useCallback((on: boolean) => void send({ type: 'record', on }), [send]);
+  const clearRecord = useCallback(() => void send({ type: 'clearRecord' }), [send]);
+
+  // The server starts from its own env; a connection saved in this tab is the
+  // user's later choice, so it wins. Pushed up once on the first snapshot, and
+  // never read back down.
+  const serverEndpoint = stats?.runtime.ollamaUrl;
+  useEffect(() => {
+    if (connectionRestored.current || serverEndpoint === undefined) return;
+    connectionRestored.current = true;
+    const stored = readStoredConnection(window.sessionStorage, window.location.origin);
+    if (!stored) return;
+    setEndpointToken(stored.authorization ?? '');
+    // Sent even when the address already matches: after a reload the server
+    // has no credential, and the address alone does not say so.
+    if (stored.url !== serverEndpoint || stored.authorization) {
+      void send({ type: 'ollama', url: stored.url, authorization: stored.authorization });
+    }
+  }, [serverEndpoint, send]);
 
   const updateSpeech = useCallback((patch: Partial<SpeechSettings>) => {
     setSpeech((prev) => {
@@ -218,6 +317,18 @@ export function useHud() {
       return next;
     });
   }, []);
+
+  /**
+   * Which of the server's language rows this browser can speak. A row the
+   * browser cannot speak stays visible but disabled, so the reason is legible.
+   */
+  const speakable = useMemo(
+    () => speakableLanguages(state?.languages ?? [], voices),
+    [state?.languages, voices],
+  );
+  const language = state?.language ?? 'en';
+  const languageRtl =
+    state?.languages.some((option) => option.code === language && option.rtl) ?? false;
 
   const cycleMode = useCallback(() => {
     const i = state?.mode ? MODE_ORDER.indexOf(state.mode) : -1;
@@ -266,6 +377,8 @@ export function useHud() {
     caption,
     silent,
     stats,
+    // Live settings. `state.settings` is the startup snapshot and never changes.
+    runtime: stats?.runtime ?? null,
     modes,
     frameSeq,
     health,
@@ -273,6 +386,12 @@ export function useHud() {
     speech,
     speechSupported: browserSpeech,
     voices,
+    language,
+    /** One row per language the model can answer in, with the server's verdict. */
+    languageChoices: state?.languages ?? [],
+    /** The subset of `languageChoices` this browser can speak out loud. */
+    speakable,
+    languageRtl,
     /** The mode spec of the current mode, for labels and hints. */
     currentMode: modes.find((m) => m.key === state?.mode),
     setMode,
@@ -281,8 +400,18 @@ export function useHud() {
     setRunning,
     recheckHealth,
     updateSpeech,
+    setLanguage,
     toggleMute,
     cycleMode,
+    setSource,
+    setIntervalSec,
+    setModel,
+    setEndpoint,
+    endpointToken,
+    setHazard,
+    setDedup,
+    setRecord,
+    clearRecord,
   };
 }
 

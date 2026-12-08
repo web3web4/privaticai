@@ -27,8 +27,8 @@ with what the user can hear and touch right now.
 ## D2. One `FrameSource` contract, three implementations
 
 **Context.** The brief needs the internal webcam now, cross-platform capture, and
-a mobile port later. It used to name a specific network camera too; that was
-dropped (D28).
+a mobile port later. A source must therefore be reachable by the machine itself,
+with no credentials and no network (D28).
 
 **Decision.** One small interface (`Frame`, `FrameSource`) and implementations
 `webcam` / `file` / `demo`. `WebcamSource` extends the exported
@@ -126,7 +126,11 @@ a changed hazard - is dangerous.
 rules can be read, and tested, on their own):
 
 - exact layer: `nearKey()`, a normalised bag-of-words key, matched against
-  `recent` within `--dedup-window` (default 20 s);
+  `recent` within `--dedup-window` (default 20 s). The key is built from Unicode
+  letters and digits and drops combining marks, so a sentence in any shipped
+  language has a key and a re-voweled repeat of a sentence is still the same
+  key. An utterance with no letters and no digits at all has no key: repeating
+  it is not a repeat, and only the speech gap applies to it;
 - fuzzy layer: `contentWords()` sets compared with `sharesMostly()`, which counts
   a repeat when >= 75 % of the **smaller** set is shared (so a short repeat of a
   longer sentence is caught, and a genuinely new longer sentence is not);
@@ -178,7 +182,7 @@ the next cycle.
 
 **Consequences.** Nothing is ever spoken about a scene that is no longer current.
 `minSpeechGapMs` is config/env only - there is deliberately no `--min-speech-gap`
-flag yet (backlog).
+flag.
 
 ---
 
@@ -335,8 +339,8 @@ frame that says "answer only from what is visible, else say none".
 
 **Consequences.** Any question - "is my coffee empty?", "what does the sign
 say?", "who is waving?" - works without new code, and the same dedup / silence /
-deadline rules apply. Costs: `--question` is fixed at launch (typing a question
-at runtime is a P1 item, see BACKLOG), and a question the frame cannot answer
+deadline rules apply. Costs: `--question` is fixed at launch (a blind person cannot
+type a new question at runtime), and a question the frame cannot answer
 must be recognised as silence - `isNone()` therefore also treats short
 "cannot see / can't tell" prose as "nothing to report".
 
@@ -360,12 +364,11 @@ map existed in both `main.ts` and `config.ts`.
   exist and is not documented. Prose blocks are `HELP_SECTIONS`.
 - Per-mode metadata is single-sourced as of D15.
 
-**Consequences.** **Intentional behaviour change:** colour is now suppressed when
-stdout is not a TTY or `NO_COLOR` is set, where the banner and doctor previously
-emitted escapes unconditionally. Everything else about `--help` is byte-identical
-to the hand-written version — `VERIFICATION.md` keeps a captured copy precisely so
-that diff can be re-run. The cost of the table is that a flag's help is a data
-literal rather than a line of prose you can edit freely; that is the point.
+**Consequences.** Colour is suppressed when stdout is not a TTY or `NO_COLOR` is
+set, so redirected output stays readable. The cost of the table is that a flag's
+help is a data literal rather than a line of prose you can edit freely; that is the
+point — one table shared by the parser and the help text cannot drift, while two
+lists maintained separately always do.
 
 ---
 
@@ -424,7 +427,7 @@ The brief asked for a library and a web app, so the copy was never an option.
 - `packages/cli` — flags, ANSI, raw-mode keys, `--save-frames`, doctor rendering.
 - `apps/web` — env settings, `WebSession`, HTTP/SSE routes, React HUD.
 
-Everything a host used to _be_ is now something a host _injects_: `Logger` via
+Everything a host controls is _injected_: `Logger` via
 `setLogSink()`, frame archiving via `FrameSink`, the vision client via
 `Engine`'s constructor, the environment report via `checkEnvironment()`'s return
 value. Turborepo wires the task graph (`build` depends on `^build`, so
@@ -432,8 +435,9 @@ value. Turborepo wires the task graph (`build` depends on `^build`, so
 pointing at the local core.
 
 **Consequences.** The library is importable from a REPL, an app server or a test
-without a terminal attached, which is why core has 136 tests to the CLI's 38 —
-nearly all behaviour is now testable without a TTY or a camera. Costs: three
+without a terminal attached, which is why `packages/core/test` holds 234 of the
+repo's 598 tests — nearly all behaviour is testable without a TTY or a camera.
+Costs: three
 manifests and three tsconfigs instead of one; the core `exports` map must be kept
 honest (`.` , `./modes`, `./types`), and hosts import `@web3web4/privatic-core` rather
 than a relative path, so `pnpm build` must run before `pnpm --filter … start`.
@@ -480,8 +484,9 @@ per-subscriber throttling. It starts lazily (`ensure()` on the first subscriber)
 and `close()` releases the camera **without discarding history**, so a later
 subscriber can `ensure()` again.
 
-**Consequences.** One camera, one model loop, N viewers; hot reload no longer
-leaks a `ffmpeg` that blocks the next run. The `globalThis` property (rather than a
+**Consequences.** One camera, one model loop, N viewers, and a production server
+that does not restart on edit — so a launching `ffmpeg` cannot be abandoned
+mid-startup and leave the camera locked. The `globalThis` property (rather than a
 module-level `let`) is what survives the dev-server module cache. Cost: state is
 process-global, which is exactly why there is no auth and no multi-user support
 yet (D25 / M6) — a real deployment needs a session _per user_, not per process.
@@ -554,7 +559,7 @@ calling `speechSupported()` during render caused a React hydration mismatch
 effect; and browsers refuse to speak before a user gesture, so the server default
 (D22) is applied as a _preference_, not as an autoplay. The hazard interrupt of
 D10 has no browser equivalent — a warning waits for the current utterance to
-finish; documented in BACKLOG.
+finish.
 
 ---
 
@@ -684,28 +689,27 @@ standards, and where a rule genuinely cannot apply, say why.
 **Decision.** Adopt everything that is applicable. `dotenv-cli` loads one root
 `.env.local` in the host wrapper scripts (`dotenv -e ../../.env.local`); a real
 shell environment still wins, a missing file is tolerated. ESLint 9 flat config
-and Prettier live at the root (the org preset is not published yet, so the root
-config _is_ the shared config), plus markdownlint and a `ci.yml` quality matrix
-(build · typecheck · lint · format:check · lint:md · test). Zod validates env
+and Prettier live at the root as the shared config — the org does not publish an
+ESLint preset to import — plus markdownlint and a `ci.yml` quality
+matrix (build · typecheck · lint · format:check · lint:md · test). Zod validates env
 input in both hosts and the web `command` body. The web HUD's 500-line
 hand-written stylesheet became Tailwind v4 utilities over a `@theme` token set.
 Zod and Tailwind went to the **hosts** only — core keeps exactly one runtime
 dependency (S4).
 
-**What stays out, and why.** Supabase and Vercel are _applicable-later_, not
-rejected: there is no account, database or deployment to attach them to while
-the product is a local-first POC, and attaching them anyway would add a network
-dependency the requirements forbid. Playwright (e2e) is applicable-later for the
-same reason — it needs a deployed target; the existing vitest + manual
-curl/Playwright-ad-hoc verification covers the current surface. Husky pre-commit
-hooks are optional in the org standard and CI enforces the same gates, so they
-were skipped to avoid a per-clone install step. The shared `@web3web4/eslint-config`
-is pending publication; when it appears, `eslint.config.mjs` becomes
-`import preset from '@web3web4/eslint-config'`. The opt-in `local-llm` standard
-is not adopted: it governs how coding agents delegate reasoning to a local
-endpoint on the developer's machine, which is a per-machine choice, and
-privaticai's product already _is_ the local-LLM use-case. Prettier formats this
-repo's Markdown (the org's "no Prettier for docs" note is scoped to the
+**What stays out, and why.** Supabase and Vercel are not rejected: they are the
+org's account, database and deployment layers, and the product has no account,
+no cloud database and no deployment — the requirements forbid a network
+dependency in the shipped path. The analysis record (D32) is a local file, not a
+service: `node:sqlite` in-process, nothing to deploy and nothing to log into. Playwright (e2e) needs a deployed target, so it has nothing to
+drive; the current surface is covered by vitest plus manual curl checks. Husky
+pre-commit hooks are optional in the org standard, and CI enforces the same
+gates, so they are skipped to avoid a per-clone install step. The optional
+`local-llm` standard (agents delegate bulk development sub-tasks to the
+company's local LLM) applies to this repo's development work; adopting it takes
+a per-machine endpoint and key, plus the skill in the `skills:` input of the
+skills-drift workflow. Prettier formats
+this repo's Markdown (the org's "no Prettier for docs" note is scoped to the
 standards repo itself); markdownlint gates structure, Prettier keeps wrapping
 stable, and `format:check` covers both.
 
@@ -719,3 +723,273 @@ design — review the functional diffs instead. Element-level control styling
 (buttons, selects, inputs, focus ring, 44px targets) deliberately stays in
 `@layer base` rather than being repeated as utilities, so a new control is
 accessible by default.
+
+---
+
+## D30. The generated ffmpeg argv is a behavioural surface
+
+**Context.** `WebcamSource` and `FileSource` build their command line in
+`buildArgs()`, and subclasses adjust it. The first attempt at a fast-mode filter
+chain mutated the parent's array and located `-vf` with `indexOf()` — a change that
+no test could see, because no test asserted the command line, and that silently
+produced a different pixel path on the camera.
+
+**Decision.** Treat the argv `buildArgs()` returns as part of the contract.
+Customise the filter chain by overriding `videoFilter()`, never by editing the
+parent's result or searching for a flag position. After any refactor that touches
+capture, print `buildArgs().join(' ')` for the no-filter, fast-mode and slow-mode
+cases and compare byte-for-byte with the previous build.
+
+**Consequences.** The flag order is load-bearing: D9's accepted combination is
+position-sensitive, so a reorder can hang the camera rather than fail. The same
+build is read twice across ffmpeg majors — ffmpeg 9 prints the output of `-version`
+on **stdout** while older builds use stderr, so a version probe must read both
+streams.
+
+---
+
+## D31. CLI flags are strict; environment values are forgiving
+
+**Context.** Both hosts read the same settings from two places, and a bad value
+arrives differently from each. A mistyped `--interval` is a typo in front of the
+person typing it. A bad `PRIVATIC_THINKING_RESERVE` usually comes from a shell
+profile, a `.env.local` left over from another project, or a platform default that
+was valid on someone else's machine — and the app is an accessibility tool that has
+to start.
+
+**Decision.** Validate the two paths differently, on purpose. Numeric flags are
+range-checked at parse time and a value outside the range exits 2 with the range in
+the message, next to the generated help (D17). Environment values are parsed
+leniently and fall back to the documented default when they do not parse, so a
+broken profile never prevents startup; `--doctor` and the web Environment panel show
+the value actually in use. Boundary input crossing into the domain is still validated
+with Zod in both hosts (D29) — this asymmetry is about parse-time strictness, not
+about skipping validation.
+
+**Consequences.** The same wrong number produces two different outcomes depending on
+where it came from, which looks like an inconsistency until you read this entry. Do
+not "unify" the two paths. A missing required companion flag is a usage error, not a
+runtime one: `--source file` without `--device` exits 2 with
+`--source file needs a folder of images: --device ./photos`, because the older
+fallback to a non-existent `demo/frames` path made a missing flag look like a missing
+asset and cost an exit-1 debugging session.
+
+## D32. The analysis record is a local SQLite file, opt-in, and capped
+
+**Context.** Improving the descriptions means seeing what the model was actually
+shown and what it was actually told. Neither host keeps that: the frame is
+dropped after analysis, and the prompt is rebuilt from the `MODES` table plus the
+live language, so a prompt edited later silently changes what an old sentence
+appears to mean. Debugging meant re-running a scene and hoping.
+
+**Decision.** `packages/history` keeps one row per analysis in a SQLite file at
+`~/.privatic/history.db`: the output text, the outcome, the exact input in effect
+at that moment (`system` and `prompt` **verbatim**, not a template id), the model,
+the language, the latency, and the picture. Recording is **opt-in** in both hosts
+(`--record` / `PRIVATIC_RECORD=1`) because the rows contain camera images of a
+person's home, and the file lives in the home directory rather than the repo so
+it is never committed by accident. The table rotates to the newest N rows
+(default 2000, `--history-limit` / `PRIVATIC_HISTORY_LIMIT`), so an all-day run
+cannot fill the disk. The engine's only involvement is one extra `analysis`
+event carrying the record; core does not know whether anyone keeps it.
+
+Alternatives rejected: `better-sqlite3` (a second native dependency, and
+`node:sqlite` ships with the Node the repo already requires), JSONL (no random
+access for the detail view, no rotation, unbounded growth), and pushing rows to
+the browser as an SSE event (the panel is collapsed most of the time; `stats.stored`
+already rides every event, and the list is fetched when it moves).
+
+**Consequences.** The store is opened lazily on first use and the `node:sqlite`
+import is inside a `try`, so an older Node reports
+`history needs Node 22.5 or newer` and the assistive loop runs unrecorded — a
+missing record must never stop a sentence. `record()` queues writes and
+`close()` drains them, so the loop never waits on the disk; a host must
+`flush()` before reading the count. The store opening is memoised per process:
+a failing path logs once instead of once per frame. Two copies of the picture are
+kept — the original JPEG bytes and a small WebP for display — because scaling on
+every page view is slower than the disk space, and the original stays untouched
+for anyone who wants to re-run a different model over it. The web endpoints are
+`404` with an explanation while recording is off, never a silent empty list.
+`spoken_at` is `0` for a row that was never spoken — every `deduped`,
+`no-result`, `empty` and `error` row — so it is not a timestamp for most of the
+file. The API answers both raw columns and the browser decides what a human
+sees: `components/labels.ts` holds `entryTime()`, `fullTime()` and `spokenTime()`,
+which fall back to the capture time and print `Not spoken`. Rendering
+`spoken_at` directly shows the epoch.
+
+---
+
+## D33. The Arabic answer keeps its vowel marks; only the matchers fold
+
+**Context.** A speech engine pronounces Arabic from the letters it is given, and
+the letters alone are ambiguous: without the short vowels the same word can be
+read several ways, so `باب مفتوح علي يسارك` comes out wrong even though the
+sentence is correct. `normalize()` used to fold Arabic output — strip every
+vowel mark and replace `أ إ آ ة ى` with their bare forms — because the whole
+text pipeline had been built on the folded form. That made the least speakable
+spelling the only one the user could hear, and the record stored the same
+damaged text.
+
+**Decision.** The answer is written, not folded. `LANG_RULES.ar` asks the model
+for full tashkeel and the seated hamza, rounded `ة` and `ى`; `normalize()` keeps
+what comes back, and `writeArabic()` deletes only what stands for no sound:
+tatweel, and a vowel mark with no letter in front of it. Framing prefixes and
+non-answers are still recognised, so the patterns that used to rely on the
+folded output now match through the marks: `arFoldedWord()` builds a pattern per
+letter (`ه` also accepts `ة`, `ي` also accepts `ى`) and allows a run of marks
+after each one, because `\b` is defined on ASCII word characters and never
+matches at the end of an Arabic word. The internal checkers — `stripFrame`,
+`isRefusal`, `isBareNone` — still fold first, so their tables stay folded and
+unchanged, and the de-dup key strips the marks in `matchForm()` alone.
+
+**Consequences.** The voice and the record see the text the model wrote. A wrong
+or missing short vowel is still possible, because the vision model only voweles
+part of a sentence; the second pass in D35 adds the rest and is checked word by
+word, so it cannot invent one. Anything that reads Arabic output must not assume
+folded text — compare with `fold()` or `matchForm()` first.
+
+**Held on 2026-12-07 with the macOS voice `Majed`:** the same sentence read
+unvoweled, fully voweled, and as the model wrote it. The voweled readings were
+clearly better, so the rule stays. `docs/SPEECH-LANGUAGES.md` section 8 has the
+two-line version of that comparison.
+
+---
+
+## D34. The web host changes its own settings while it runs
+
+**Context.** The web app was a fixed demo: the source, model, interval, hazard
+cadence, de-dup and record were all read from the environment at startup, so the
+only way to try the real camera was to edit `.env.local` and restart. That made
+the site useless for evaluation — the thing it exists to show — and it hid the
+rest of the system: a visitor could not tell that the same engine can watch a
+folder of photos, answer one question once, or skip repeated sentences. Moving
+the camera to the browser with `getUserMedia` would put the picture in a second
+place the engine cannot read from, would need its own permission prompt per
+origin, and would leave the record without the bytes it stores.
+
+**Decision.** The camera is opened on the server, through the same
+`WebcamSource` and `ffmpeg` the CLI uses. `WebSession` holds one `LiveConfig` —
+source, device, interval, model, Ollama URL, hazard cadence, de-dup, recording —
+and every value the CLI offers only as a startup flag is also a
+`ClientCommand`: `source`, `interval`, `model`, `ollama`, `hazard`, `dedup`,
+`record`, `clearRecord`. `GET /api/sources` answers the current values plus the
+things a picker needs: `listVideoDevices()` and `listModels()`, each with its own
+error field, and the record path. `Engine.setSource()` swaps the `FrameSource` on
+a running engine; `Engine.updateVision()` replaces the model or URL without
+rebuilding the loop.
+
+A new source is **started and proven before the old one is stopped**: the fresh
+`ffmpeg` must deliver a first frame inside `FIRST_FRAME_TIMEOUT_MS`, and only
+then does the session stop the previous source and hand the new one to the
+engine. If it fails, the run keeps the source it had and shows the reason. At
+startup the same helper falls back to synthetic frames with a warning line
+instead of failing the session — a visitor whose camera is busy or unauthorised
+still gets a working demo.
+
+**Consequences.** `stats.runtime` (a `RuntimeDto`) rides every event, because a
+value the user can change at runtime must be read from `stats`, not from
+`state.settings`. The engine therefore owns the timer arming (`armTimer()`) and
+exposes setters instead of being rebuilt; nothing in a host branches on a mode or
+a source name to work around that. One rule fell out of driving the pages in a
+real browser:
+
+A model that refuses images parks the engine (`visionBroken`) so a broken model
+cannot spam the log, and every later tick returns early. Switching to a working
+model has to clear the park, so `updateVision()` calls `resetVisionFailures()`.
+Live testing proved the cost of not doing it: the run looked alive — frames were
+pulled and `descriptions` climbed — while nothing was ever analysed again.
+
+`/settings` is a separate route so the HUD stays a HUD. Restarting is still the
+answer for three variables, `PRIVATIC_HISTORY_DB`, `PRIVATIC_HISTORY_LIMIT` and
+`PRIVATIC_TASHKEEL`: they are the location and the capacity of the file, and the
+startup shape of the engine, not a behaviour.
+
+---
+
+## D35. A second text model adds the Arabic short vowels, word by word
+
+**Context.** D33 stopped the pipeline from destroying the marks, but the vision
+model does not supply them. Measured on a still scene with the Arabic rule in
+place, `qwen3-vl:2b-instruct` returns 0–2% marks per letter in every mode, and
+nothing on the prompt side moves it: Arabic versus English wording, temperature,
+and voweled few-shot examples inside the vision prompt all stay in that range
+(`qwen3-vl:4b-instruct` scores the same 0–2% as a vision model). A text-only
+request is a different job, though: the same `qwen3-vl:4b-instruct` voweles a
+sentence at 74% marks.
+
+**Decision.** `packages/core/src/vision/tashkeel.ts` runs that second request
+after the caption exists. `OllamaVision.textPass()` is `generate()` without the
+image: `temperature 0`, `think: false`, its own timeout, no retry loop. The
+answer is **not** trusted. `vowelWords()` splits the caption and the answer on
+whitespace, rejects the answer outright when the word counts differ, and then
+walks the two lists in step: a position keeps the voweled word only when its
+canonical form — marks removed, interchangeable spellings unified, both digit
+systems normalised — equals the canonical caption word **and** it carries more
+marks than the caption's word. Everything else keeps the caption's word, with
+the caption's own punctuation. Canonical form is where the second rule comes
+from: it strips marks, so on its own it cannot tell a voweled word from a
+stripped one, and an earlier version happily traded `المَقْدِمَة` for `المقدمة`.
+`isFaithful()` is the outer gate: at least half the words must line up, at least
+half must carry marks, the answer must carry strictly more marks than the
+caption, and it must contain no brackets. A rejected answer means the caption is
+returned unchanged.
+
+Which sentences are worth asking about is a word-level question, because a
+caption arrives in every degree of completeness. `wordNeedsTashkeel()` calls a
+word unfinished when any letter inside it carries no mark, with five exceptions
+where a bare letter is correct: the word's last letter (pause form), the alef
+and the hamza carriers, a letter followed by an alef — the alef is its long
+vowel, as in `بَابٌ` — a `و` or `ي` carrying a long sound in the last two
+positions, and the `ل` of `ال-` when the next letter is doubled, since the lam
+merges into that shadda (`الشَّخْصُ`). `needsTashkeel()` is any-word-unfinished,
+and it replaces the earlier all-or-nothing test: a caption that already carries
+marks in some words is exactly the case that used to be skipped and returned
+untouched. Over-triggering costs one model call the fidelity gate still
+catches; under-triggering silently loses marks. `Engine.markArabic()` calls the
+pass only for Arabic and never for a `priority: 'high'` hazard check.
+`--no-tashkeel` / `PRIVATIC_TASHKEEL=off` turns the pass off; the model is
+`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`.
+
+**Consequences.** Asked about seven captions, the pass improves all seven, from
+0% marks to 75% on average, in about 0.8 s — on top of the vision call, so it
+costs an alertness aid nothing the user cannot hear as a slower sentence. A
+caption that arrives half voweled is completed rather than skipped: 50% to 67%
+marks in 1.7 s. The pass can only make a word more speakable, never a
+different word: the guard exists because unchecked `qwen3-vl:4b-instruct` output
+rewrote `3` as `٣٠` and `1.5` as `١٠٥`, changed letters inside a word
+(`المنتصف` → `الْمَنْتَعْفِ`), replaced `مكتب` with a non-word, and sometimes
+answered nothing at all. In a navigation path that is a safety failure, not a
+cosmetic one. A missing vowelling model is a 404 from Ollama, which is caught,
+logged at debug, and skipped: the record of a sentence is the sentence a voice
+spoke, so `analysis.text` is written after this pass and holds the voweled form.
+Core keeps one runtime dependency; the pass adds a request, not a package. A
+caption whose every word is already marked still costs nothing — the word test
+returns false and no request is made — so a vision model that learns to vowel
+its own output becomes free without any change here.
+
+**The ceiling has to cover a cold model.** Ollama unloads a model after its
+keep-alive, and the request that reloads it is slower than the request that
+follows: 3.1–4.3 s to load `qwen3-vl:4b-instruct` against 1.2–3.4 s once it is
+resident. A 3 s ceiling therefore aborted the first Arabic sentence of a session
+and any sentence after an idle gap — the caption was spoken with no marks and
+nothing said so, which is what "the UI does not show the tashkeel" looked like
+from the outside. `TASHKEEL_TIMEOUT_MS` is 8 s, and the wait is affordable
+because the pass never sits in front of a hazard warning. Two ways of shortening
+that first wait were measured and rejected: a `keep_alive` request with no
+prompt returns in 6 ms without loading anything, and a token-bearing warm-up
+either failed to help the sentence after it or ran past its own ceiling. A
+retry when a pass comes back unmarked bought about two marks, which is not worth
+a second request.
+
+**The remaining ceiling is the model, and it shows up on the shadda.** Asked for
+a second opinion on its own answer, `qwen3-vl:4b-instruct` repeats itself: at
+`temperature 0` a proofread round is byte-identical, so a repeat round buys
+nothing. Sampling the same request at `temperature 0.7` five times produced
+different sentences each time and never the missing doubling mark, and each
+variant changed letters (`أحْرَمْ` for `أَحْمَر`), so a vote over samples cannot
+be gated. Every alternative installed locally — `gpt-oss:20b`, `deepseek-r1:8b`,
+`qwen3-vl:4b` base — answered a bare vowelling request with nothing. A stricter
+"mark every letter" prompt scored lower, not higher. So completeness is a
+property of the voweller, and `--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`
+with a larger model is the only lever; the pipeline's job is to ask about every
+unfinished word and to never lose what it is given.

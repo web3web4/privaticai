@@ -1,0 +1,42 @@
+{
+  "name": "@web3web4/privatic-history",
+  "version": "0.1.0",
+  "description": "Local SQLite store of processed frames: the image, the input that produced it, and the text that came back.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "keywords": [
+    "accessibility",
+    "vision",
+    "sqlite",
+    "history"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@web3web4/privatic-core": "workspace:*",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

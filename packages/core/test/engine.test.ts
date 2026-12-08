@@ -10,7 +10,7 @@ import { Engine } from '../src/pipeline/engine.js';
 import { MODES, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
 import { setLogSink } from '../src/logger.js';
 import type { SilentInfo } from '../src/pipeline/engine.js';
-import type { AssistMode, Description, Frame, FrameSource } from '../src/types.js';
+import type { AnalysisRecord, AssistMode, Description, Frame, FrameSource } from '../src/types.js';
 import type { OllamaVision } from '../src/vision/ollama.js';
 
 /** One canned answer for the fake model: text, an error, or both effects. */
@@ -25,6 +25,9 @@ class FakeVision {
   readonly model = 'fake-vl:test';
   /** Every request the engine made, in order. */
   readonly calls: { system: string; prompt: string; jpeg: Buffer }[] = [];
+  /** Text-pass requests (the Arabic mark pass); null makes the pass fail. */
+  textAnswer: string | null = '';
+  readonly textCalls: { prompt: string; model: string }[] = [];
   /** Queued answers; when the queue is empty the model falls back to `text`. */
   readonly replies: Reply[] = [];
   text = 'A red mug sits on the desk';
@@ -32,7 +35,13 @@ class FakeVision {
   fail: Error | null = null;
   /** When true, calls hang until `release()` — used for single-flight tests. */
   hold = false;
+  /** Every `updateVision` target, so a test can see the engine repointed itself. */
+  readonly updates: unknown[] = [];
   private resolvers: (() => void)[] = [];
+
+  update(cfg: unknown): void {
+    this.updates.push(cfg);
+  }
 
   async describe(opts: {
     system: string;
@@ -50,6 +59,13 @@ class FakeVision {
     const err = reply?.error ?? this.fail;
     if (err) throw err;
     return { text: reply?.text ?? this.text, latencyMs: reply?.advanceMs ?? 0 };
+  }
+
+  async textPass(opts: { prompt: string; model: string }): Promise<string> {
+    this.textCalls.push({ prompt: opts.prompt, model: opts.model });
+    if (this.textAnswer === null) throw new Error('text model unavailable');
+    await Promise.resolve();
+    return this.textAnswer;
   }
 
   release(): void {
@@ -89,11 +105,13 @@ function listen(engine: Engine) {
   const silents: SilentInfo[] = [];
   const errors: { err: Error; frameSeq: number }[] = [];
   const unsupported: string[] = [];
+  const records: AnalysisRecord[] = [];
   engine.on('description', (d) => descriptions.push(d));
   engine.on('silent', (info) => silents.push(info));
   engine.on('error', (err, frameSeq) => errors.push({ err, frameSeq }));
   engine.on('vision-unsupported', (model) => unsupported.push(model));
-  return { descriptions, silents, errors, unsupported };
+  engine.on('analysis', (r) => records.push(r));
+  return { descriptions, silents, errors, unsupported, records };
 }
 
 type EngineOpts = Partial<ConstructorParameters<typeof Engine>[2]>;
@@ -101,6 +119,7 @@ type EngineOpts = Partial<ConstructorParameters<typeof Engine>[2]>;
 function makeEngine(source: FakeSource, vision: FakeVision, opts: EngineOpts = {}) {
   const engine = new Engine(source, vision as unknown as OllamaVision, {
     mode: 'guide',
+    language: 'en',
     analyzeIntervalSec: 1,
     // Most tests care about repeats and cadence, not the speech throttle, so
     // the 2.5s gap is off by default and enabled explicitly where relevant.
@@ -124,7 +143,8 @@ async function runFor(ms: number): Promise<void> {
 function modeOf(call: { system: string } | undefined): AssistMode | 'unknown' {
   if (!call) return 'unknown';
   return (
-    (Object.keys(MODES) as AssistMode[]).find((m) => systemPrompt(m) === call.system) ?? 'unknown'
+    (Object.keys(MODES) as AssistMode[]).find((m) => systemPrompt(m, 'en') === call.system) ??
+    'unknown'
   );
 }
 
@@ -249,8 +269,8 @@ describe('Engine.describeNow', () => {
 
     await engine.describeNow('read');
     expect(engine.mode).toBe('guide');
-    expect(vision.calls[0]!.system).toBe(systemPrompt('read'));
-    expect(vision.calls[0]!.prompt).toBe(MODES.read.prompt);
+    expect(vision.calls[0]!.system).toBe(systemPrompt('read', 'en'));
+    expect(vision.calls[0]!.prompt).toBe(resolvePrompt('read', '', 'en'));
     expect(events.descriptions[0]!.mode).toBe('read');
 
     // The standing loop keeps using the configured mode.
@@ -322,12 +342,81 @@ describe('Engine.setMode / setQuestion', () => {
     const { engine } = makeEngine(source, vision, { mode: 'ask' });
 
     await engine.describeNow();
-    expect(vision.calls[0]!.prompt).toBe(resolvePrompt('ask', '')); // standing fallback
+    expect(vision.calls[0]!.prompt).toBe(resolvePrompt('ask', '', 'en')); // standing fallback
 
     engine.setQuestion('Is the kettle switched on?');
     source.push(2);
     await engine.describeNow();
     expect(vision.calls[1]!.prompt).toBe('Is the kettle switched on?');
+  });
+});
+
+describe('Engine.setLanguage', () => {
+  it('the current language is a no-op that keeps dedup memory', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine, events } = makeEngine(source, vision, { language: 'de' });
+
+    await engine.describeNow();
+    engine.setLanguage('de'); // unchanged
+    source.push(2);
+    await engine.describeNow();
+    expect(events.descriptions).toHaveLength(1); // still deduped
+    expect(engine.language).toBe('de');
+  });
+
+  it('another language resets the deduper and re-announces the scene', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine, events } = makeEngine(source, vision, { language: 'en' });
+
+    await engine.describeNow();
+    source.push(2);
+    await engine.describeNow();
+    expect(events.descriptions).toHaveLength(1);
+
+    engine.setLanguage('de');
+    expect(engine.language).toBe('de');
+    source.push(3);
+    await engine.describeNow();
+    expect(events.descriptions).toHaveLength(2);
+    expect(events.descriptions[1]!.text).toBe(events.descriptions[0]!.text);
+  });
+
+  it('every request after the change carries the translated prompt', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine } = makeEngine(source, vision, { mode: 'guide', language: 'en' });
+
+    await engine.describeNow();
+    engine.setLanguage('tr');
+    source.push(2);
+    await engine.describeNow('ask');
+
+    expect(vision.calls[0]!.system).toBe(systemPrompt('guide', 'en'));
+    expect(vision.calls[1]!.system).toBe(systemPrompt('ask', 'tr'));
+    expect(vision.calls[1]!.prompt).toBe(resolvePrompt('ask', '', 'tr'));
+  });
+
+  it('the word for "none" is language-aware, so a silent-capable mode stays silent', async () => {
+    const vision = new FakeVision();
+    vision.text = 'Nichts.';
+    const deSource = new FakeSource();
+    deSource.push(1);
+    const de = makeEngine(deSource, vision, { mode: 'find', language: 'de' });
+    await de.engine.describeNow();
+    expect(de.events.silents).toHaveLength(1);
+    expect(de.events.descriptions).toHaveLength(0);
+
+    const enSource = new FakeSource();
+    enSource.push(1);
+    const en = makeEngine(enSource, vision, { mode: 'find', language: 'en' });
+    await en.engine.describeNow();
+    expect(en.events.descriptions).toHaveLength(1);
+    expect(en.events.descriptions[0]!.text).toBe('Nichts.');
   });
 });
 
@@ -536,6 +625,32 @@ describe('Engine.errors and backoff', () => {
     engine.stop();
   });
 
+  it('resumes on its own when the model is switched to one that can see', async () => {
+    // A parked loop is only recoverable if pointing the run at a working model
+    // clears the park. Without this the run keeps pulling frames forever and
+    // never speaks again, which is indistinguishable from a crash.
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    vision.fail = new Error('400 Bad Request: the model does not support images');
+    const { engine, events } = makeEngine(source, vision);
+
+    engine.start();
+    await runFor(1_000);
+    expect(vision.calls).toHaveLength(1);
+
+    vision.fail = null;
+    vision.text = 'A doorway ahead';
+    engine.updateVision({ url: 'http://127.0.0.1:11434', model: 'another-vl:test' } as never);
+    expect(vision.updates).toHaveLength(1);
+
+    source.push(2);
+    await runFor(3_000);
+    expect(vision.calls, 'the scheduled tick runs again').toHaveLength(2);
+    expect(events.descriptions).toHaveLength(1);
+    engine.stop();
+  });
+
   it('stops polling a model that cannot see images, and still answers a key-press', async () => {
     // Regression: the loop used to keep analysing (and re-archiving) a frame
     // every cycle forever, and a 30s backoff was armed as if it were a blip.
@@ -717,7 +832,7 @@ describe('Engine.hazardCheckEvery', () => {
     source.push(2);
     await runFor(1_000); // analysis 2: hazard pass first, then guide
     expect(vision.calls.map((c) => modeOf(c))).toEqual(['guide', 'hazard', 'guide']);
-    expect(vision.calls[1]!.prompt).toBe(MODES.hazard.prompt);
+    expect(vision.calls[1]!.prompt).toBe(resolvePrompt('hazard', '', 'en'));
 
     // The hazard warning preempts the scene description and is urgent; the
     // second guide answer repeats the first and is deduped.
@@ -752,7 +867,7 @@ describe('Engine.hazardCheckEvery', () => {
     source.push(2);
     await runFor(1_000);
     expect(vision.calls).toHaveLength(2);
-    expect(vision.calls.every((c) => c.system === systemPrompt('hazard'))).toBe(true);
+    expect(vision.calls.every((c) => c.system === systemPrompt('hazard', 'en'))).toBe(true);
     engine.stop();
   });
 
@@ -764,7 +879,7 @@ describe('Engine.hazardCheckEvery', () => {
 
     await engine.describeNow('read');
     expect(vision.calls).toHaveLength(1);
-    expect(vision.calls[0]!.system).toBe(systemPrompt('read'));
+    expect(vision.calls[0]!.system).toBe(systemPrompt('read', 'en'));
   });
 
   it('does not double-fail on a schedule, but a key-press still gets answered', async () => {
@@ -900,5 +1015,191 @@ describe('Engine.stats', () => {
     await runFor(0);
 
     expect(engine.stats).toEqual({ analyses: 4, descriptions: 1, saved: 4, noResult: 1, empty: 1 });
+  });
+});
+
+describe('Engine.analysis', () => {
+  it('emits one record per analysis with the prompt text the model saw', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'read',
+      question: 'What is on the label?',
+    });
+
+    await engine.describeNow();
+    await runFor(0);
+
+    expect(events.records).toHaveLength(1);
+    const rec = events.records[0]!;
+    expect(rec).toMatchObject({
+      outcome: 'description',
+      mode: 'read',
+      question: 'What is on the label?',
+      model: 'fake-vl:test',
+      language: 'en',
+      source: 'fake:test',
+      frameSeq: 1,
+      text: vision.text,
+      error: '',
+    });
+    // The record must reproduce the request exactly, not a paraphrase of it.
+    expect(rec.system).toBe(vision.calls[0]!.system);
+    expect(rec.prompt).toBe(vision.calls[0]!.prompt);
+    expect(rec.prompt).toBe(resolvePrompt('read', 'What is on the label?', 'en'));
+    expect(rec.system).toBe(systemPrompt('read', 'en'));
+    expect(Buffer.compare(rec.image, source.latest()!.jpeg)).toBe(0);
+    expect(rec.spokenAt).toBeGreaterThan(0);
+    expect(rec.capturedAt).toBe(source.latest()!.capturedAt);
+  });
+
+  it('records every outcome, including the ones that stay silent', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine, events } = makeEngine(source, vision, { mode: 'read', dedupWindowMs: 20_000 });
+
+    vision.replies.push(
+      { text: 'STOP painted on a red octagon', advanceMs: 120 }, // description
+      { text: 'STOP painted on a red octagon' }, // deduped
+      { text: 'none' }, // no-result
+      { text: '>' }, // empty
+      { error: new Error('model not found') }, // error
+    );
+    for (const seq of [1, 2, 3, 4, 5]) {
+      source.push(seq);
+      await engine.describeNow();
+    }
+    await runFor(0);
+
+    expect(events.records.map((r) => r.outcome)).toEqual([
+      'description',
+      'deduped',
+      'no-result',
+      'empty',
+      'error',
+    ]);
+    const [first, deduped, noResult, empty, failed] = events.records;
+    expect(first!.latencyMs).toBe(120);
+    expect(first!.spokenAt).toBeGreaterThan(0);
+    expect(deduped!.spokenAt).toBe(0);
+    expect(deduped!.text).toBe('STOP painted on a red octagon');
+    expect(noResult!.text).toBe('None');
+    expect(empty!.text).toBe('');
+    expect(failed!.text).toBe('');
+    expect(failed!.error).toBe('model not found');
+    // A failure still carries the image and the input, which is the point of
+    // keeping it: the bad case is what you inspect.
+    expect(failed!.image.length).toBeGreaterThan(0);
+    expect(failed!.system).toBe(systemPrompt('read', 'en'));
+  });
+
+  it('records the hazard pass that no other event reports', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    vision.replies.push({ text: 'none' }); // the hazard answer
+    const { engine, events } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 1 });
+
+    await engine.describeNow();
+    await runFor(0);
+
+    expect(events.silents).toHaveLength(0);
+    expect(events.records.map((r) => [r.mode, r.outcome])).toEqual([
+      ['hazard', 'no-result'],
+      ['guide', 'description'],
+    ]);
+  });
+
+  it('records the language the prompts were rendered in', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    const { engine, events } = makeEngine(source, vision, { mode: 'guide', language: 'de' });
+
+    await engine.describeNow();
+    engine.setLanguage('tr');
+    source.push(2);
+    await engine.describeNow();
+    await runFor(0);
+
+    expect(events.records.map((r) => r.language)).toEqual(['de', 'tr']);
+    expect(events.records[1]!.system).toBe(systemPrompt('guide', 'tr'));
+  });
+});
+
+describe('Engine Arabic tashkeel pass', () => {
+  const PLAIN = 'على المكتب كوب أحمر';
+  const VOWELED = 'عَلَى الْمَكْتَبِ كُوبٌ أَحْمَرُ';
+
+  function arabic(over: EngineOpts = {}) {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    vision.text = PLAIN;
+    vision.textAnswer = VOWELED;
+    const { engine, events } = makeEngine(source, vision, { language: 'ar', ...over });
+    return { engine, events, vision };
+  }
+
+  it('speaks the voweled sentence and reports the total latency', async () => {
+    const { engine, events, vision } = arabic();
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([{ prompt: PLAIN, model: 'qwen3-vl:4b-instruct' }]);
+    expect(events.descriptions[0]!.text).toBe(VOWELED);
+    expect(events.records[0]!.text).toBe(VOWELED);
+  });
+
+  it('asks the model the host named', async () => {
+    const { engine, vision } = arabic({ tashkeelModel: 'other-text-model' });
+    await engine.describeNow();
+    expect(vision.textCalls[0]!.model).toBe('other-text-model');
+  });
+
+  it('never asks for another language', async () => {
+    const { engine, events, vision } = arabic({ language: 'en' });
+    vision.text = 'A red mug sits on the desk';
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([]);
+    expect(events.descriptions[0]!.text).toBe('A red mug sits on the desk');
+  });
+
+  it('never asks when the host turned the pass off', async () => {
+    const { engine, events, vision } = arabic({ tashkeel: false });
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([]);
+    expect(events.descriptions[0]!.text).toBe(PLAIN);
+  });
+
+  it('never asks a hazard warning, which must be spoken immediately', async () => {
+    const { engine, events, vision } = arabic({ mode: 'hazard' });
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([]);
+    expect(events.descriptions[0]!.text).toBe(PLAIN);
+  });
+
+  it('never asks again when the vision model already voweled', async () => {
+    const { engine, events, vision } = arabic();
+    vision.text = VOWELED;
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([]);
+    expect(events.descriptions[0]!.text).toBe(VOWELED);
+  });
+
+  it('speaks the plain caption when the pass fails', async () => {
+    const { engine, events, vision } = arabic();
+    vision.textAnswer = null;
+    await engine.describeNow();
+    expect(events.errors).toEqual([]);
+    expect(events.descriptions[0]!.text).toBe(PLAIN);
+  });
+
+  it('does not pay for the pass on a caption it will not speak', async () => {
+    const { engine, events, vision } = arabic();
+    vision.replies.push({ text: 'لا شيء' });
+    await engine.describeNow();
+    expect(vision.textCalls).toEqual([]);
+    expect(events.silents).toHaveLength(1);
   });
 });

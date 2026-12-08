@@ -11,6 +11,8 @@ import { CaptionCard } from './caption-card';
 import { Controls } from './controls';
 import { FrameView } from './frame-view';
 import { HealthPanel } from './health-panel';
+import { HistoryPanel } from './history-panel';
+import { Nav } from './nav';
 import { sourceLabel, tagline } from './labels';
 import { ModeBar } from './mode-bar';
 import { StatsStrip } from './stats-strip';
@@ -26,16 +28,19 @@ export function Hud({ hud }: { hud: HudState }) {
             {hud.state
               ? tagline([
                   // `stats.source` is the live source id and arrives with every
-                  // event; `settings.source` is the configured kind, used until
-                  // the engine has opened something.
-                  sourceLabel(hud.stats, hud.state.settings.source),
-                  hud.state.settings.model,
+                  // event; `runtime.sourceKind` is what the server has been told
+                  // to open, used until the engine has something.
+                  sourceLabel(hud.stats, hud.runtime?.sourceKind),
+                  hud.runtime?.model,
                   'your voice',
                 ])
               : 'Connecting…'}
           </p>
         </div>
-        <Controls hud={hud} />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Nav />
+          <Controls hud={hud} />
+        </div>
       </header>
 
       <ModeBar
@@ -59,21 +64,28 @@ export function Hud({ hud }: { hud: HudState }) {
       ) : null}
 
       <main className="grid gap-4 hud:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)] hud:items-start">
-        <FrameView seq={hud.frameSeq} stats={hud.stats} connected={hud.connected} />
+        <FrameView
+          seq={hud.frameSeq}
+          stats={hud.stats}
+          connected={hud.connected}
+          stored={hud.stats?.stored ?? null}
+        />
         <div className="flex min-w-0 flex-col gap-4">
           <CaptionCard
             caption={hud.caption}
             silent={hud.silent}
             mode={hud.currentMode}
             running={hud.stats?.running ?? false}
-            model={hud.state?.settings.model ?? ''}
+            model={hud.runtime?.model ?? ''}
+            rtl={hud.languageRtl}
           />
           <StatsStrip
             stats={hud.stats}
             health={hud.health}
             connected={hud.connected}
-            intervalSec={hud.state?.settings.intervalSec}
+            intervalSec={hud.runtime?.intervalSec}
           />
+          <HistoryPanel stored={hud.stats?.stored ?? null} />
         </div>
       </main>
 

@@ -4,6 +4,10 @@
  * The raw checks spawn ffmpeg, so the report is cached for a short window and
  * the `speech` group is replaced with notes that describe *the browser*, which
  * is what actually speaks in this app.
+ *
+ * `settings.authorization` is forwarded to the probe so a protected endpoint
+ * is reported honestly. It never reaches the returned report: core prints the
+ * redacted address, and the token is not a field of `HealthDto`.
  */
 import { checkEnvironment, type HealthReport } from '@web3web4/privatic-core';
 import type { HealthDto } from '../shared/protocol';
@@ -17,7 +21,7 @@ let inflight: Promise<HealthDto> | null = null;
 const NOTES = [
   'Speech runs in the browser, not on the server: the “Voice” button decides whether this browser reads each sentence aloud.',
   'The voice starts on and is remembered per browser; start the server with PRIVATIC_SPEAK=0 for a quiet one.',
-  'Frames come from the server, not your webcam: pick the source with PRIVATIC_SOURCE when starting it.',
+  'Frames come from the server, not your webcam: the Settings page switches the source while it runs, and PRIVATIC_SOURCE picks the one it starts with.',
 ];
 
 function toWarning(item: { text: string; hint?: string }): string {
@@ -54,6 +58,7 @@ export async function getHealth(settings: WebSettings, force = false): Promise<H
     try {
       const report = await checkEnvironment({
         ollamaUrl: settings.ollamaUrl,
+        authorization: settings.authorization || undefined,
         model: settings.model,
         devices: false, // probing capture devices is slow and rarely the web app's problem
       });

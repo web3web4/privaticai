@@ -4,7 +4,7 @@
  * Only depends on global fetch + Buffer, so the exact same file runs on
  * Windows, macOS and Linux, and inside React Native (Hermes) with a fetch polyfill.
  */
-import { createLogger } from '../logger.js';
+import { addLogSecret, createLogger } from '../logger.js';
 import { explainError } from '../errors.js';
 
 const log = createLogger('ollama');
@@ -32,6 +32,32 @@ export interface OllamaConfig {
   thinkingBudget?: number;
   /** How long Ollama keeps the model loaded between calls (e.g. "5m"). */
   keepAlive?: string;
+  /**
+   * Credential for the server, for a deployment that sits behind a proxy with a
+   * token: the secret alone (`abc123`) or a complete header value
+   * (`Bearer abc123`) — see `authHeaders`. The core never invents one and never
+   * logs it: it is the user's credential, not configuration.
+   */
+  authorization?: string;
+}
+
+/**
+ * Server identity for anything that can be logged: host and port, never URL
+ * userinfo. The address of someone's own inference box is not a secret, their
+ * embedded credentials are.
+ */
+export function redactEndpoint(baseUrl: string): string {
+  const stripped = baseUrl
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^[^/@]*@/, '')
+    .split(/[/?#]/)[0];
+  if (!stripped) return '';
+  // A URL that parses gives the default port too; a bare host:port is already the answer.
+  try {
+    return new URL(`http://${stripped}`).host;
+  } catch {
+    return stripped;
+  }
 }
 
 /**
@@ -40,6 +66,17 @@ export interface OllamaConfig {
  * below ~512 overruns often enough to be noticed.
  */
 const THINKING_RESERVE = 512;
+
+/** Output cap for a text-only pass: an Arabic caption is short. */
+const TEXT_PASS_NUM_PREDICT = 400;
+
+/**
+ * Hide a bearer token that a proxy may echo back inside an error body, so the
+ * user's credential cannot travel from a server response into a log line.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(/(authorization["'\s]*[:=]\s*(?:bearer\s+)?)[^"'\s,}]+/gi, '$1[redacted]');
+}
 
 /**
  * Model this POC recommends: an instruct (non-reasoning) variant, which answers
@@ -97,10 +134,42 @@ export class OllamaVision {
   /** Only log the chain-of-thought notice once, not on every frame. */
   private thinkCount = 0;
 
-  constructor(private cfg: OllamaConfig) {}
+  constructor(private cfg: OllamaConfig) {
+    // The token is typed by a person and hosts print what the caller typed, so
+    // the client that holds it registers it: no host can forget to.
+    if (cfg.authorization) addLogSecret(cfg.authorization);
+  }
 
   get model() {
     return this.cfg.model;
+  }
+
+  /** Host and port of the server in use, safe to show or log. */
+  get endpoint(): string {
+    return redactEndpoint(this.cfg.baseUrl);
+  }
+
+  /**
+   * Point this client at another server without rebuilding it. A host that lets
+   * someone choose their own endpoint at runtime must not leave the previous
+   * token in memory, so the whole config is replaced, not merged.
+   */
+  update(cfg: OllamaConfig): void {
+    if (cfg.authorization) addLogSecret(cfg.authorization);
+    this.cfg = cfg;
+  }
+
+  /**
+   * The header to send, normalised. Someone typing a token into a phone keyboard
+   * should not have to know the scheme name, so a bare secret becomes a Bearer
+   * credential; a value that already names a scheme (`Bearer x`, `Basic x`) is
+   * sent untouched.
+   */
+  private authHeaders(): Record<string, string> {
+    const value = this.cfg.authorization?.trim();
+    if (!value) return {};
+    const schemeless = !/^\S+\s/.test(value);
+    return { authorization: schemeless ? `Bearer ${value}` : value };
   }
 
   /**
@@ -113,6 +182,7 @@ export class OllamaVision {
     try {
       const res = await fetch(`${this.cfg.baseUrl}/api/tags`, {
         signal: AbortSignal.timeout(4000),
+        headers: this.authHeaders(),
       });
       if (!res.ok) {
         log.warn(`ping failed: Ollama ${res.status}`);
@@ -127,7 +197,10 @@ export class OllamaVision {
 
   /** Model names currently pulled on the server. */
   async listModels(): Promise<string[]> {
-    const res = await fetch(`${this.cfg.baseUrl}/api/tags`, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(`${this.cfg.baseUrl}/api/tags`, {
+      signal: AbortSignal.timeout(6000),
+      headers: this.authHeaders(),
+    });
     if (!res.ok) throw new Error(`Ollama ${res.status}`);
     const data = (await res.json()) as { models?: { name: string }[] };
     return (data.models ?? []).map((m) => m.name);
@@ -192,6 +265,61 @@ export class OllamaVision {
   }
 
   /**
+   * One-turn text-only request, for the passes that work on a finished answer
+   * instead of on the image. It may name another model: the vision model is
+   * chosen for speed on frames, which is not what a language task wants.
+   *
+   * Failures are the caller's to handle. A text pass is always an improvement
+   * attempt, so a missing model or a slow server must not look like an outage.
+   */
+  async textPass(opts: {
+    system: string;
+    prompt: string;
+    model: string;
+    timeoutMs: number;
+    /** Cap on the answer. Default: {@link TEXT_PASS_NUM_PREDICT}. */
+    numPredict?: number;
+  }): Promise<string> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(0, opts.timeoutMs));
+    try {
+      const res = await fetch(`${this.cfg.baseUrl}/api/generate`, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'content-type': 'application/json', ...this.authHeaders() },
+        body: JSON.stringify({
+          model: opts.model,
+          system: opts.system,
+          prompt: opts.prompt,
+          stream: false,
+          think: false,
+          keep_alive: this.cfg.keepAlive ?? '3m',
+          options: {
+            temperature: 0,
+            num_predict: opts.numPredict ?? TEXT_PASS_NUM_PREDICT,
+            thinking_budget: 0,
+          },
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`Ollama ${res.status}: ${redactSecrets(body.slice(0, 300))}`);
+      }
+      const data = (await res.json()) as GenerateResponse;
+      // Never return chain-of-thought, same rule as the vision path.
+      return (data?.response ?? '').trim();
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new Error('Text pass aborted: out of time');
+      if (/fetch failed/i.test((e as Error).message)) {
+        throw new Error(`Ollama not reachable at ${this.endpoint}: ${explainError(e)}`);
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * We use /api/generate rather than /api/chat: reasoning models such as
    * qwen3-vl separate chain-of-thought from the answer, and on the generate
    * endpoint the answer lands in `response` while the reasoning lands in
@@ -218,7 +346,7 @@ export class OllamaVision {
       const res = await fetch(`${this.cfg.baseUrl}/api/generate`, {
         method: 'POST',
         signal: ctrl.signal,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...this.authHeaders() },
         body: JSON.stringify({
           model: this.cfg.model,
           system,
@@ -238,7 +366,7 @@ export class OllamaVision {
       });
       if (!res.ok) {
         const body = await res.text().catch(() => '');
-        throw new Error(`Ollama ${res.status}: ${body.slice(0, 300)}`);
+        throw new Error(`Ollama ${res.status}: ${redactSecrets(body.slice(0, 300))}`);
       }
       const data = (await res.json()) as GenerateResponse;
       const answer = (data?.response ?? '').trim();
@@ -266,7 +394,7 @@ export class OllamaVision {
       }
       // undici says "fetch failed"; say which server and why instead.
       if (/fetch failed/i.test((e as Error).message)) {
-        throw new Error(`Ollama not reachable at ${this.cfg.baseUrl}: ${explainError(e)}`);
+        throw new Error(`Ollama not reachable at ${this.endpoint}: ${explainError(e)}`);
       }
       throw e;
     } finally {

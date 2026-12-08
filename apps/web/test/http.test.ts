@@ -12,6 +12,8 @@ import {
   applyCommand,
   badRequest,
   json,
+  parseHistoryQuery,
+  parseId,
   parseMode,
   readJson,
   serverError,
@@ -23,8 +25,21 @@ const session = {
   setMode: vi.fn(async (mode: string) => calls.push(`setMode:${mode}`)),
   describeNow: vi.fn(async (mode?: string) => calls.push(`describeNow:${mode ?? '-'}`)),
   setQuestion: vi.fn(async (q: string) => calls.push(`setQuestion:${q}`)),
+  setLanguage: vi.fn(async (language: string) => calls.push(`setLanguage:${language}`)),
   setRunning: vi.fn(async (run: boolean) => calls.push(`setRunning:${run}`)),
   refreshHealth: vi.fn(async (force?: boolean) => calls.push(`refreshHealth:${force}`)),
+  setSource: vi.fn(async (kind: string, device?: string) =>
+    calls.push(`setSource:${kind}:${device ?? '-'}`),
+  ),
+  setIntervalSec: vi.fn(async (intervalSec: number) => calls.push(`setIntervalSec:${intervalSec}`)),
+  setModel: vi.fn(async (model: string) => calls.push(`setModel:${model}`)),
+  setOllamaUrl: vi.fn(async (url: string, authorization?: string) =>
+    calls.push(`setOllamaUrl:${url}:${authorization === undefined ? '-' : authorization}`),
+  ),
+  setHazardCheckEvery: vi.fn(async (every: number) => calls.push(`setHazardCheckEvery:${every}`)),
+  setDedup: vi.fn(async (on: boolean) => calls.push(`setDedup:${on}`)),
+  setRecord: vi.fn(async (on: boolean) => calls.push(`setRecord:${on}`)),
+  clearRecord: vi.fn(async () => calls.push('clearRecord')),
 };
 
 vi.mock('../src/server/session.js', () => ({ getSession: () => session }));
@@ -145,8 +160,108 @@ describe('validateCommand', () => {
     expect(validateCommand({ type: 'run' })).toMatch(/run/i);
   });
 
+  it('accepts only a supported language, naming the choices when it does not', () => {
+    expect(validateCommand({ type: 'language', language: 'de' })).toEqual({
+      type: 'language',
+      language: 'de',
+    });
+    expect(validateCommand({ type: 'language', language: 'EN' })).toMatch(/language/i);
+    expect(validateCommand({ type: 'language', language: 'english' })).toMatch(/language/i);
+    expect(validateCommand({ type: 'language' })).toMatch(/language/i);
+    expect(validateCommand({ type: 'language', language: 'de', extra: 1 })).toEqual({
+      type: 'language',
+      language: 'de',
+    });
+  });
+
   it('accepts a bare health re-check', () => {
     expect(validateCommand({ type: 'health' })).toEqual({ type: 'health' });
+  });
+
+  it('accepts a source switch, with the device only when it is not blank', () => {
+    expect(validateCommand({ type: 'source', kind: 'webcam', device: ' 2 ' })).toEqual({
+      type: 'source',
+      kind: 'webcam',
+      device: '2',
+    });
+    expect(validateCommand({ type: 'source', kind: 'demo' })).toEqual({
+      type: 'source',
+      kind: 'demo',
+    });
+    // A blank device means "pick one for me"; passing '' would open device "".
+    expect(validateCommand({ type: 'source', kind: 'file', device: '   ' })).toEqual({
+      type: 'source',
+      kind: 'file',
+    });
+    expect(validateCommand({ type: 'source', kind: 'rtsp' })).toMatch(/kind/i);
+    expect(validateCommand({ type: 'source' })).toMatch(/kind/i);
+  });
+
+  it('holds interval and hazard to the same bounds as the CLI', () => {
+    expect(validateCommand({ type: 'interval', intervalSec: 0.2 })).toEqual({
+      type: 'interval',
+      intervalSec: 0.2,
+    });
+    expect(validateCommand({ type: 'interval', intervalSec: 0.1 })).toMatch(/intervalSec/i);
+    expect(validateCommand({ type: 'interval', intervalSec: 3601 })).toMatch(/intervalSec/i);
+    expect(validateCommand({ type: 'interval', intervalSec: '5' })).toMatch(/intervalSec/i);
+    expect(validateCommand({ type: 'hazard', every: 0 })).toEqual({ type: 'hazard', every: 0 });
+    expect(validateCommand({ type: 'hazard', every: 1.5 })).toMatch(/every/i);
+    expect(validateCommand({ type: 'hazard', every: -1 })).toMatch(/every/i);
+  });
+
+  it('accepts the vision and record commands, and normalises what they carry', () => {
+    expect(validateCommand({ type: 'model', model: ' gemma3:4b ' })).toEqual({
+      type: 'model',
+      model: 'gemma3:4b',
+    });
+    expect(validateCommand({ type: 'model', model: '  ' })).toMatch(/model/i);
+    // The trailing slash is stripped: the client appends /api/... itself.
+    expect(validateCommand({ type: 'ollama', url: 'http://127.0.0.1:11434/' })).toEqual({
+      type: 'ollama',
+      url: 'http://127.0.0.1:11434',
+    });
+    expect(validateCommand({ type: 'ollama', url: '127.0.0.1:11434' })).toMatch(/url/i);
+    // The credential is optional. A payload that carries no `authorization`
+    // field must not look like an instruction to drop the one in use, so the
+    // key stays absent rather than becoming ''.
+    expect(validateCommand({ type: 'ollama', url: 'http://a:1' })).not.toHaveProperty(
+      'authorization',
+    );
+    expect(
+      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 'Bearer t' }),
+    ).toEqual({ type: 'ollama', url: 'http://a:1', authorization: 'Bearer t' });
+    expect(
+      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: '  tok  ' }),
+    ).toEqual({ type: 'ollama', url: 'http://a:1', authorization: 'tok' });
+    // Empty after trimming is an explicit "forget it", not "keep it".
+    expect(validateCommand({ type: 'ollama', url: 'http://a:1', authorization: '   ' })).toEqual({
+      type: 'ollama',
+      url: 'http://a:1',
+      authorization: '',
+    });
+    expect(validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 42 })).toMatch(
+      /url/i,
+    );
+    expect(
+      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 'x'.repeat(4097) }),
+    ).toMatch(/url/i);
+    expect(validateCommand({ type: 'dedup', on: false })).toEqual({ type: 'dedup', on: false });
+    expect(validateCommand({ type: 'dedup', on: 'false' })).toMatch(/on/i);
+    expect(validateCommand({ type: 'record', on: true })).toEqual({ type: 'record', on: true });
+    expect(validateCommand({ type: 'clearRecord' })).toEqual({ type: 'clearRecord' });
+  });
+
+  it('hands the endpoint credential to the session only when the command carries one', async () => {
+    await applyCommand({ type: 'ollama', url: 'http://box:11434' });
+    await applyCommand({ type: 'ollama', url: 'http://box:11434', authorization: 'Bearer t' });
+    await applyCommand({ type: 'ollama', url: 'http://box:11434', authorization: '' });
+
+    expect(calls).toEqual([
+      'setOllamaUrl:http://box:11434:-',
+      'setOllamaUrl:http://box:11434:Bearer t',
+      'setOllamaUrl:http://box:11434:',
+    ]);
   });
 
   it('rejects a missing or unknown type and says what was wrong', () => {
@@ -163,6 +278,7 @@ describe('applyCommand', () => {
     await applyCommand({ type: 'describe', mode: 'person' });
     await applyCommand({ type: 'mode', mode: 'social', question: 'who' });
     await applyCommand({ type: 'question', question: 'left or right?' });
+    await applyCommand({ type: 'language', language: 'ar' });
     await applyCommand({ type: 'run', run: true });
     await applyCommand({ type: 'health' });
 
@@ -171,8 +287,33 @@ describe('applyCommand', () => {
       'describeNow:person',
       'setMode:social',
       'setQuestion:left or right?',
+      'setLanguage:ar',
       'setRunning:true',
       'refreshHealth:true',
+    ]);
+  });
+
+  it('routes the runtime commands to the session too', async () => {
+    await applyCommand({ type: 'source', kind: 'webcam', device: '1' });
+    await applyCommand({ type: 'source', kind: 'demo' });
+    await applyCommand({ type: 'interval', intervalSec: 7 });
+    await applyCommand({ type: 'model', model: 'gemma3:4b' });
+    await applyCommand({ type: 'ollama', url: 'http://localhost:11434' });
+    await applyCommand({ type: 'hazard', every: 3 });
+    await applyCommand({ type: 'dedup', on: false });
+    await applyCommand({ type: 'record', on: true });
+    await applyCommand({ type: 'clearRecord' });
+
+    expect(calls).toEqual([
+      'setSource:webcam:1',
+      'setSource:demo:-',
+      'setIntervalSec:7',
+      'setModel:gemma3:4b',
+      'setOllamaUrl:http://localhost:11434:-',
+      'setHazardCheckEvery:3',
+      'setDedup:false',
+      'setRecord:true',
+      'clearRecord',
     ]);
   });
 
@@ -185,5 +326,77 @@ describe('applyCommand', () => {
     await applyCommand({ type: 'describe' });
     await applyCommand({ type: 'describe' });
     expect(session.describeNow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('parseHistoryQuery', () => {
+  it('yields an empty query for a bare URL, so the store applies its own defaults', () => {
+    expect(parseHistoryQuery(new URLSearchParams(''))).toEqual({ query: {} });
+  });
+
+  it('treats an empty filter as no filter, which is what a cleared select sends', () => {
+    expect(parseHistoryQuery(new URLSearchParams('mode=&outcome=&limit=&before='))).toEqual({
+      query: {},
+    });
+  });
+
+  it('coerces the numbers a URLSearchParams always yields as strings', () => {
+    const res = parseHistoryQuery(new URLSearchParams('limit=20&before=41'));
+    expect(res).toEqual({ query: { limit: 20, before: 41 } });
+  });
+
+  it('accepts every mode and outcome the system can produce', () => {
+    for (const mode of MODE_ORDER) {
+      expect(parseHistoryQuery(new URLSearchParams(`mode=${mode}`))).toEqual({
+        query: { mode },
+      });
+    }
+    for (const outcome of ['description', 'no-result', 'empty', 'deduped', 'error']) {
+      expect(parseHistoryQuery(new URLSearchParams(`outcome=${outcome}`))).toEqual({
+        query: { outcome },
+      });
+    }
+  });
+
+  it('rejects a typo instead of answering with an empty list', () => {
+    for (const q of ['mode=teleport', 'outcome=failed', 'outcome=Description']) {
+      const res = parseHistoryQuery(new URLSearchParams(q));
+      expect('error' in res).toBe(true);
+    }
+  });
+
+  it('rejects limits and cursors that cannot be served', () => {
+    for (const q of [
+      'limit=0',
+      'limit=501',
+      'limit=-3',
+      'limit=abc',
+      'limit=1.5',
+      'before=0',
+      'before=x',
+    ]) {
+      const res = parseHistoryQuery(new URLSearchParams(q));
+      expect('error' in res).toBe(true);
+    }
+  });
+
+  it('names every fixable field in the error, since the URL is hand-editable', () => {
+    const res = parseHistoryQuery(new URLSearchParams('limit=9999'));
+    expect('error' in res && res.error).toMatch(/limit/);
+    expect('error' in res && res.error).toMatch(/before/);
+    expect('error' in res && res.error).toMatch(/outcome/);
+  });
+});
+
+describe('parseId', () => {
+  it('reads a path segment as a positive integer', () => {
+    expect(parseId('12')).toBe(12);
+    expect(parseId('9007199254740991')).toBe(9007199254740991);
+  });
+
+  it('rejects anything that is not a row id, so the route answers 400 not 500', () => {
+    for (const raw of ['0', '-1', 'abc', '', '1.5', 'NaN', '1e999', ' 2 ', '2x']) {
+      expect(parseId(raw)).toBeNull();
+    }
   });
 });

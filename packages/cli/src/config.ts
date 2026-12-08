@@ -7,12 +7,17 @@
  * behaviour can never drift from the implemented behaviour.
  */
 import { z } from 'zod';
+import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import {
   isReasoningModel,
+  isSpokenLanguage,
   MODE_ORDER,
   MODES,
   PREFERRED_MODEL,
+  SUPPORTED_LANGUAGES,
+  TASHKEEL_MODEL,
   type AssistMode,
+  type SpokenLanguage,
 } from '@web3web4/privatic-core';
 
 /** Output-token headroom for chain-of-thought, used when the model reasons. */
@@ -45,6 +50,11 @@ export interface Config {
 
   /** Ollama. */
   ollamaUrl: string;
+  /**
+   * Value of the `Authorization` header sent to Ollama, for an endpoint behind
+   * a proxy with a token. Unset means the local case: no header at all.
+   */
+  authorization: string;
   model: string;
   llmTimeoutMs: number;
   /** Output tokens reserved for chain-of-thought on reasoning models. */
@@ -54,8 +64,14 @@ export interface Config {
 
   /** Speech. */
   speak: boolean;
+  /** Prompt + TTS language. '' = the first one this machine can speak. */
+  language: SpokenLanguage | '';
   voice: string;
   speechRate: number;
+  /** Arabic only: add the tashkeel the vision model left out, in a text-only second pass. */
+  tashkeel: boolean;
+  /** Text model that writes the Arabic with tashkeel. */
+  tashkeelModel: string;
 
   /** Suppress near-duplicate narration. */
   dedup: boolean;
@@ -66,6 +82,12 @@ export interface Config {
 
   /** Also copy each analysed frame to this directory ("" = off). */
   saveFramesDir: string;
+  /** Store every analysed frame + its input and output in SQLite. */
+  record: boolean;
+  /** History database path ("" = ~/.privatic/history.db). */
+  historyDb: string;
+  /** Newest records kept; older ones are deleted. */
+  historyLimit: number;
   /** Analyse exactly one frame, print, exit (scripting / smoke test). */
   once: boolean;
 
@@ -75,6 +97,12 @@ export interface Config {
   doctor: boolean;
   /** Print capture devices and exit. */
   listDevices: boolean;
+  /** Print the speakable languages and exit. */
+  listLanguages: boolean;
+  /** Print the newest stored records and exit (0 = off). */
+  listHistory: number;
+  /** Delete every stored record and exit. */
+  clearHistory: boolean;
   /** Reduce logging for non-TTY / piped use. */
   plain: boolean;
 }
@@ -96,10 +124,21 @@ const envInt = (fallback: number) =>
 const envSchema = z.object({
   PRIVATIC_QUESTION: envText(''),
   OLLAMA_URL: envText('http://127.0.0.1:11434'),
+  // `PRIVATIC_` rather than `OLLAMA_`: the server's own environment already
+  // owns that prefix (`OLLAMA_HOST`, `OLLAMA_MODELS`) and may add to it.
+  PRIVATIC_TOKEN: envText(''),
   OLLAMA_MODEL: envText(PREFERRED_MODEL),
   PRIVATIC_THINKING_RESERVE: envInt(THINKING_RESERVE_DEFAULT),
   PRIVATIC_THINKING_BUDGET: envInt(0),
   PRIVATIC_TTS_VOICE: envText(''),
+  // A language nobody typed must never stop a run: bad input reads as unset.
+  PRIVATIC_LANGUAGE: envText('').transform((v) => (isSpokenLanguage(v) ? v : '')),
+  // Arabic tashkeel is on unless explicitly switched off.
+  PRIVATIC_TASHKEEL: envText('').transform((v) => v !== '0' && v.toLowerCase() !== 'false'),
+  PRIVATIC_TASHKEEL_MODEL: envText(TASHKEEL_MODEL),
+  PRIVATIC_RECORD: envText('').transform((v) => v === '1' || v.toLowerCase() === 'true'),
+  PRIVATIC_HISTORY_DB: envText(''),
+  PRIVATIC_HISTORY_LIMIT: envInt(DEFAULT_MAX_ROWS),
 });
 
 /**
@@ -120,21 +159,31 @@ function baseDefaults(): Config {
     hazardCheckEvery: 2,
     runSeconds: 0,
     ollamaUrl: env.OLLAMA_URL,
+    authorization: env.PRIVATIC_TOKEN,
     model: env.OLLAMA_MODEL,
     llmTimeoutMs: 45_000,
     thinkingReserve: env.PRIVATIC_THINKING_RESERVE,
     thinkingBudget: env.PRIVATIC_THINKING_BUDGET,
     speak: true,
+    language: env.PRIVATIC_LANGUAGE,
+    tashkeel: env.PRIVATIC_TASHKEEL,
+    tashkeelModel: env.PRIVATIC_TASHKEEL_MODEL,
     voice: env.PRIVATIC_TTS_VOICE,
     speechRate: 185,
     dedup: true,
     dedupWindowMs: 20_000,
     minSpeechGapMs: 2_500,
     saveFramesDir: '',
+    record: env.PRIVATIC_RECORD,
+    historyDb: env.PRIVATIC_HISTORY_DB,
+    historyLimit: env.PRIVATIC_HISTORY_LIMIT,
     once: false,
     help: false,
     doctor: false,
     listDevices: false,
+    listLanguages: false,
+    listHistory: 0,
+    clearHistory: false,
     plain: false,
   };
 }
@@ -166,12 +215,25 @@ interface FlagDef {
   scale?: number;
   /** value written by a bool flag (default true) */
   on?: boolean;
-  /** value used when a string flag is present with nothing to take */
+  /** value used when an option flag is present with nothing to take */
   fallback?: string;
+  /**
+   * The flag's value is optional: `--history-list` alone lists a page,
+   * `--history-list 50` lists 50. Such a flag may be followed by another
+   * flag, which a required-value flag never may.
+   */
+  optionalValue?: boolean;
   /** clean up a raw string value */
   map?: (v: string) => string;
-  /** multi-field flags: `--demo` picks a source, `--quiet` changes two fields */
-  apply?: (cfg: Config, take: () => string) => void;
+  /** accept the value, or explain what is wrong with it */
+  validate?: (v: string) => string;
+  /**
+   * Flags that write more than their own field: `--demo` picks a source,
+   * `--quiet` changes two fields. `value` is the value the flag took, already
+   * mapped and validated ('' for a boolean flag) — a flag must never call
+   * `take()` here, that would consume the *next* argv token.
+   */
+  apply?: (cfg: Config, value: string) => void;
   /** placeholder in --help, e.g. '<sec>' */
   arg?: string;
   /** exact text shown in --help (defaults to `--name <arg>`) */
@@ -252,6 +314,18 @@ const FLAGS: FlagDef[] = [
     help: 'default: http://127.0.0.1:11434',
   },
   {
+    name: 'token',
+    field: 'authorization',
+    kind: 'string',
+    arg: '<value>',
+    col: 54,
+    help: [
+      'Authorization header for --ollama, for a server',
+      'behind a proxy with a token. Local Ollama needs',
+      'none. Never printed and never stored.',
+    ],
+  },
+  {
     name: 'interval',
     field: 'analyzeIntervalSec',
     kind: 'num',
@@ -312,11 +386,52 @@ const FLAGS: FlagDef[] = [
 
   // --- speech -------------------------------------------------------------
   {
+    name: 'language',
+    kind: 'string',
+    field: 'language',
+    // Bare --language is the discovery command, like bare --mode.
+    fallback: 'list',
+    display: '--language <en|de|ar|tr|list>',
+    col: 28,
+    map: (v) => v.trim().toLowerCase(),
+    validate: (v) => {
+      if (v === 'list' || isSpokenLanguage(v)) return v;
+      throw new Error(
+        `Unknown --language "${v}". Choose: ${SUPPORTED_LANGUAGES.join(', ')} · --language list shows the voices installed here.`,
+      );
+    },
+    apply: (cfg, value) => {
+      if (value !== 'list') return;
+      cfg.listLanguages = true;
+      // 'list' was a command, not the language to speak.
+      cfg.language = '';
+    },
+    help: [
+      'the language the answer is written and spoken in.',
+      'Bare --language prints what this machine can speak',
+      'and exits. docs/SPEECH-LANGUAGES.md covers installing more.',
+    ],
+  },
+  {
     name: 'voice',
     field: 'voice',
     kind: 'string',
     arg: '<name>',
     help: 'system voice name (default: OS default)',
+  },
+  {
+    name: 'tashkeel-model',
+    field: 'tashkeelModel',
+    kind: 'string',
+    arg: '<name>',
+    help: `Arabic only: text model that adds the tashkeel (${TASHKEEL_MODEL})`,
+  },
+  {
+    name: 'no-tashkeel',
+    field: 'tashkeel',
+    kind: 'bool',
+    on: false,
+    help: 'Arabic only: speak the text exactly as the vision model wrote it',
   },
   {
     name: 'rate',
@@ -382,6 +497,65 @@ const FLAGS: FlagDef[] = [
     fallback: 'frames-out',
     help: 'also write each analysed frame to disk',
   },
+
+  // --- history ------------------------------------------------------------
+  {
+    name: 'record',
+    field: 'record',
+    kind: 'bool',
+    help: [
+      'store every analysed frame, its exact prompt and its answer',
+      'in a local SQLite file (off by default — it keeps camera images)',
+    ],
+  },
+  {
+    name: 'history-db',
+    field: 'historyDb',
+    kind: 'string',
+    arg: '<path>',
+    display: '--history-db <path>',
+    col: 34,
+    fallback: '',
+    help: [
+      'history file; implies --record.',
+      'With --record and no path,',
+      'the file is ~/.privatic/history.db',
+    ],
+    apply: (cfg) => {
+      cfg.record = true;
+    },
+  },
+  {
+    name: 'history-limit',
+    field: 'historyLimit',
+    kind: 'int',
+    min: 1,
+    max: 100_000,
+    arg: '<n>',
+    display: '--history-limit <n>',
+    col: 34,
+    help: ['newest records kept, older ones deleted', '(camera images are the bulk of the size).'],
+  },
+  {
+    name: 'history-list',
+    kind: 'int',
+    field: 'listHistory',
+    min: 1,
+    max: 500,
+    fallback: '20',
+    optionalValue: true,
+    display: '--history-list [n]',
+    col: 34,
+    help: ['print the n newest stored records and exit.', 'With no n, prints the newest 20.'],
+  },
+  {
+    name: 'history-clear',
+    kind: 'bool',
+    field: 'clearHistory',
+    display: '--history-clear',
+    col: 34,
+    help: 'delete every stored record and exit',
+  },
   {
     name: 'hazard-every',
     field: 'hazardCheckEvery',
@@ -417,6 +591,11 @@ const FLAGS: FlagDef[] = [
 ];
 
 /** spelling -> definition, built once. */
+/** Another flag rather than a value. A bare `--` is filtered out before parsing. */
+function looksLikeOption(token: string): boolean {
+  return token.startsWith('--') && token.length > 2;
+}
+
 const FLAG_INDEX: Map<string, FlagDef> = new Map(
   FLAGS.flatMap((f) => [[f.name, f], ...(f.alias ?? []).map((a) => [a, f])] as [string, FlagDef][]),
 );
@@ -461,16 +640,21 @@ export function loadConfig(inputArgv: string[]): Config {
     /**
      * Value for an option flag: inline `--k=v`, else the next argv token.
      * A following flag is never eaten as a value: `--question --demo` is a
-     * missing value, not a question that reads "--demo".
+     * missing value, not a question that reads "--demo". A flag whose value
+     * is optional takes its fallback instead, so `--history-list --mute`
+     * lists the default page and keeps `--mute`.
      */
     const take = (): string => {
       if (inline !== undefined) return inline;
       const next = argv[i + 1];
+      if (def.optionalValue && (next === undefined || looksLikeOption(next))) {
+        return def.fallback ?? '';
+      }
       if (next === undefined) {
         // `--device` with nothing after it means "leave the default alone"
         return def.fallback ?? (def.field ? String(cfg[def.field]) : '');
       }
-      if (next.startsWith('--') && next.length > 2) {
+      if (looksLikeOption(next)) {
         throw new Error(`--${def.name} needs a value (found option "${next}" instead).`);
       }
       i++;
@@ -480,15 +664,16 @@ export function loadConfig(inputArgv: string[]): Config {
     if (def.kind === 'bool') {
       const value = def.on ?? true;
       if (def.field) (cfg[def.field] as boolean) = value;
-      def.apply?.(cfg, take);
+      def.apply?.(cfg, '');
       continue;
     }
 
     const raw2 = take();
     if (def.kind === 'string') {
-      const v = def.map ? def.map(raw2) : raw2;
+      const mapped = def.map ? def.map(raw2) : raw2;
+      const v = def.validate ? def.validate(mapped) : mapped;
       if (def.field) (cfg[def.field] as string) = v;
-      def.apply?.(cfg, take);
+      def.apply?.(cfg, v);
       continue;
     }
 
@@ -518,6 +703,11 @@ export function finishConfig(cfg: Config, explicit: Set<string> = new Set()): Co
   }
   if (!SOURCES.includes(cfg.source)) {
     throw new Error(`Unknown --source "${cfg.source}". Choose: ${SOURCES.join(', ')}`);
+  }
+  if (cfg.language && !isSpokenLanguage(cfg.language)) {
+    throw new Error(
+      `Unknown --language "${cfg.language}". Choose: ${SUPPORTED_LANGUAGES.join(', ')}`,
+    );
   }
   // A file source with no folder was a config mistake, not a runnable setup.
   // Earlier it silently fell back to `demo/frames`, a path that does not exist,
@@ -582,6 +772,7 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
     names: [
       'model',
       'ollama',
+      'token',
       'interval',
       'width',
       'fps',
@@ -590,7 +781,11 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
       'thinking-reserve',
     ],
   },
-  { title: 'SPEECH', names: ['voice', 'rate', 'mute', 'no-dedup'] },
+  {
+    title: 'SPEECH',
+    col: 32,
+    names: ['language', 'voice', 'rate', 'tashkeel-model', 'no-tashkeel', 'mute', 'no-dedup'],
+  },
   {
     title: 'SELF-CHECK / MISC',
     names: [
@@ -599,6 +794,11 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
       'once',
       'duration',
       'save-frames',
+      'record',
+      'history-db',
+      'history-limit',
+      'history-list',
+      'history-clear',
       'hazard-every',
       'dedup-window',
       'plain',
@@ -614,6 +814,10 @@ const EXAMPLES = [
   'pnpm start -- --mode ask --question "Is there a free seat over there?"',
   'pnpm start -- --mode social',
   'pnpm start -- --source file --device ./photos --mute   (replay saved photos)',
+  'pnpm start -- --language de            (answer and speak in German)',
+  'pnpm start -- --language list          (what this machine can speak)',
+  'pnpm start -- --record                 (keep every analysed frame in SQLite)',
+  'pnpm start -- --history-list           (read back what was stored)',
 ];
 
 /** The single source of truth for flags, env-equivalents and defaults. */

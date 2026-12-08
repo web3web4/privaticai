@@ -7,7 +7,17 @@
  * `stats` that every event refreshes.
  */
 import { describe, it, expect } from 'vitest';
-import { SOURCE_PENDING, sourceLabel, tagline } from '../src/components/labels.js';
+import {
+  clockTime,
+  entryTime,
+  fullTime,
+  outcomeLabel,
+  OUTCOME_OPTIONS,
+  SOURCE_PENDING,
+  sourceLabel,
+  spokenTime,
+  tagline,
+} from '../src/components/labels.js';
 import type { StatsDto } from '../src/shared/protocol';
 
 function stats(over: Partial<StatsDto> = {}): StatsDto {
@@ -20,6 +30,17 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
     noResult: 0,
     empty: 0,
     lastLatencyMs: 210,
+    stored: 42,
+    runtime: {
+      sourceKind: 'demo',
+      device: '',
+      intervalSec: 4,
+      model: 'qwen3-vl:2b-instruct',
+      ollamaUrl: 'http://127.0.0.1:11434',
+      hazardCheckEvery: 6,
+      dedup: true,
+      recording: true,
+    },
     ...over,
   };
 }
@@ -52,5 +73,60 @@ describe('tagline', () => {
 
   it('is an empty string when there is nothing to say', () => {
     expect(tagline([null, undefined, ''])).toBe('');
+  });
+});
+
+describe('outcomeLabel', () => {
+  it('names every outcome an analysis can have', () => {
+    expect(OUTCOME_OPTIONS).toEqual(['description', 'no-result', 'empty', 'deduped', 'error']);
+    for (const outcome of OUTCOME_OPTIONS) {
+      expect(outcomeLabel(outcome)).not.toBe(outcome);
+      expect(outcomeLabel(outcome)).toMatch(/[a-z]/);
+    }
+  });
+
+  it('shows an unknown outcome as-is so an older database is still readable', () => {
+    expect(outcomeLabel('timed-out')).toBe('timed-out');
+    expect(outcomeLabel('')).toBe('');
+  });
+});
+
+describe('clockTime', () => {
+  it('prints 24-hour time with seconds, so rows can be matched to real events', () => {
+    const at = new Date(2026, 0, 2, 3, 4, 5).getTime();
+    const text = clockTime(at);
+    expect(text).not.toMatch(/[AP]\s?M/i);
+    expect(text.replace(/\D/g, '')).toBe('030405');
+  });
+
+  it('keeps seconds, which is what distinguishes two frames in a row', () => {
+    expect(clockTime(new Date(2026, 0, 2, 23, 59, 58).getTime()).replace(/\D/g, '')).toBe('235958');
+  });
+});
+
+describe('entryTime', () => {
+  const captured = new Date(2026, 0, 2, 9, 8, 7).getTime();
+
+  it('uses the spoken time when the row reached speech', () => {
+    const spoken = new Date(2026, 0, 2, 9, 8, 9).getTime();
+    expect(entryTime({ capturedAt: captured, spokenAt: spoken })).toBe(clockTime(spoken));
+  });
+
+  it('falls back to the capture time when the frame was never spoken', () => {
+    // A deduplicated or failed analysis stores 0 here; most rows in a recording
+    // are those, and a 0 stamp would render as the epoch.
+    expect(entryTime({ capturedAt: captured, spokenAt: 0 })).toBe(clockTime(captured));
+  });
+});
+
+describe('spokenTime', () => {
+  it('says plainly that a frame that never reached speech has no spoken time', () => {
+    expect(spokenTime(0)).toBe('Not spoken');
+    expect(spokenTime(0)).not.toMatch(/\d/);
+  });
+
+  it('prints the full local date and time once there is one', () => {
+    const at = new Date(2026, 0, 2, 9, 8, 9).getTime();
+    expect(spokenTime(at)).toBe(fullTime(at));
   });
 });

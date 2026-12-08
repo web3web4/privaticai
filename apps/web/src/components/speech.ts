@@ -7,17 +7,25 @@
  * `speechSynthesis` utterances — which is also what a phone or laptop already
  * has configured, including voices and languages.
  */
-import type { Priority } from '@web3web4/privatic-core/types';
+import type { LanguageOption, Priority, SpokenLanguage } from '@web3web4/privatic-core/types';
 
 export interface SpeechSettings {
   speak: boolean;
   rate: number;
   pitch: number;
-  /** Voice name; empty means the platform default. */
+  /** Voice name; empty means the default voice for the current language. */
   voice: string;
 }
 
-export const DEFAULT_SPEECH: SpeechSettings = { speak: false, rate: 1, pitch: 1, voice: '' };
+export const DEFAULT_SPEECH: SpeechSettings = {
+  speak: false,
+  rate: 1,
+  pitch: 1,
+  voice: '',
+};
+
+/** A speech voice narrowed to what the language logic reads. */
+export type WebVoice = Pick<SpeechSynthesisVoice, 'name' | 'lang'>;
 
 const STORE_KEY = 'privatic.speech';
 
@@ -85,7 +93,12 @@ export function onVoicesChanged(handler: () => void): () => void {
  * that is the whole point of the hazard mode. `low` and `normal` queue behind
  * the current utterance.
  */
-export function speak(text: string, priority: Priority, settings: SpeechSettings): void {
+export function speak(
+  text: string,
+  priority: Priority,
+  settings: SpeechSettings,
+  language: SpokenLanguage,
+): void {
   if (!settings.speak || !speechSupported() || !text.trim()) return;
   const synth = window.speechSynthesis;
   if (priority === 'high') synth.cancel();
@@ -93,9 +106,63 @@ export function speak(text: string, priority: Priority, settings: SpeechSettings
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = settings.rate;
   utterance.pitch = settings.pitch;
-  const voice = listVoices().find((v) => v.name === settings.voice);
+  const voice = resolveVoice(listVoices(), settings.voice, language);
+  // A voice speaks its own language, so its own tag is the accurate one.
+  utterance.lang = voice?.lang || languageTag(language);
   if (voice) utterance.voice = voice;
   synth.speak(utterance);
+}
+
+/**
+ * Which voice to speak with: the one the user picked, else one that speaks the
+ * language, else the browser default. A chosen voice wins even when it speaks
+ * another language — it is the sound the user picked.
+ */
+function resolveVoice<T extends WebVoice>(
+  voices: readonly T[],
+  name: string,
+  language: SpokenLanguage,
+) {
+  return (
+    (name ? voices.find((v) => v.name === name) : undefined) ?? voiceForLanguage(voices, language)
+  );
+}
+
+function voiceForLanguage<T extends WebVoice>(voices: readonly T[], language: SpokenLanguage) {
+  const tag = normalizeTag(languageTag(language));
+  return (
+    voices.find((v) => normalizeTag(v.lang) === tag) ??
+    voices.find((v) => primarySub(v.lang) === language)
+  );
+}
+
+/** BCP-47 tag for a language; mirrors the table in core's language list. */
+export function languageTag(language: SpokenLanguage): string {
+  return { en: 'en-US', de: 'de-DE', ar: 'ar-SA', tr: 'tr-TR' }[language];
+}
+
+function normalizeTag(tag: string): string {
+  return tag.trim().replace(/_/g, '-').toLowerCase();
+}
+
+function primarySub(tag: string): string {
+  return normalizeTag(tag).split('-')[0] ?? '';
+}
+
+/**
+ * Languages the picker may offer: those the model can answer in (the server's
+ * verdict, carried on `options`) *and* this browser can actually speak.
+ */
+export function speakableLanguages(
+  options: readonly LanguageOption[],
+  voices: readonly WebVoice[],
+): Set<SpokenLanguage> {
+  const spoken = new Set(voices.map((v) => primarySub(v.lang)).filter(Boolean));
+  const codes = new Set<SpokenLanguage>();
+  for (const option of options) {
+    if (option.verified && spoken.has(option.code)) codes.add(option.code);
+  }
+  return codes;
 }
 
 export function stopSpeaking(): void {

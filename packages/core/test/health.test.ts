@@ -15,6 +15,7 @@ import { checkEnvironment, isVisionModel, KNOWN_VISION_MODELS } from '../src/too
 import type { CheckItem, CheckStatus, HealthOptions } from '../src/tools/health.js';
 import type { Binaries, VideoDevice } from '../src/sources/ffmpeg.js';
 import type { SpeechEngine } from '../src/audio/speech.js';
+import type { SpeechVoice } from '../src/audio/languages.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
 /* ------------------------------------------------------------------------ *
@@ -42,9 +43,14 @@ vi.mock('../src/sources/ffmpeg.js', () => ({
 vi.mock('../src/audio/speech.js', () => ({ detectSpeechEngine: speech.detect }));
 
 /** Fake `say`-style engine; `speak` is never called by a health check. */
-function engine(id = 'say', voices = ['Samantha', 'Alex']): SpeechEngine {
+function engine(id = 'say', voices: SpeechVoice[] = ENGLISH_VOICES): SpeechEngine {
   return { id, label: id, voices, speak: vi.fn() as never };
 }
+
+const ENGLISH_VOICES: SpeechVoice[] = [
+  { name: 'Samantha', language: 'en_US' },
+  { name: 'Alex', language: 'en-US' },
+];
 
 /* ------------------------------------------------------------------------ *
  * Stub Ollama: only /api/tags is exercised by the health check
@@ -58,6 +64,7 @@ interface TagsReply {
 class StubTags {
   reply: TagsReply = { models: [] };
   urls: string[] = [];
+  authorized: boolean[] = [];
   private readonly server: Server = createServer((req, res) => {
     void this.handle(req, res);
   });
@@ -80,6 +87,7 @@ class StubTags {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     for await (const _chunk of req) void _chunk; // drain
     this.urls.push(req.url ?? '');
+    this.authorized.push(req.headers.authorization !== undefined);
     res.writeHead(this.reply.status ?? 200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ models: (this.reply.models ?? []).map((name) => ({ name })) }));
   }
@@ -202,9 +210,31 @@ describe('healthy machine', () => {
     expect(status(items, /capture format/)).toBe('ok');
     expect(find(items, /capture format/).text).toContain('avfoundation');
     expect(find(items, /capture devices/).text).toContain('FaceTime HD Camera');
-    expect(find(items, /Ollama reachable/).text).toContain(tags.baseUrl);
+    expect(find(items, /Ollama reachable/).text).toContain(new URL(tags.baseUrl).host);
     expect(find(items, /supports images/).text).toContain('qwen3-vl:2b-instruct');
     expect(find(items, /text-to-speech/).text).toContain('say');
+  });
+
+  it('passes the bearer token to the model server', async () => {
+    await checkEnvironment(options({ authorization: 'tok-from-settings' }));
+    expect(tags.authorized).toContain(true);
+  });
+
+  it('never prints the bearer token in a report line', async () => {
+    const { items } = await checkEnvironment(options({ authorization: 'tok-from-settings' }));
+    expect(items.some((i) => `${i.text}${i.hint ?? ''}`.includes('tok-from-settings'))).toBe(false);
+  });
+
+  it('reports a credential in the address without echoing it', async () => {
+    tags.reply = { status: 503 };
+    const { items } = await checkEnvironment({
+      ...options(),
+      ollamaUrl: `http://user:pw@127.0.0.1:${new URL(tags.baseUrl).port}`,
+    });
+    const down = find(items, /Ollama not reachable/);
+    expect(down.text).not.toContain('user');
+    expect(down.text).not.toContain('pw');
+    expect(down.text).toContain('127.0.0.1');
   });
 
   it('only lists devices when they were asked for', async () => {
@@ -237,7 +267,7 @@ describe('ffmpeg', () => {
     expect(problems).toBe(1);
     // the rest of the report is still useful
     expect(group(items, 'ollama').length).toBeGreaterThan(0);
-    expect(group(items, 'speech').length).toBe(1);
+    expect(group(items, 'speech').length).toBeGreaterThan(0);
   });
 
   it('reports a device probe failure as a problem, not a hang', async () => {
@@ -318,7 +348,7 @@ describe('ollama', () => {
     const { items, problems } = await checkEnvironment(options());
     const down = find(items, /Ollama not reachable/);
     expect(down.status).toBe('problem');
-    expect(down.text).toContain(tags.baseUrl);
+    expect(down.text).toContain(new URL(tags.baseUrl).host);
     expect(down.hint).toBe('start it with: ollama serve');
     expect(problems).toBe(1);
   });
@@ -352,6 +382,23 @@ describe('speech', () => {
     expect(silent.status).toBe('problem');
     expect(silent.text).toMatch(/speech will be silent/);
     expect(problems).toBe(1);
+  });
+
+  it('names the voice that speaks the requested language', async () => {
+    speech.detect.mockReturnValue(engine('say', [{ name: 'Anna', language: 'de_DE' }]));
+    const { items } = await checkEnvironment(options({ language: 'de' }));
+    const line = find(items, /German voice/);
+    expect(line.status).toBe('ok');
+    expect(line.text).toContain('Anna');
+  });
+
+  it('warns when no installed voice speaks the requested language', async () => {
+    speech.detect.mockReturnValue(engine('say', ENGLISH_VOICES));
+    const { items, problems } = await checkEnvironment(options({ language: 'tr' }));
+    const line = find(items, /no installed voice speaks Turkish/);
+    expect(line.status).toBe('warn');
+    expect(line.hint).toContain('en');
+    expect(problems).toBe(0); // a missing voice degrades, it does not break
   });
 
   it('lets a throwing speech probe surface rather than reporting ok', async () => {

@@ -12,7 +12,19 @@
  */
 
 /* ----- contract ---------------------------------------------------------- */
-export type { Frame, FrameSource, AssistMode, Priority, Description } from './types.js';
+export { isAnalysisOutcome } from './types.js';
+export type {
+  Frame,
+  FrameSource,
+  AssistMode,
+  Priority,
+  Description,
+  AnalysisRecord,
+  AnalysisOutcome,
+  SpokenLanguage,
+  SpeechLanguage,
+  LanguageOption,
+} from './types.js';
 
 /* ----- host seam --------------------------------------------------------- */
 export {
@@ -20,6 +32,8 @@ export {
   setLogLevel,
   getLogLevel,
   setLogSink,
+  addLogSecret,
+  clearLogSecrets,
   type Level,
   type Logger,
   type LogRecord,
@@ -53,12 +67,20 @@ export {
 } from './vision/prompts.js';
 export {
   OllamaVision,
+  redactEndpoint,
+  redactSecrets,
   ReasoningOverflowError,
   isReasoningModel,
   PREFERRED_MODEL,
   REASONING_VARIANTS,
   type OllamaConfig,
 } from './vision/ollama.js';
+export {
+  addTashkeel,
+  needsTashkeel,
+  TASHKEEL_MODEL,
+  TASHKEEL_TIMEOUT_MS,
+} from './vision/tashkeel.js';
 
 /* ----- capture ----------------------------------------------------------- */
 export { DemoSource, type DemoOptions } from './sources/demoSource.js';
@@ -82,12 +104,33 @@ export {
   type CaptureMode,
 } from './sources/ffmpeg.js';
 
+/* ----- languages --------------------------------------------------------- */
+export {
+  LANGUAGE_TABLE,
+  SUPPORTED_LANGUAGES,
+  isSpokenLanguage,
+  languageInfo,
+  languageForLangTag,
+  languageForVoice,
+  voiceNameForLanguage,
+  voiceNameForLanguages,
+  preferredLocales,
+  defaultLanguage,
+  selectableLanguages,
+  languageOptions,
+  modelLanguageSupport,
+  type ModelLanguageSupport,
+  type SpeechVoice,
+} from './audio/languages.js';
+
 /* ----- speech ------------------------------------------------------------ */
 export {
   Speech,
   detectSpeechEngine,
+  resolveVoice,
   type SpeechEngine,
   type SpeechOptions,
+  type VoiceResolution,
 } from './audio/speech.js';
 
 /* ----- diagnostics ------------------------------------------------------- */

@@ -6,7 +6,12 @@
  */
 import { createLogger } from '@web3web4/privatic-core';
 import { CLEAR_LINE, createAnsi } from '../terminal.js';
-import type { AssistMode, Description } from '@web3web4/privatic-core';
+import type {
+  AnalysisRecord,
+  AssistMode,
+  Description,
+  SpokenLanguage,
+} from '@web3web4/privatic-core';
 
 const log = createLogger('hud');
 const { dim, bold, cyan, yellow, green, red } = createAnsi();
@@ -14,6 +19,7 @@ const { dim, bold, cyan, yellow, green, red } = createAnsi();
 export interface HudStatus {
   source: string;
   mode: AssistMode;
+  language: SpokenLanguage;
   model: string;
   frames: number;
   descriptions: number;
@@ -32,6 +38,7 @@ export class Hud {
   private renderStatus(s: HudStatus): string {
     const parts = [
       cyan(s.mode),
+      cyan(s.language),
       dim(s.source),
       dim(`${s.frames}f`),
       dim(`${s.descriptions}d`),
@@ -78,6 +85,22 @@ export class Hud {
       this.writeLine(`${dim(time)} ${dim(`· ${msg} ${(info.latencyMs / 1000).toFixed(1)}s`)}`);
     } else {
       log.info(msg + `  [${info.mode} ${(info.latencyMs / 1000).toFixed(1)}s]`);
+    }
+  }
+
+  /**
+   * One analysed frame was written to the record file. Only `deduped` is
+   * printed: descriptions, silences and failures already have transcript
+   * lines, and a blind user's transcript must not repeat itself.
+   */
+  recorded(record: AnalysisRecord): void {
+    if (record.outcome !== 'deduped') return;
+    const msg = `same as before (${record.mode} ${(record.latencyMs / 1000).toFixed(1)}s)`;
+    if (this.interactive) {
+      const time = new Date(record.capturedAt).toLocaleTimeString([], { hour12: false });
+      this.writeLine(`${dim(time)} ${dim(`· ${msg}`)}`);
+    } else {
+      log.info(msg);
     }
   }
 

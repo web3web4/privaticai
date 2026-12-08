@@ -153,6 +153,22 @@ describe('getHealth', () => {
     expect(arg).toMatchObject({ ollamaUrl: 'http://gpu:11435', model: 'llava:13b' });
   });
 
+  it('reaches a protected endpoint with the configured credential', async () => {
+    checkEnvironment.mockResolvedValue(report());
+    const withToken = readSettings({
+      OLLAMA_URL: 'https://gpu.lan:11434',
+      PRIVATIC_TOKEN: 'Bearer secret-token',
+    });
+    const dto = await getHealth(withToken);
+    const arg = checkEnvironment.mock.calls[0]![0] as Record<string, unknown>;
+    expect(arg).toMatchObject({
+      ollamaUrl: 'https://gpu.lan:11434',
+      authorization: 'Bearer secret-token',
+    });
+    // The panel is public: the credential goes in, nothing about it comes out.
+    expect(JSON.stringify(dto)).not.toContain('secret-token');
+  });
+
   it('serves a second caller from cache instead of spawning ffmpeg again', async () => {
     checkEnvironment.mockResolvedValue(report());
     const first = await getHealth(settings);

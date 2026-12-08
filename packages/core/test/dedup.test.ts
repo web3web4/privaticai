@@ -110,4 +110,33 @@ describe('Deduper', () => {
     const d = makeDeduper(20_000, 0);
     expect(d.check('the', false)).toBe(false);
   });
+
+  it('speaks every different Arabic sentence', () => {
+    const d = makeDeduper(20_000, 0);
+    // A key built from `[^a-z0-9]` is empty for Arabic, so the first sentence
+    // would match every later one and nothing else ever gets spoken.
+    expect(d.check('إغلاق باب', false)).toBe(false);
+    expect(d.check('شخص يمشي نحوك', false)).toBe(false);
+    expect(d.check('درج نازل أمامك', false)).toBe(false);
+  });
+
+  it('still suppresses an identical Arabic sentence', () => {
+    const d = makeDeduper(20_000, 0);
+    expect(d.check('إغلاق باب', false)).toBe(false);
+    expect(d.check('إغلاق باب', false)).toBe(true);
+  });
+
+  it('treats short vowels alone as the same Arabic sentence', () => {
+    const d = makeDeduper(20_000, 0);
+    expect(d.check('بابٌ مفتوحٌ', false)).toBe(false);
+    expect(d.check('باب مفتوح', false)).toBe(true);
+  });
+
+  it('does not swallow a sentence with no letters or digits', () => {
+    const d = makeDeduper(20_000, 2_500);
+    expect(d.check('…', false)).toBe(false);
+    // Still recorded: the next sentence waits for the minimum gap, so an empty
+    // key does not disable the throttle.
+    expect(d.check('باب مفتوح', false)).toBe(true);
+  });
 });

@@ -2,12 +2,20 @@
  * Assistive prompts. Written for short, spoken-friendly output (no preamble),
  * because every sentence is sent straight to text-to-speech.
  *
- * Portability note: these are plain strings — swap for localized
- * versions (i18n) without touching the pipeline.
+ * Every mode has one prompt per spoken language (see TRANSLATIONS below). The
+ * system rules stay English — they are the anti-chain-of-thought rules of
+ * D3/D4 and are only verified in that language — and one line is appended in
+ * the target language. The user-turn prompt is fully translated because that
+ * is what actually moves the language of the answer.
  */
-import type { AssistMode, Priority } from '../types.js';
+import type { AssistMode, Priority, SpokenLanguage } from '../types.js';
 
-/** Global rules shared by every mode. */
+/**
+ * Global rules shared by every mode and every language. Deliberately English:
+ * the chain-of-thought rules are what D3/D4 verified, so they are never
+ * translated. `LANG_RULES` appends the answer language and the sentinel word
+ * in the target language.
+ */
 const SYSTEM = [
   'You are a real-time vision assistant for a blind person. You see one camera frame.',
   'Speak directly to the user in second person ("you", "the").',
@@ -16,7 +24,6 @@ const SYSTEM = [
   '- No greetings, no "I see", no preamble, no emoji, no markdown.',
   '- Be concrete: name objects, positions, and directions.',
   '- Use clock-face and reach cues for position (e.g. "at 2 o\'clock", "just left of you", "ahead").',
-  '- If the answer to the question is that nothing relevant is visible, reply with the single word: none',
   // Reasoning models burn seconds (and output tokens) on chain-of-thought.
   // `thinking_budget` in the API call does most of the work; this line covers
   // servers/models that ignore it. Keep it to one short line: measured on
@@ -25,17 +32,180 @@ const SYSTEM = [
   '- Think as little as possible and answer immediately; never include your reasoning in the reply.',
 ].join('\n');
 
-export interface ModeSpec {
+/** Words per mode; `en` is the wording the whole pipeline was tuned on. */
+interface ModeText {
   /** User-turn prompt sent alongside the image. */
   prompt: string;
-  /** If true, the returned text is checked against "none"/"no" and may be silent. */
+  /** Extra system rules appended for this mode. */
+  system?: string;
+}
+
+/**
+ * Answer language + the sentinel the model must reply with when nothing
+ * relevant is visible. Every mode prompt repeats that sentinel, and
+ * `NONE_WORDS` is the matching set — the two must stay in step.
+ */
+export const LANG_RULES: Record<SpokenLanguage, string> = {
+  en: 'Answer in English. If the answer to the question is that nothing relevant is visible, reply with the single word: none',
+  de: 'Antworte auf Deutsch. Wenn die Antwort lautet, dass nichts Relevantes zu sehen ist, antworte mit dem einzelnen Wort: nichts',
+  ar: 'أجب باللغة العربية مشكّلة التشكيل الكامل مع الشدات على الحروف، واكتب الهمزة في كرسيّها (أ وإ وآ)، والتاء المربوطة (ة) لا الهاء، والألف المقصورة (ى) لا الياء، حتى يُنطق الكلام صحيحاً. إذا كانت الإجابة أنه لا يظهر شيء مهم، فأجب بكلمة واحدة: لا شيء',
+  tr: 'Türkçe yanıt ver. Eğer cevabı görünür bir şey olmadığıysa, tek kelimeyle yanıt ver: yok',
+};
+
+const TEXTS: Record<SpokenLanguage, Record<AssistMode, ModeText>> = {
+  en: {
+    guide: {
+      prompt:
+        'Describe the scene in one short sentence: the main objects and where they are around the person.',
+    },
+    read: {
+      prompt:
+        'Read aloud any large, clearly legible text (a sign, label, or screen). Say ONLY the text. If no readable text, say: none',
+    },
+    find: {
+      prompt:
+        'Locate the nearest doorway or entrance. Give one short direction sentence (clock position + distance). If none, say: none',
+    },
+    person: {
+      prompt:
+        'Report any person you can see and where they are (clock position, approximate distance). If no people, say: none',
+    },
+    social: {
+      // Social context a blind user cannot get from sound: who is there, what
+      // they are doing, and the facial expression / mood that carries tone.
+      prompt:
+        'A person may be talking to the user. In one short sentence say: how many people are visible, what the closest person is doing, and their apparent expression or mood. If no people, say: none',
+    },
+    hazard: {
+      prompt:
+        'Report ONLY an immediate walking hazard in the path (obstacle, step, liquid, object, open door). One urgent short sentence. If none, say: none',
+      system: 'When there is no hazard, reply with the single word: none',
+    },
+    ask: {
+      // The one mode whose prompt the user supplies (--question). The fixed
+      // frame below teaches the "not in view -> none" contract so a question
+      // with no visible answer stays silent instead of being guessed.
+      prompt:
+        'Answer the question at the end of this message using only what is visible. One short sentence. If the image does not answer it, say: none',
+      system:
+        'Answer only from what is visible. If the image does not answer the question, reply with the single word: none',
+    },
+  },
+  de: {
+    guide: {
+      prompt:
+        'Beschreibe die Szene in einem kurzen Satz: die wichtigsten Objekte und wo sie sich um die Person herum befinden.',
+    },
+    read: {
+      prompt:
+        'Lies jeden deutlich lesbaren Text vor (Schild, Etikett oder Bildschirm). Gib nur den Text wieder. Wenn es keinen lesbaren Text gibt, antworte: nichts',
+    },
+    find: {
+      prompt:
+        'Finde die nächste Tür oder den nächsten Eingang. Gib eine kurze Richtung in einem Satz an (Uhrzeit und Entfernung). Wenn es keine gibt, antworte: nichts',
+    },
+    person: {
+      prompt:
+        'Melde jede Person, die du siehst, und wo sie ist (Uhrzeit, ungefährer Abstand). Wenn keine Person zu sehen ist, antworte: nichts',
+    },
+    social: {
+      prompt:
+        'Vielleicht spricht eine Person mit der blinden Person. Sage in einem kurzen Satz: wie viele Personen zu sehen sind, was die nächste Person tut und welcher Gesichtsausdruck oder welche Stimmung erkennbar ist. Wenn keine Person zu sehen ist, antworte: nichts',
+    },
+    hazard: {
+      prompt:
+        'Melde AUSSCHLIESSLICH eine unmittelbare Gefahr im Weg (Hindernis, Stufe, Flüssigkeit, Gegenstand, offene Tür). Ein dringender kurzer Satz. Wenn es keine Gefahr gibt, antworte: nichts',
+      system: 'Wenn es keine Gefahr gibt, antworte mit dem einzelnen Wort: nichts',
+    },
+    ask: {
+      prompt:
+        'Beantworte die Frage am Ende dieser Nachricht nur mit dem, was sichtbar ist. Ein kurzer Satz. Wenn das Bild die Frage nicht beantwortet, antworte: nichts',
+      system:
+        'Antworte nur mit dem, was sichtbar ist. Wenn das Bild die Frage nicht beantwortet, antworte mit dem einzelnen Wort: nichts',
+    },
+  },
+  ar: {
+    guide: {
+      prompt: 'صف المشهد في جملة قصيرة: الأشياء الرئيسية وأين توجد حول الشخص.',
+    },
+    read: {
+      prompt:
+        'اقرأ بصوت عالٍ أي نص كبير وواضح (لافتة أو ملصق أو شاشة). اقرأ النص فقط. إذا لم يوجد نص مقروء، فأجب: لا شيء',
+    },
+    find: {
+      prompt:
+        'حدد أقرب باب أو مدخل. أعطِ توجيهاً قصيراً في جملة واحدة (اتجاه الساعة والمسافة). إذا لم يوجد باب، فأجب: لا شيء',
+    },
+    person: {
+      prompt:
+        'أبلغ عن أي شخص تراه وأين يوجد (اتجاه الساعة، المسافة التقريبية). إذا لم يوجد أشخاص، فأجب: لا شيء',
+    },
+    social: {
+      prompt:
+        'قد يتحدث شخص ما مع المستخدم. قل في جملة قصيرة: كم شخصاً ظاهر، ماذا يفعل أقرب شخص، وما الذي يبدو على وجهه من تعبير أو مزاج. إذا لم يوجد أشخاص، فأجب: لا شيء',
+    },
+    hazard: {
+      prompt:
+        'أبلغ فقط عن خطر مباشر في طريق المشي (عائق أو درجة أو سائل أو جسم أو باب مفتوح). جملة قصيرة عاجلة. إذا لم يوجد خطر، فأجب: لا شيء',
+      system: 'إذا لم يوجد خطر، فأجب بكلمة واحدة: لا شيء',
+    },
+    ask: {
+      prompt:
+        'أجب عن السؤال في نهاية هذه الرسالة اعتماداً على ما هو ظاهر فقط. جملة قصيرة. إذا لم تجد الصورة جواباً، فأجب: لا شيء',
+      system:
+        'أجب اعتماداً على ما هو ظاهر فقط. إذا لم تجد الصورة جواباً للسؤال، فأجب بكلمة واحدة: لا شيء',
+    },
+  },
+  tr: {
+    guide: {
+      prompt:
+        'Sahneyi tek bir kısa cümleyle anlat: ana nesneler ve kişinin çevresinde nerede oldukları.',
+    },
+    read: {
+      prompt:
+        'Büyük ve net okunabilen herhangi bir metni yüksek sesle oku (tabela, etiket veya ekran). Yalnızca metni söyle. Okunabilir metin yoksa şu kelimeyi söyle: yok',
+    },
+    find: {
+      prompt:
+        'En yakın kapıyı veya girişi bul. Tek bir kısa yön cümlesi ver (saat konumu ve mesafe). Yoksa şu kelimeyi söyle: yok',
+    },
+    person: {
+      prompt:
+        'Gördüğün kişileri ve nerede olduklarını bildir (saat konumu, yaklaşık mesafe). Kişi yoksa şu kelimeyi söyle: yok',
+    },
+    social: {
+      prompt:
+        'Bir kişi kullanıcıyla konuşuyor olabilir. Tek bir kısa cümleyle şunları söyle: kaç kişi görünüyor, en yakındaki kişi ne yapıyor ve yüzündeki ifade veya ruh hali nasıl. Kişi yoksa şu kelimeyi söyle: yok',
+    },
+    hazard: {
+      prompt:
+        'YALNIZCA yürüme yolundaki ani bir tehlikeyi bildir (engel, basamak, sıvı, nesne, açık kapı). Tek aceleci kısa cümle. Tehlike yoksa şu kelimeyi söyle: yok',
+      system: 'Tehlike yoksa tek kelimeyle yanıt ver: yok',
+    },
+    ask: {
+      prompt:
+        'Bu mesajın sonundaki soruyu yalnızca görünenlere dayanarak yanıtla. Tek kısa cümle. Görüntü soruyu yanıtlamıyorsa şu kelimeyi söyle: yok',
+      system:
+        'Yalnızca görünenlere dayanarak yanıtla. Görüntü soruyu yanıtlamıyorsa tek kelimeyle yanıt ver: yok',
+    },
+  },
+};
+
+/** `ask` with no question typed yet: what the model should do with the frame. */
+const ASK_FALLBACK: Record<SpokenLanguage, string> = {
+  en: 'Describe anything in view that answers an everyday question: objects and their state, colour, or position.',
+  de: 'Beschreibe alles im Bild, das eine alltägliche Frage beantwortet: Objekte und ihr Zustand, Farbe oder Position.',
+  ar: 'صف أي شيء ظاهر يجيب عن سؤال يومي: الأشياء وحالتها أو لونها أو موقعها.',
+  tr: 'Sıradan bir soruyu yanıtlayan herhangi bir şeyi anlat: nesneler ve durumları, renkleri veya konumları.',
+};
+
+export interface ModeSpec {
+  /** If true, the returned text is checked against the "nothing to report" words and may be silent. */
   canBeSilent: boolean;
   /** Short label for the UI. */
   label: string;
   /** Speech urgency for this mode. */
   priority: Priority;
-  /** Extra system rules appended for this mode. */
-  system?: string;
   /**
    * Keyboard key that selects this mode during a live run. Declared here so
    * that adding a mode cannot leave the key map, the help text and the tab
@@ -53,8 +223,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     label: 'Describe scene',
     canBeSilent: false,
     priority: 'normal',
-    prompt:
-      'Describe the scene in one short sentence: the main objects and where they are around the person.',
   },
   read: {
     key: 'r',
@@ -62,8 +230,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     label: 'Read text',
     canBeSilent: true,
     priority: 'normal',
-    prompt:
-      'Read aloud any large, clearly legible text (a sign, label, or screen). Say ONLY the text. If no readable text, say: none',
   },
   find: {
     key: 'f',
@@ -71,8 +237,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     label: 'Find door',
     canBeSilent: true,
     priority: 'normal',
-    prompt:
-      'Locate the nearest doorway or entrance. Give one short direction sentence (clock position + distance). If none, say: none',
   },
   person: {
     key: 'p',
@@ -80,8 +244,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     label: 'Find person',
     canBeSilent: true,
     priority: 'normal',
-    prompt:
-      'Report any person you can see and where they are (clock position, approximate distance). If no people, say: none',
   },
   social: {
     key: 's',
@@ -91,8 +253,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     priority: 'normal',
     // Social context a blind user cannot get from sound: who is there, what
     // they are doing, and the facial expression / mood that carries tone.
-    prompt:
-      'A person may be talking to the user. In one short sentence say: how many people are visible, what the closest person is doing, and their apparent expression or mood. If no people, say: none',
   },
   hazard: {
     key: 'h',
@@ -100,9 +260,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     label: 'Hazards',
     canBeSilent: true,
     priority: 'high',
-    system: 'When there is no hazard, reply with the single word: none',
-    prompt:
-      'Report ONLY an immediate walking hazard in the path (obstacle, step, liquid, object, open door). One urgent short sentence. If none, say: none',
   },
   ask: {
     key: 'a',
@@ -113,10 +270,6 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     // The one mode whose prompt the user supplies (--question). The fixed
     // frame below teaches the "not in view -> none" contract so a question
     // with no visible answer stays silent instead of being guessed.
-    system:
-      'Answer only from what is visible. If the image does not answer the question, reply with the single word: none',
-    prompt:
-      'Answer the question at the end of this message using only what is visible. One short sentence. If the image does not answer it, say: none',
   },
 };
 
@@ -146,82 +299,295 @@ export function isAssistMode(value: unknown): value is AssistMode {
 }
 
 /**
- * The user-turn prompt for a mode. `ask` is the one mode whose prompt is not
- * fixed: the user supplies the question (--question, or typed at runtime).
+ * The user-turn prompt for a mode, in `lang`. `ask` is the one mode whose
+ * prompt is not fixed: the user supplies the question (--question, or typed at
+ * runtime). An empty question falls back to that language's open ask.
  */
-export function resolvePrompt(mode: AssistMode, question: string): string {
+export function resolvePrompt(mode: AssistMode, question: string, lang: SpokenLanguage): string {
   if (mode === 'ask') {
-    const q = question.trim();
-    return (
-      q ||
-      'Describe anything in view that answers an everyday question: objects and their state, colour, or position.'
-    );
+    return question.trim() || ASK_FALLBACK[lang];
   }
-  return MODES[mode].prompt;
-}
-
-export function systemPrompt(mode: AssistMode): string {
-  const extra = MODES[mode].system;
-  return extra ? `${SYSTEM}\n${extra}` : SYSTEM;
+  return TEXTS[lang][mode].prompt;
 }
 
 /**
- * A bare non-answer ("none", "nothing", …). Even `guide` can produce one when
- * the model gives up (dark frame, blur), and speaking the word "none" at a
- * blind user is useless, so this is filtered in every mode.
+ * The system prompt for a mode in `lang`: the shared English safety rules,
+ * this language's answer rules, and this mode's extra rules.
+ *
+ * The English block is byte-identical for every language on purpose (see the
+ * header). Only the modes with extra rules get a distinct system prompt, so
+ * `engine.test.ts`, which recovers a request's mode from it, maps the other
+ * modes onto `guide`.
  */
-export function isBareNone(text: string): boolean {
-  const t = text
-    .toLowerCase()
-    .replace(/[^a-z ]/g, '')
-    .replace(/\s+/g, ' ')
+export function systemPrompt(mode: AssistMode, lang: SpokenLanguage): string {
+  const parts = [SYSTEM, LANG_RULES[lang]];
+  const extra = TEXTS[lang][mode].system;
+  if (extra) parts.push(extra);
+  return parts.join('\n');
+}
+
+/**
+ * What a model answers when it has nothing to report. One set per language:
+ * matching only the English word would speak the foreign equivalent out loud.
+ * These must stay in step with the sentinel word each prompt names in
+ * `LANG_RULES`.
+ */
+const NONE_WORDS: Record<SpokenLanguage, readonly string[]> = {
+  en: ['none', 'nothing', 'no', 'nil', 'nope', 'nada'],
+  de: ['nichts', 'keins', 'keine', 'kein', 'nein'],
+  ar: ['لا شيء', 'لا شئ', 'لا يوجد', 'لا احد', 'لا'],
+  tr: ['yok', 'yoktur', 'hiç', 'hiçbir', 'bir'],
+};
+
+/**
+ * Whole answers that mean "there is nothing here". Matched against the folded
+ * answer with the "I see / on the table" frame removed, so they anchor at the
+ * start. `` is avoided everywhere: it is defined on ASCII word characters,
+ * so it silently fails after Arabic letters.
+ */
+const NOTHING_PHRASES: Record<SpokenLanguage, readonly RegExp[]> = {
+  en: [
+    /^no (readable |visible |legible )?(text|sign|doors?|people|person|hazards?|obstacles?|steps?)( to (see|read))?(\s|$)/,
+    /^there (is|are) nothing( here| visible| in (the )?(frame|view|image))?(\s|$)/,
+    /^nothing (here|visible|in (the )?(frame|view|image))|(to read|to see)(\s|$)/,
+    // qwen truncates "no text" into this often enough to keep matching it.
+    /^no ne(\s|$)/,
+  ],
+  de: [
+    // The noun carries the case, so it is followed by an optional inflected
+    // adjective ("kein lesbarer Text") and by the plural it actually takes.
+    /^(kein[emrs]?|keinerlei) ((gut|klar|deutlich|lesbar|sichtbar|gross|groß)[a-zäöüß]* )*(text(e|en)?|schrift(en)?|schild(er)?|t[üu]r(en)?|eingang([äa]nge)?|objekt(e)?|hindernis(se)?|stufe(n)?|gefahr(en)?|stufe(n)?|mensch(en)?|person(en)?)(\s|$)/i,
+    /^(da|hier|im bild|auf dem bild|im rahmen) (ist|sind|war|befindet sich) (ja )?(gar )?nichts(\s|$)/i,
+    /^(aktuell|zurzeit|momentan|gerade) (ist )?nichts(\s|$)/i,
+    /^(keine|kein) (antwort|angabe)(\s|$)/i,
+  ],
+  ar: [
+    /^(لا شيء|لا شئ|لا احد|لا يوجد( شيء)?|لا توجد( شيء)?|ليست هناك|ليس هناك)(\s|$)/u,
+    /^لا (يوجد |توجد )?[^ ]*(نص|كتابه|لافت|باب|ابواب|مدخل|شخص|اشخاص|خطر|عائق|درج|سلم)[^ ]*(\s|$)/u,
+    /^(الكادر|الصوره|المشهد) (فارغ|مظلم|مظلمه|معتم)(\s|$)/u,
+  ],
+  tr: [
+    /^(herhangi bir |bir |hiçbir |hiç )?(şey|kimse|kapı|merdiven|basamak|engel|tehlike|metin|yazı|nesne|obje|insan|kişi)( yok| bulunmuyor| görünmüyor| göremiyorum)(\s|$)/i,
+    // Without the verb, "nothing" / "nobody" on its own is still a refusal.
+    /^(hiç( bir)? )?(şey|kimse|nesne)(\s|$)/i,
+    /^(masa|oda|cadde|sokak|görüntü|kare) (boş|karanlık)(\s|$)/i,
+  ],
+};
+
+/**
+ * "I cannot see / read / tell" answers. They are only silence while they are
+ * short: "I cannot see a menu but there is a kettle behind you" carries real
+ * information, so a longer answer is spoken.
+ */
+const CANNOT_PHRASES: Record<SpokenLanguage, readonly RegExp[]> = {
+  en: [/^(i )?(cannot|can'?t|don'?t|do not) (see|tell|determine|make out|read|say)(\s|$)/],
+  de: [/^(ich )?kann (leider )?(es )?(nicht|nichts|keine|keinen|kein)(\s|$)/i],
+  ar: [/^(لا اعرف|لا استطيع|لا يمكنني|غير قادر|لا يبدو|غير واضح)(\s|$)/u],
+  tr: [/^(göremiyorum|goremıyorum|bilmiyorum|okuyamıyorum|net değil|belli değil)(\s|$)/i],
+};
+
+/** Above this word count a "cannot" answer is treated as detail, not silence. */
+const CANNOT_MAX_WORDS = 8;
+
+const ARABIC_DIACRITICS = /[\u064B-\u0652\u0670\u0640]/gu;
+
+/**
+ * A answer into the form every matcher above expects: trimmed, single-spaced,
+ * lower-cased. Arabic additionally loses its vowel marks and the alif / ta
+ * marbuta / final ya spellings that models mix, which no regex can cover twice.
+ */
+export function foldArabic(text: string): string {
+  return fold(text, 'ar');
+}
+
+function fold(text: string, lang: SpokenLanguage): string {
+  const t = text.trim().replace(/\s+/gu, ' ').toLowerCase();
+  if (lang !== 'ar') return t;
+  return t
+    .replace(ARABIC_DIACRITICS, '')
+    .replace(/[أإآٱ]/gu, 'ا')
+    .replace(/ة/gu, 'ه')
+    .replace(/ى/gu, 'ي');
+}
+
+/**
+ * Arabic as it is written and spoken: the vowel marks stay, because the voice
+ * needs them. Tatweel is a decorative join that stands for no sound, and a
+ * vowel mark with no letter in front of it belongs to no letter, so both go.
+ */
+export function writeArabic(text: string): string {
+  return text
+    .replace(/\u0640/gu, '')
+    .replace(/(?<![\p{L}\p{M}])[\u064B-\u0652\u0670]+/gu, '')
     .trim();
-  if (t === 'none' || t === 'no' || t === 'nothing' || t === 'no text' || t === 'no ne')
-    return true;
-  if (t === 'theres nothing' || t === 'there is nothing' || t === 'there is nothing here')
-    return true;
-  // "none" only means "nothing" when it is the whole answer; "none of the doors
-  // are open, one is on the left" carries real information and must be spoken.
-  return /^none\b/.test(t) && t.split(' ').length <= 3;
+}
+
+/**
+ * Letters whose several spellings `fold()` merges. A matcher written from a
+ * folded word has to accept every spelling that was merged, and a vowel mark
+ * after every letter, since the answer it now runs on still carries them.
+ */
+const AR_FOLDED_LETTERS: Record<string, string> = {
+  ا: '[أإآٱا]',
+  ه: '[هة]',
+  ي: '[يى]',
+};
+const AR_MARK_RUN = '[\\u064B-\\u0652\\u0670]*';
+
+/** One folded Arabic word as a pattern that also matches its voweled text. */
+function arFoldedWord(folded: string): string {
+  let source = '';
+  for (const ch of folded) {
+    if (ch === ' ') source += '\\s+';
+    else source += (AR_FOLDED_LETTERS[ch] ?? ch) + AR_MARK_RUN;
+  }
+  return source;
+}
+
+/**
+ * Openers the model puts in front of the answer, written in the folded
+ * spelling: the framing, and first-person verbs that would be nonsense spoken
+ * at a blind user ("I'm sitting in a chair"). Turkish marks the person with a
+ * suffix rather than a leading word, so it has no first-person rule.
+ */
+const AR_FRAME_OPENERS = [
+  'اري',
+  'اشاهد',
+  'في الصوره',
+  'الصوره تظهر',
+  'الصوره تحتوي',
+  'الصوره فيها',
+  'يوجد هناك',
+  'هناك',
+  'يوجد',
+];
+/** First-person verbs; the stem alone is enough to recognise them. */
+const AR_FRAME_SUBJECTS = [
+  'جالس',
+  'واقف',
+  'مستلق',
+  'امسك',
+  'ارتدي',
+  'ابتسم',
+  'انظر',
+  'اتحدث',
+  'امشي',
+  'اقرا',
+  'اظهر',
+];
+
+/**
+ * The Arabic rules, built from the folded tables: every letter of every word
+ * also accepts its other spellings and any vowel mark, since the text they now
+ * run on is the answer as written, marks included. `\b` is not used anywhere —
+ * it is defined on ASCII word characters and fails after an Arabic letter.
+ */
+const AR_FRAME_PREFIXES: readonly RegExp[] = [
+  new RegExp(`^(?:${AR_FRAME_OPENERS.map(arFoldedWord).join('|')})\\s+`, 'u'),
+  // "I am" plus a scene verb. The stem is followed by whatever suffix and
+  // marks the word carries, up to the end of that word.
+  new RegExp(
+    `^${arFoldedWord('انا')}\\s+(?=(?:${AR_FRAME_SUBJECTS.map(arFoldedWord).join('|')})[\\p{L}\\p{M}]*(?![\\p{L}\\p{M}]))`,
+    'u',
+  ),
+];
+
+/**
+ * Openers a model puts in front of the answer: the "I see / the image shows"
+ * framing, and first-person verbs that would be nonsense spoken at a blind
+ * user ("I'm sitting in a chair"). Turkish marks the person with a suffix
+ * rather than a leading word, so it has no first-person rule.
+ */
+const FRAME_PREFIXES: Record<SpokenLanguage, readonly RegExp[]> = {
+  en: [
+    /^(i can see|i see|the (image|photo|picture|frame) (shows|depicts|contains)|there (is|are|seems to be|appears to be))\s+(that\s+)?/i,
+    /^(?:i(?:['’]m|\s+am)|it(?:['’]s|\s+is))\s+(?=(?:sit|stand|li|lean|hold|wear|smil|look|talk|walk|pos|kneel|crouch|bend|read|show|sat|stoo|held|wore)[a-z]*(\b|\s))/i,
+  ],
+  de: [
+    /^(?:ich (?:sehe|erkenne|entdecke)|das bild (?:zeigt|enthält)|im bild (?:ist|sieht man)|es gibt|hier (?:ist|gibt es))\s+(?:dass\s+)?/i,
+    /^ich\s+(?=(?:sitze|stehe|liege|lehne|halte|trage|lächle|schaue|spreche|gehe|knie|beuge|lese|zeige|saß|stand|hielt|schrieb)\b)/i,
+  ],
+  ar: AR_FRAME_PREFIXES,
+  tr: [/^(?:görüyorum|görüntüde|resimde|şunu görüyorum|burada)\s+/i],
+};
+
+/** Sentence-final punctuation, including the Arabic comma and question mark. */
+const TRAILING_PUNCT = /[.!?…،؛:;؟]+$/u;
+
+function stripFrame(text: string, lang: SpokenLanguage): string {
+  let t = fold(text, lang).replace(TRAILING_PUNCT, '');
+  for (const re of FRAME_PREFIXES[lang]) {
+    t = t.replace(re, '').trim();
+  }
+  return t;
+}
+
+function isRefusal(text: string, lang: SpokenLanguage): boolean {
+  const t = fold(text, lang).replace(TRAILING_PUNCT, '');
+  if (!t) return true;
+  const words = NONE_WORDS[lang];
+  if (words.includes(t)) return true;
+  // "no no" / "yok yok": the same refusal repeated is still just a refusal.
+  const parts = t.split(' ');
+  if (parts.length > 1 && parts.every((w) => words.includes(w))) return true;
+  if (NOTHING_PHRASES[lang].some((re) => re.test(t))) return true;
+  return parts.length <= CANNOT_MAX_WORDS && CANNOT_PHRASES[lang].some((re) => re.test(t));
+}
+
+/**
+ * A bare non-answer ("none", "nichts", "لا شيء", "yok"). Even `guide` can
+ * produce one when the model gives up (dark frame, blur), and speaking the
+ * word for "nothing" at a blind user is useless, so this is filtered in every
+ * mode. Distinct from `isNone()`, which also accepts a whole sentence that
+ * reports nothing: a sentence may still be worth speaking, a bare refusal
+ * never is.
+ */
+export function isBareNone(text: string, lang: SpokenLanguage): boolean {
+  const t = fold(text, lang)
+    .replace(/[.,!?:;"'’”„`.]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (isRefusal(t, lang)) return true;
+  // A truncated refusal stem only means "nothing" when it is the whole answer:
+  // "none of the doors are open, one is on the left" carries real information.
+  const words = t.split(' ');
+  if (words.length > 3) return false;
+  const stems = NONE_WORDS[lang];
+  return words.every((w) => stems.some((word) => word.startsWith(w) && w.length >= 2));
 }
 
 /** True when the model signalled "nothing to report" for a silent-capable mode. */
-export function isNone(text: string): boolean {
-  if (isBareNone(text)) return true;
-  const t = text
-    .toLowerCase()
-    .replace(/[^a-z ]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (/^no (readable )?(text|doors?|people|person|hazards?|obstacles?)\b/.test(t)) return true;
-  // `ask` answers that the thing simply is not in view — a legitimate silence.
-  return /^(i )?cannot|can'?t (see|tell|determine)/.test(t) && t.split(' ').length <= 8;
+export function isNone(text: string, lang: SpokenLanguage): boolean {
+  if (isBareNone(text, lang)) return true;
+  const framed = stripFrame(text, lang);
+  return !framed || isRefusal(framed, lang);
 }
 
 /**
- * Clean model output for speech: strip markdown, quotes, preamble like
- * "I see" / "The image shows", collapse whitespace.
+ * Clean model output for speech: strip markdown, quotes and the framing a
+ * model adds around the answer ("I see", "The image shows", first-person
+ * verbs), collapse whitespace, and capitalise the first letter where the
+ * language uses case.
  */
-export function normalize(raw: string): string {
+export function normalize(raw: string, lang: SpokenLanguage): string {
   // Trim *before* removing the quotes: models pad their answer with newlines,
   // and a quote after that whitespace is still framing, not part of the scene.
   let t = raw
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/[*_#`>]/g, '')
+    .replace(/[\r\n]+/gu, ' ')
+    .replace(/[*_#`>]/gu, '')
     .trim()
-    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .replace(/^["'“”]+|["’“”]+$/gu, '')
     .trim();
-  // Strip the "viewing a photo" framing. Instruct variants sometimes slip into
-  // first person ("i'm sitting in a chair"), which would be nonsense spoken at a
-  // blind user, so a leading first-person verb goes too.
-  t = t.replace(
-    /^(i can see|i see|the (image|photo|picture|frame) (shows|depicts|contains)|there (is|are|seems to be|appears to be))\s+(that\s+)?/i,
-    '',
-  );
-  const FIRST_PERSON =
-    /^(?:i(?:['’]m|\s+am)?|it(?:['’]s|\s+is))\s+(?=(?:sit|stand|li|lean|hold|wear|smil|look|talk|walk|pos|kneel|crouch|bend|read|show|sat|stoo|held|wore)[a-z]*\b)/i;
-  t = t.replace(FIRST_PERSON, '');
-  t = t.replace(/\s+/g, ' ').trim();
-  if (t) t = t.charAt(0).toUpperCase() + t.slice(1);
+  // The vowel marks survive into the answer: the voice needs them to pronounce
+  // the sentence. Only the things that stand for no sound are dropped, and
+  // that happens after the openers are stripped, which match through the marks.
+  for (const re of FRAME_PREFIXES[lang]) {
+    t = t.replace(re, '');
+  }
+  t = t.replace(/\s+/gu, ' ').trim();
+  if (lang === 'ar') t = writeArabic(t);
+  // Capitalising helps Latin-script TTS mark the start of a sentence. Arabic
+  // has no case, and Turkish maps i -> İ, so other languages are left alone.
+  if (t && (lang === 'en' || lang === 'de')) t = t.charAt(0).toUpperCase() + t.slice(1);
   return t;
 }

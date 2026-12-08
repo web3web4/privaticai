@@ -6,11 +6,12 @@
  * releases the camera if the server is stopped with Ctrl-C or `kill`.
  */
 
-import { installShutdown } from './server/shutdown';
-
-export function register(): void {
-  // Edge runtimes have no process signals to hook, and dev hot-reload must not
-  // stack listeners -- installShutdown() guards both.
+export async function register(): Promise<void> {
+  // Edge runtimes have no process signals to hook. The import is dynamic so the
+  // Edge compile of this file never reaches the Node-only engine; a static
+  // import is bundled for Edge even when this guard returns first.
   if (process.env.NEXT_RUNTIME && process.env.NEXT_RUNTIME !== 'nodejs') return;
+  // Dev hot-reload must not stack listeners -- installShutdown() guards that.
+  const { installShutdown } = await import('./server/shutdown');
   installShutdown();
 }

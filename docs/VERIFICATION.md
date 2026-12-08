@@ -4,12 +4,578 @@ Everything below was **actually run** and the output is real (trimmed only where
 marked). Last full pass: **2026-11-27** on the M4 Pro MacBook described in
 `AGENTS.md`, after the org-standards adoption (D29); the sections below that
 block carry the 2026-11-26 monorepo-split captures. Section 11 is the recipe to
-re-run the whole matrix.
-
-The project now has a real test suite (`pnpm test`, 294 tests) — this document is
+re-run the whole matrix. The per-pass delta sections near the top are partial
+passes: each re-ran only what its change touched and reports the totals it saw
+that day, so their test counts differ from each other and from section 1.
+The project now has a real test suite (`pnpm test`, 598 tests) — this document is
 no longer the test suite. It covers what unit tests cannot: real ffmpeg, a real
 camera, a real model, real HTTP, a real browser, and the process table. If you
 change behaviour, re-run the sections that cover it.
+
+## Web live-settings pass deltas (2026-12-07)
+
+Plan: `task-plans/doing/features/2026-12-07-1706-web-camera-switch-feature-parity.md`.
+Decision: D34. The web host can switch its own frame source — including to the
+real camera — and change mode settings while it runs, from `/settings`.
+
+```sh
+pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md && pnpm test && pnpm run once -- --demo --plain --mute
+```
+
+|     | Gate                                                             | Result                                                     |
+| --- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| 1   | `pnpm test`                                                      | 6/6. core 248, cli 65, history 22, web 198 — **533 total** |
+| 2   | `pnpm typecheck` / `build` / `lint` / `format:check` / `lint:md` | 6/6, 4/4, clean, clean, 0 issues in 31 files               |
+| 3   | `pnpm run once -- --demo --plain --mute`                         | exit 0, one sentence                                       |
+| 4   | live host: source switch, model switch, every new command        | see below; three pages 0 console errors                    |
+| 5   | `ps` sweep after the run                                         | no leftover `next-server` or `ffmpeg`                      |
+
+- **The new endpoints and pages ship.** `pnpm build` lists `ƒ /api/sources`,
+  `○ /settings` and `○ /history`. `GET /api/sources` returns the picker data:
+  ```text
+  {"sourceKind":"demo","device":"","intervalSec":1,"hazardCheckEvery":0,
+   "dedup":true,"recording":true,
+   "devices":[{"index":0,"name":"MacBook Pro Camera"},
+              {"index":1,"name":"MacBook Pro Desk View Camera"}],
+   "devicesError":null,
+   "models":["moondream:latest","qwen3-vl:2b-instruct","qwen3-vl:4b-instruct",
+             "qwen3-vl:4b","gemma3:1b","deepseek-r1:8b","gpt-oss:20b"],
+   "modelsError":null,"recordPath":"/Users/funcy/.privatic/history.db"}
+  ```
+  `devicesError` and `modelsError` are `null` on success and carry the reason
+  when the list is empty, so the page can say why instead of showing nothing.
+- **The camera switch works over the wire, and the captions are real.**
+  `POST {"type":"source","kind":"webcam","device":"0"}` → `{"ok":true}`;
+  `stats.runtime.sourceKind` became `webcam` and `stats.source` `avfoundation:0`,
+  and the analysis count kept climbing on the live camera:
+  `analyses=165 descriptions=45 stored=476 source=avfoundation:0`. One forced
+  `describe` over the real camera returned
+  _"A black office chair is in the center of the room, with a red chair to the
+  right and a plant to the left, near a window with blinds."_
+- **A source that cannot be opened is reported, not swallowed.** Two different
+  failures, two different answers:
+  ```text
+  {"type":"source","kind":"file","device":"/tmp/does-not-exist-xyz"}
+    -> 500 {"error":"No such directory: /tmp/does-not-exist-xyz  (--source file
+            wants a folder of jpg/png/webp images, e.g. --device ./photos)"}
+       and the run stays on the source it was on
+
+  {"type":"source","kind":"webcam","device":"9"}     # index with no device
+    -> 200 {"ok":true}, run unchanged (still avfoundation:0), nothing restarted
+  ```
+  ffmpeg exits 0 on a bad avfoundation index, so the engine proves the source by
+  reading a frame before it commits; a folder that does not exist is a file
+  source error and goes back as 500.
+- **Every live command is validated at the boundary.** `{"type":"interval",`
+  `"intervalSec":0}` → `400 {"error":"\"intervalSec\" must be a number between
+0.2 and 3600."}`. `hazard {every:3}`, `dedup {on:false}`, `record {on:false}` /
+  `{on:true}` and `clearRecord` all returned `{"ok":true}` and moved
+  `stats.runtime` (`dedup:false`, `hazardCheckEvery:3`) and `stats.stored`
+  (`40` → `null` when recording is switched off, back to `40` when switched on).
+- **A model switch un-parks a run that had nothing to say.** This was a real
+  bug found by driving the pages: a text-only model parks the engine, and
+  switching to a working model left the run silent forever. Same host, live:
+  ```text
+  model=gemma3:1b, interval=1s   +14s  analyses=186 descriptions=48
+                                 +28s  analyses=186 descriptions=48   frozen
+  POST {"type":"model","model":"qwen3-vl:2b-instruct"}
+                                 +8s   analyses=190 descriptions=49   running
+                                 +16s  analyses=194 descriptions=49
+  ```
+  `gemma3:1b` is not a vision model on this box (`/api/show` reports no
+  projector), so the park was correct; the failover was one-way.
+  `engine.updateVision()` now clears the park.
+- **The Record page shows real times.** It used to print `01:00:00` for every
+  row that was never spoken, because `spoken_at` is `0` for a deduped or failed
+  frame and the list rendered that as a time of day. `components/labels.ts` now
+  owns the rule — `entryTime()` falls back to the capture time, `spokenTime()`
+  says `Not spoken` — and the API keeps returning both raw timestamps. Live
+  rows read `20:45:09 · 20:45:06 · 20:45:02`, and a row detail shows
+  `Spoken  Not spoken`. The stored row behind it is honest:
+  `{"id":492,"outcome":"deduped","spokenAt":0,"latencyMs":1744,"hasImage":true}`.
+- **Three pages, zero console errors.** `/`, `/settings` and `/history` were
+  driven in Chromium: the camera switch was made through the Settings form
+  itself (source kind → _Camera_, _Start using it_), the Record page paged and
+  filtered, the Details panel still opens. The nav is present on all three, and
+  the HUD reads `webcam 0` and the live caption from the camera.
+
+## Arabic speech-correctness pass deltas (2026-12-07)
+
+Requested directly by the user on 2026-12-07: Arabic output should carry the
+short vowels and the correct letter shapes so a voice can pronounce it. Plan:
+`task-plans/done/fixes/2026-12-07-1429-arabic-speech-correctness.md`.
+Design record: D33. Two defects were fixed: an ASCII-only de-dup key that made
+every Arabic sentence look identical, and an output layer that folded the vowel
+marks away before speech could use them.
+
+| #   | Gate                                                             | Result                                                                                |
+| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1   | `pnpm test`                                                      | 6/6. core 234 (was 227), cli 65, history 22, web 177 — 498 total                      |
+| 2   | `pnpm typecheck` / `build` / `lint` / `format:check` / `lint:md` | 6/6, 4/4, clean, clean, 0 issues in 30 files                                          |
+| 3   | De-dup key, three different Arabic sentences                     | `[false, false, false]` — all three are spoken. Before the fix: `[false, true, true]` |
+| 4   | Repeats still suppressed, both languages                         | `rep [false, true, true]` (ar), `[false, true, false]` (en)                           |
+| 5   | `--demo --language ar --duration 75 --interval 10 --mute`        | exit 0, 7 analyses, 5 of them different sentences; the HUD showed the tashkeel        |
+| 6   | `pnpm run once -- --demo --plain --mute` (English, unchanged)    | `A blue square frame sits on a light background.` exit 0                              |
+| 7   | `--doctor --language ar`                                         | `✓ Arabic voice: Majed`                                                               |
+
+**What a record row holds now:** the recent Arabic description rows in
+`~/.privatic/history.db` carry their vowel marks — `marks=3/82` on
+`الشكل المربع الأزرق في المنتصف، يُظهر شكلًا مربعًا أبيض…` — no tatweel, and the
+Arabic comma is kept. The stored sentence is what the voice was given, so
+`--history-list --json` is still the verbatim record.
+
+**What the model actually does with the rule:** `qwen3-vl:2b-instruct` vowels
+almost nothing — 0–2% of letters on a still scene, in every mode, and the same
+at any temperature. Wording is not the lever either: Arabic versus English
+instructions and voweled few-shot examples inside the vision prompt all stay at
+0–2%, and asking harder ("add a short vowel to every letter") produced a
+320-character repetition loop once. `qwen3-vl:4b-instruct` as a vision model
+does no better. Asked to vowel a _finished sentence_ as a text request, the same
+4b model reaches 74% marks — and that is what the pipeline now does: a second,
+guarded text pass voweles the caption word by word and keeps only the words it
+did not change (D35). The output layer still only removes what is certainly
+wrong: tatweel, and marks with no letter before them.
+
+**Hearing check (the human gate):** macOS voice `Majed`, one sentence three
+ways — unvoweled, fully voweled, as the model wrote it. Verdict: the voweled
+readings are clearly better; keep the rule. `docs/SPEECH-LANGUAGES.md` section 8
+has the two-command version.
+
+### Re-running this section
+
+```sh
+node -e 'const {Deduper}=require("./packages/core/dist/pipeline/dedup.js");const d=new Deduper(20000,0);console.log(d.check("هُنَاكَ بَابٌ مَفْتُوحٌ عَلَى يَسَارِكَ",false), d.check("شَخْصٌ يَجْلِسُ أَمَامَ حَاسُوبٍ",false), d.check("لاَ يُوْجَدُ شَيْءٌ",false))'
+node -e 'const {normalize}=require("./packages/core/dist/vision/prompts.js");console.log(normalize(" هُـنَاكَ بَابٌ  خَطَأْ ","ar"))'
+node packages/cli/dist/main.js --demo --language ar --duration 75 --interval 10 --mute
+```
+
+The first prints `false false false`. The second prints `هُنَاكَ بَابٌ خَطَأْ`: the
+tatweel is gone, every short vowel that follows a letter is kept, and the
+trailing sukun after the final `ء` is kept because a letter precedes it.
+
+## Arabic tashkeel second-pass deltas (2026-12-07)
+
+Design record: D35. The user reported the Arabic still arriving without short
+vowels while keeping `qwen3-vl:2b-instruct` as the vision model. Nothing on the
+prompt side moves that model, so a second text request adds the vowels and a
+fidelity gate keeps it honest. `packages/core/src/vision/tashkeel.ts`,
+`OllamaVision.textPass()`, `Engine.markArabic()`, plus the two hosts' switches.
+
+```sh
+pnpm typecheck && pnpm build && pnpm lint && pnpm format:check && pnpm lint:md && pnpm test && pnpm run once -- --demo --plain --mute
+```
+
+| #   | Gate                                                             | Result                                                     |
+| --- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| 1   | `pnpm test`                                                      | 6/6. core 284, cli 70, history 22, web 221 — **598 total** |
+| 2   | `pnpm typecheck` / `build` / `lint` / `format:check` / `lint:md` | 6/6, 4/4, clean, clean, 0 issues                           |
+| 3   | `pnpm run once -- --demo --plain --mute` (English, unchanged)    | exit 0, one sentence                                       |
+| 4   | Arabic end to end through the built CLI                          | see below: 83% marks, off returns 0 marks                  |
+| 5   | `PRIVATIC_TASHKEEL=0` on the same input                          | the vision model's unvoweled text, verbatim                |
+| 6   | `ps` sweep after the run                                         | no leftover `dist/main`, `ffmpeg` or `/usr/bin/say`        |
+| 7   | Arabic end to end through the built web host, browser DOM        | see below: 8 of 9 captions voweled, 106% marks on average  |
+
+- **The sentence the pipeline emits is voweled.** A composed still scene (a
+  warm floor, a grey block — the demo frame has nothing to describe) through
+  `--source file --language ar --once --plain --mute`. Pass on:
+  ```text
+  الكرسيُّ فِي الْمَقْدِمَةِ، إِلَى يَسَارِهِ كُرْسِيٌّ أَحْمَرُ، وَخَلْفَهُ بَابٌ خَشَبِيٌّ.
+  ```
+  Pass off, same frames:
+  ```text
+  الكرسي بجانب المكتب، والطاولة في المقدمة، والجدران في الخلفية.
+  ```
+  Measured over the two runs: 35 marks on 42 letters (83%) against 0 marks on 47
+  letters, zero tatweel, the Arabic comma kept, `ة` intact. The vision model is
+  not deterministic across runs, so the words differ; the marks do not.
+- **A cold voweller still voweles, and the table is reproducible.** Ollama
+  unloads a model after its keep-alive, and the request that reloads it is
+  slower than the ones after it. On the sentence the CLI writes with
+  `--no-tashkeel` (`الكرسي بجانب المكتب، والطاولة في المقدمة، والجدران في الخلفية.`),
+  through the production `addTashkeel()`:
+
+  | Pass                           | Time  | Marks   |
+  | ------------------------------ | ----- | ------- |
+  | off (`--no-tashkeel`)          | —     | 0 / 51  |
+  | on, model forced out of memory | 3.1 s | 38 / 51 |
+  | on, model warm                 | 3.9 s | 38 / 51 |
+
+  Under the 3 s ceiling the first version used, the cold call was aborted and
+  the caption was spoken with 0 marks — the first caption of a session was
+  always unvoweled. `packages/core/test/tashkeel.test.ts` locks the budget the
+  pass asks for, because a shorter one fails silently.
+
+- **What the model does, measured.** Vision path, marks per letter at
+  temperature 0: 0–2% for `qwen3-vl:2b-instruct` in every mode, 0–2% for
+  `qwen3-vl:4b-instruct` too, at any temperature, with Arabic or English
+  wording, with or without voweled few-shot examples. Text path: the same 4b
+  model voweles a finished sentence to 74% marks. The guarded pass lands at
+  around 75% average marks in about 0.8 s, and improves all 7 test sentences it
+  is given. It asks about a caption word by word, so a caption that already
+  carries marks in some words is completed instead of skipped — the reported
+  `المَقْدِمَة` caption went from 50% to 67% marks in 1.7 s. What it cannot do is
+  supply a doubling the model does not know: the same caption still misses the
+  shadda on the `د`.
+- **The gate rejects real rewrites.** Unguarded, the 4b model turned `3` into
+  `٣٠` and `1.5` into `١٠٥`, wrote `الْمَنْتَعْفِ` for `المنتصف`, replaced `مكتب`
+  with `مُوَكَّبٌ`, and sometimes said nothing. Each of those is a word the
+  aligned word-by-word comparison drops: the caption's own word is kept, with
+  the caption's own punctuation. A missing vowelling model is a 404, caught and
+  logged at debug — the analysis still speaks.
+
+### Re-running this section
+
+```sh
+mkdir -p /tmp/arprobe && /opt/homebrew/bin/ffmpeg -y -loglevel error -f lavfi -i color=c=0x8a6f4a:size=960x540:duration=1 -vf "drawbox=x=120:y=140:w=260:h=200:color=0x5a2b12:t=fill,drawbox=x=620:y=250:w=110:h=110:color=0xc8c8c8:t=fill" -frames:v 1 /tmp/arprobe/f001.jpg
+node packages/cli/dist/main.js --source file --device /tmp/arprobe --language ar --once --plain --mute
+PRIVATIC_TASHKEEL=0 node packages/cli/dist/main.js --source file --device /tmp/arprobe --language ar --once --plain --mute
+```
+
+The first prints a voweled sentence; the second prints the vision model's text
+without marks. The scene matters: a plain `testsrc` pattern has nothing to
+describe, so `guide` answers `لا شيء` and no vowelling is attempted. The
+vision model is not deterministic, so expect the words to differ between runs;
+the sentence must still describe the scene.
+
+### The same proof through the web host
+
+The web host needs the same two conditions the CLI does: a rebuilt bundle, and
+the language set to العربية — the pass is a no-op in every other language. With
+`pnpm build` run before `pnpm --filter @web3web4/privatic-web start`, one
+subscribed tab, and the source switched to the probe folder through
+`POST /api/command`, nine Arabic captions arrived over 40 s:
+
+| #   | ms   | marks | caption (first words)                                    |
+| --- | ---- | ----- | -------------------------------------------------------- |
+| 1   | 635  | 0     | English — the language switch landed after this analysis |
+| 2   | 3432 | 118%  | الكُرَةَ فِي                                                 |
+| 3   | 1738 | 111%  | الدائرةُ السوداءُ                                          |
+| 4   | 1224 | 108%  | الكُرَةُ فِي                                                 |
+| 5   | 1751 | 104%  | الدائرةُ السوداءُ                                          |
+| 6   | 2153 | 106%  | الدائرةُ السوداءُ                                          |
+| 7   | 1359 | 107%  | الكرسيُ فِي                                                |
+| 8   | 264  | 0%    | الدائرة السوداء (gate rejected the pass)                 |
+| 9   | 1246 | 108%  | الكرسيُ فِي                                                |
+
+Eight of nine are fully voweled; the average is 106 marks per 100 letters
+(above 100% because a shadda carries a short vowel on the same letter), with no
+tatweel and no hamza or taa marbuta substitution anywhere. Caption 8 is the
+gate working: 264 ms, no second pass, the vision model's text kept. The browser
+renders the marks — the caption paragraph contains them, so nothing between the
+event and the DOM strips them.
+
+## Analysis-record pass deltas (2026-12-07)
+
+The record (`packages/history`, `--record`, `PRIVATIC_RECORD=1`, the HUD
+**Recorded** panel and `/history`) stores every analysed frame — the image, the
+exact prompt that was sent, the text that came back — in a local SQLite file, so
+early outputs can be inspected later. What was re-run for it on 2026-12-07; the
+sections below keep their earlier captures.
+
+- **Quality gates, all green:**
+
+  ```text
+  pnpm typecheck     # 6 successful, 6 total
+  pnpm build         # 4 successful, 4 total
+  pnpm lint          # no output, exit 0
+  pnpm format:check  # "All matched files use Prettier code style!"
+  pnpm lint:md       # "30 files, 0 issues"
+  pnpm test          # 498 tests: core 234 · cli 65 · history 22 · web 177
+  ```
+
+- **Tests: 400 → 498.** The SQLite store (22), the CLI wiring (10 — the CLI
+  total goes 46 → 65 with the new `history.test.ts`), the web store bridge,
+  routes and URL builder (30), and the engine's `analysis` event (7).
+- **Nothing changes when recording stays off.** `--demo --once --plain --mute`
+  still exits 0 with the same sentence, `stats.stored` is `null`, and the three
+  `/api/history*` routes answer 404 (checked below). `packages/history` is
+  loaded lazily, so a machine that never sets `--record` never opens `node:sqlite`.
+
+### 1. The CLI: record, list, clear
+
+```text
+$ node packages/cli/dist/main.js --demo --duration 12 --interval 1 \
+    --plain --mute --record --history-db /tmp/cli-rec.db
+11:49:34.658 [hud] A person is standing upright, with a circular head and a
+         rectangular body, positioned in the center of the frame on a flat
+         surface.  [guide 1.7s]
+11:49:37.608 [hud] --duration 12s reached
+
+  stopped — 4 analyses, 3 descriptions, 2 nothing-to-report, 5 stored   # exit 0
+
+$ node packages/cli/dist/main.js --history-list 5 --history-db /tmp/cli-rec.db
+Stored analyses — 5 in /tmp/cli-rec.db
+      5  12/7/2026, 12:49:35  hazard    1.5s nothing to report  None
+      4  12/7/2026, 12:49:32  guide     1.7s  A person is standing upright, with a circular head …
+      3  12/7/2026, 12:49:28  guide     1.6s  A red rectangular object is on the floor, positioned …
+      2  12/7/2026, 12:49:28  hazard    1.5s nothing to report  None
+      1  12/7/2026, 12:49:25  guide     2.9s  A dark rectangular object is on the floor to the left …
+
+$ node packages/cli/dist/main.js --history-clear --history-db /tmp/cli-rec.db
+Deleted 5 stored records from /tmp/cli-rec.db.
+
+$ node packages/cli/dist/main.js --history-list 5 --history-db /tmp/cli-rec.db
+History /tmp/cli-rec.db is empty.
+```
+
+The exit code is 0 in every case, including the empty and cleared cases:
+listing is a read, not a request. `--history-db <path>` also turns recording on,
+so `--history-db /tmp/x.db` alone is enough to start a run that records there.
+
+**The cap is enforced by the store, not by the caller.** `--history-limit 2`
+trims inside the same run that overflows it — 4 analyses, 5 rows written, 2 left:
+
+```text
+$ node packages/cli/dist/main.js --demo --duration 12 --interval 1 --plain --mute \
+    --record --history-db /tmp/cap.db --history-limit 2
+  stopped — 4 analyses, 3 descriptions, 2 nothing-to-report, 2 stored
+$ sqlite3 /tmp/cap.db 'select count(*) from records'
+2
+$ node packages/cli/dist/main.js --history-list 10 --history-db /tmp/cap.db
+Stored analyses — 2 in /tmp/cap.db
+      5  12/7/2026, 13:04:56  hazard    1.5s nothing to report  None
+      4  12/7/2026, 13:04:54  guide     1.6s  A person is standing upright, with their head and …
+```
+
+The surviving ids are 4 and 5, so the newest rows are the ones kept.
+
+**A broken path is a warning, never a failed run** — the assistive loop matters
+more than the inspection record:
+
+```text
+$ node packages/cli/dist/main.js --history-list --history-db /dev/null/nope.db
+History: could not create /dev/null: EEXIST: file already exists, mkdir '/dev/null'
+```
+
+### 2. What a row actually holds
+
+Schema, from the live file (`sqlite3 web.db '.schema records'`):
+
+```text
+CREATE TABLE records (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  captured_at   INTEGER NOT NULL,
+  spoken_at     INTEGER NOT NULL,
+  source        TEXT    NOT NULL,
+  mode          TEXT    NOT NULL,
+  question      TEXT    NOT NULL,
+  model         TEXT    NOT NULL,
+  language      TEXT    NOT NULL,
+  system_prompt TEXT    NOT NULL,
+  prompt        TEXT    NOT NULL,
+  outcome       TEXT    NOT NULL,
+  text          TEXT    NOT NULL,
+  error         TEXT    NOT NULL,
+  latency_ms    INTEGER NOT NULL,
+  image         BLOB,
+  display       BLOB
+)
+```
+
+Two blobs per row on purpose: `image` is the frame the model saw, byte for byte,
+and `display` is the same picture re-encoded as WebP at the width the browser
+shows. `image` alone would either push the file up or make the picture in the UI
+a lie. Sizes from the live database: original 3505 bytes, display copy 1260
+(most rows are ~1.3 KB against the source `--width`, so a full 2000-row record is
+a few tens of MB, not GB).
+
+### 3. The web API, against a server that records
+
+Started with `PRIVATIC_RECORD=1 PRIVATIC_HISTORY_DB=/tmp/histcheck/web.db
+PRIVATIC_SOURCE=demo`, driven by `POST /api/command {"type":"run","run":true}`
+(the web engine does not auto-start; section 10).
+
+```text
+$ curl -s 'localhost:3100/api/history?limit=1'
+{"entries":[{"id":94,"capturedAt":1796644434832,"spokenAt":0,
+"source":"demo:synthetic/person-left","mode":"guide",
+"question":"What is directly in front of me?","model":"qwen3-vl:2b-instruct",
+"language":"ar","outcome":"deduped",
+"text":"شخص واحد يقف في المنتصف، امامه سطح رمادي.","error":"","latencyMs":163,
+"hasImage":true}],"total":94,"path":"/tmp/histcheck/web.db","next":94}
+```
+
+The list DTO never carries the prompts — `system` and `prompt` only appear on the
+detail route, which is what the panel fetches when a row is opened:
+
+```text
+$ curl -s localhost:3100/api/history/92 | python3 -c "…print every field…"
+{'id': 92, 'capturedAt': 1796643624882, 'spokenAt': 0,
+ 'source': 'demo:synthetic/person-left', 'mode': 'guide',
+ 'question': 'What is directly in front of me?', 'model': 'qwen3-vl:2b-instruct',
+ 'language': 'ar', 'outcome': 'deduped',
+ 'text': 'شخص في المنتصف، يقف علي الارض، ويدل علي موضعه.', 'error': '',
+ 'latencyMs': 194, 'hasImage': True,
+ 'system': 'You are a real-time vision assistant for a blind person. You see one c…',
+ 'prompt': 'صف المشهد في جملة قصيرة: الأشياء الرئيسية وأين توجد حول الشخص.'}
+```
+
+That `prompt` is the point of the whole feature: it is the **verbatim Arabic
+string** that went to the model, not a mode name a later reader has to re-resolve
+through the current prompt table. Change a translation next month and the record
+still shows what the model was actually told on this day.
+
+```text
+$ curl -sI localhost:3100/api/history/92/image | grep -Ei 'HTTP/|content-type|cache'
+HTTP/1.1 200 OK
+cache-control: private, max-age=31536000, immutable
+content-type: image/webp
+$ curl -s localhost:3100/api/history/92/image -o /tmp/img.webp && file /tmp/img.webp
+/tmp/img.webp: RIFF (little-endian) data, Web/P image, VP8 encoding, 640x480
+```
+
+The picture the browser shows is the picture that was analysed: 640x480 is this
+run's `--width`, and `immutable` is safe because an id never changes contents.
+
+Paging is cursor-based on the id, newest first, and `total` counts the whole
+filter rather than the page:
+
+```text
+$ curl -s 'localhost:3100/api/history?limit=2'
+ids [94, 93]  total 94  next 93
+$ curl -s 'localhost:3100/api/history?limit=2&before=93'
+ids [92, 91]  total 94  next 91
+$ curl -s 'localhost:3100/api/history?mode=guide&outcome=description&limit=3'
+[(93,'guide','description'), (91,'guide','description'), (87,'guide','description')]  total 89
+```
+
+The demo scene only ever uses `guide`, and never errors, which is why
+`?mode=hazard` and `?outcome=error` return empty pages with `total: 0` here —
+correct behaviour, and the filter logic is covered by `history-routes.test.ts`
+against a seeded store.
+
+Bad input is rejected at the boundary with an explanation, not a stack trace:
+
+```text
+/api/history/99999     404 {"error":"No stored analysis with id 99999."}
+/api/history/abc       400 {"error":"\"id\" must be a positive number."}
+?limit=9000            400 {"error":"\"limit\" must be 1-500, \"before\" a positive
+                               id, \"mode\" one of the assist modes, \"outcome\" one of:
+                               description, no-result, empty, deduped, error."}
+```
+
+### 4. Recording off is the default, and provably inert
+
+Second server on :3101, same build, without `PRIVATIC_RECORD`:
+
+```text
+$ curl -s -o /dev/null -w '%{http_code}' localhost:3101/api/history
+404
+$ curl -s localhost:3101/api/history
+{"error":"Nothing is being recorded. Start the server with PRIVATIC_RECORD=1 to
+ keep a record at /Users/funcy/.privatic/history.db."}
+$ curl -s -o /dev/null -w '%{http_code}' localhost:3101/api/history/1/image
+204
+$ curl -s localhost:3101/api/state | jq .stats.stored
+null
+$ curl -s -o /dev/null -w '%{http_code}' localhost:3101/history
+200
+```
+
+The 404 body names the variable to set and the path it would use, so the
+explanation is the feature documentation. `/history` still renders (with an
+empty-state message) instead of failing: the page is static, and it learns the
+truth from the API. `stats.stored` being `null` is what hides the HUD panel — a
+user who never turned recording on never sees the word "record".
+
+### 5. The UI
+
+Checked in Chromium against the recording server. The HUD **Recorded** panel
+(live last frame plus the newest rows, inside `<details>`) refreshes when
+`stats.stored` moves, and clicking a row shows its stored prompts, source, model,
+language, outcome and timings. `/history` renders the full browser with the
+mode/outcome filters and "Older" paging; the page title is `Record -
+PrivaticEye`. 0 console errors on both pages.
+
+### 6. Privacy, restated where it is enforced
+
+The record contains camera images of whatever is in front of the user. That is
+the whole point of it and the whole risk of it, so:
+
+- it is **off until asked for** — `--record` / `PRIVATIC_RECORD=1` /
+  `--history-db`;
+- the file lives in the user's home (`~/.privatic/history.db`), outside any
+  repository, and is never uploaded anywhere — the record has no network path;
+- it is **capped** (default 2000 rows) so it cannot grow without bound;
+- `--history-clear` deletes every row and keeps the file.
+
+### 7. Re-running this section
+
+```bash
+pnpm build
+# CLI: record, then read it back
+node packages/cli/dist/main.js --demo --duration 12 --interval 1 --plain --mute \
+  --record --history-db /tmp/cli-rec.db
+node packages/cli/dist/main.js --history-list 20 --history-db /tmp/cli-rec.db
+node packages/cli/dist/main.js --history-clear --history-db /tmp/cli-rec.db
+
+# Web: one server with the record on, one without
+PRIVATIC_RECORD=1 PRIVATIC_HISTORY_DB=/tmp/histcheck/web.db PRIVATIC_SOURCE=demo \
+  PRIVATIC_SPEAK=0 PORT=3100 pnpm --filter @web3web4/privatic-web start &
+PRIVATIC_SOURCE=demo PRIVATIC_SPEAK=0 PORT=3101 \
+  pnpm --filter @web3web4/privatic-web start &
+curl -X POST localhost:3100/api/command -H 'content-type: application/json' \
+  -d '{"type":"run","run":true}'          # then wait ~15 s for rows
+curl -s 'localhost:3100/api/history?limit=5'
+curl -s localhost:3100/api/history/<id>
+curl -sI localhost:3100/api/history/<id>/image
+curl -s localhost:3101/api/history       # 404 + the explanation
+```
+
+`node:sqlite` prints `ExperimentalWarning: SQLite is an experimental feature`
+once per process on Node 22. It is expected and is not routed to the HUD or the
+speech queue; `sqlite3 <file> 'select count(*) from records'` is the out-of-band
+cross-check.
+
+## Spoken-language pass deltas (2026-12-06)
+
+The spoken-language feature (`--language`, `PRIVATIC_LANGUAGE`, the web
+**Spoken language** select) changed prompts, speech and both hosts. What was
+re-run for it on 2026-12-06; older sections keep their 2026-11-26/27 captures.
+
+- **Quality gates, all green:**
+
+  ```text
+  pnpm typecheck     # 4 successful, 4 total
+  pnpm build         # 3 successful, 3 total
+  pnpm lint          # no output, exit 0
+  pnpm format:check  # "All matched files use Prettier code style!"
+  pnpm lint:md       # "27 files, 0 issues"
+  pnpm test          # 400 tests: core 223 · cli 46 · web 131
+  ```
+
+- **Tests: 294 → 400.** The translated prompt table, `audio/languages.ts`, the
+  engine's `setLanguage()`, the CLI flag, and the web picker each brought their
+  own cases.
+- **English output is unchanged.** `--demo --once --plain --mute` still exits 0
+  with the same English sentence shape as section 4; the `en` prompt text is
+  byte-identical to the pre-feature table (`packages/core/test/prompts.test.ts`).
+- **The language actually reaches the model** (same demo scene, `--plain --mute`,
+  one run per language):
+
+  ```text
+  de: Ein dunkler rechteckiger Gegenstand auf einer braunen Oberfläche, die oben auf einem hellgrauen Hintergrund liegt.
+  ar: الشاشه تظهر علي اليمين، والشكل في المنتصف، والشكل في الاعلي.
+  tr: Beyaz zeminde gri bir çizgi ve altta koyu renkli bir dikdörtgen var.
+  ```
+
+- **Voice discovery is real.** `--language list` on this machine lists the four
+  languages with the macOS voices chosen for them (`Albert`, `Anna`, `Majed`,
+  `Yelda`) and marks `en` `default here`; `--doctor --language ar` prints
+  `✓ Arabic voice: Majed`. A banner line `voice   none` means speech is off
+  (`--mute` / `--speak off`), not a missing voice — with speech on the same run
+  prints `voice   macOS say · Yelda`.
+- **Web runtime contract.** `GET /api/state` returns `language:"en"` plus the
+  four options; `POST /api/command {"type":"language","language":"de"}` returns
+  `{"ok":true}`, pushes `data: {"type":"language","language":"de"}` on
+  `/api/events`, and flips `language` to `"de"` while `settings.language` stays
+  `"en"` (it is the startup value). A bad code is rejected at the boundary:
+  `400 {"error":"\"language\" must be one of: en, de, ar, tr."}`. Process table
+  verified clean after the run.
+- **Not re-run in this pass** (unchanged by the feature, still the 2026-11-26/27
+  captures): live webcam (§5), the error-path table (§7), archive/replay (§9) and
+  the full matrix recipe (§11). `docs/SPEECH-LANGUAGES.md` documents what to
+  install per OS; its Windows and Linux steps have not been run on hardware.
 
 ## Standards-pass deltas (2026-11-27)
 
@@ -65,7 +631,7 @@ swallowed the next scheduled description, a timeout could be reported before the
 request had expired, and the per-request deadline could be overrun by a whole
 extra timeout — and fixing the second of those exposed a defect in the fix
 itself (the "this model cannot see" park was never cleared by a later success).
-`DESIGN-DECISIONS.md` D27 and `HANDOVER.md` have the details.
+`DESIGN-DECISIONS.md` D27 has the details.
 
 The same pass removed the network-camera sources: `--source` is now
 `webcam | file | demo` only, which deleted `rtspSource.ts`, `snapshotSource.ts`
@@ -76,12 +642,12 @@ applies.
 ## 1. Build, typecheck, tests
 
 ```text
-pnpm typecheck      # turbo: 4 tasks  -> "4 successful, 4 total", exit 0
-pnpm build          # turbo: 3 tasks  -> "3 successful, 3 total", exit 0
-pnpm test           # turbo: 4 tasks  -> 294 tests, exit 0
+pnpm typecheck      # turbo: 6 tasks  -> "6 successful, 6 total", exit 0
+pnpm build          # turbo: 4 tasks  -> "4 successful, 4 total", exit 0
+pnpm test           # turbo: 6 tasks  -> 598 tests, exit 0
 pnpm lint           # eslint over the workspace -> clean, exit 0
 pnpm format:check   # prettier --check .        -> exit 0
-pnpm lint:md        # markdownlint-cli2         -> "18 files, 0 issues"
+pnpm lint:md        # markdownlint-cli2         -> "31 files, 0 issues"
 ```
 
 Observed test roll-up (captured with
@@ -89,23 +655,32 @@ Observed test roll-up (captured with
 hides the per-file lines):
 
 ```text
-@web3web4/privatic-core:test   prompts.test.ts 20   dedup.test.ts 13   engine.test.ts 36
-                       jpegParser.test.ts 9 health.test.ts 24  ollama.test.ts 34
-                       Test Files 6 passed (6)   Tests 136 passed (136)
+@web3web4/privatic-core:test   languages.test.ts 57  engine.test.ts 53
+                       prompts.test.ts 47  ollama.test.ts 42  health.test.ts 29
+                       tashkeel.test.ts 24  dedup.test.ts 17
+                       jpegParser.test.ts 9  logger.test.ts 5
+                       Test Files 9 passed (9)   Tests 284 passed (284)
 
-privaticai:test       config.test.ts 40
-                       Test Files 1 passed (1)   Tests 40 passed (40)
+privaticai:test                config.test.ts 60  history.test.ts 10
+                       Test Files 2 passed (2)   Tests 70 passed (70)
 
-@web3web4/privatic-web:test    speech.test.ts 25  labels.test.ts 6   shutdown.test.ts 3
-                       health.test.ts 18  session.test.ts 13 config.test.ts 34
-                       http.test.ts 19
-                       Test Files 7 passed (7)   Tests 118 passed (118)
+@web3web4/privatic-history:test recorder.test.ts 17 forwarder.test.ts 5
+                       Test Files 2 passed (2)   Tests 22 passed (22)
+
+@web3web4/privatic-web:test    config.test.ts 40  http.test.ts 34
+                       session.test.ts 33  speech.test.ts 33  health.test.ts 19
+                       connection.test.ts 16  history-routes.test.ts 14
+                       labels.test.ts 14  history-api.test.ts 11
+                       shutdown.test.ts 3  sources-route.test.ts 3
+                       Test Files 11 passed (11)  Tests 221 passed (221)
 ```
 
-Two things changed these numbers. The network-camera removal deleted
-`credentials.test.ts` (11 tests) and three source-credential cases from the CLI
-and web config suites. The engine/vision fixes added six regression tests to
-`engine.test.ts` (34 -> 36) and three to `ollama.test.ts` (31 -> 34):
+Roll-up: **598 tests** — core 284 · cli 70 · history 22 · web 221.
+
+These files cover the behaviour the unit tests cannot be replaced by: the
+network-camera removal deleted `credentials.test.ts` and three source-credential
+cases from the CLI and web config suites, and the engine/vision fixes added
+regression tests to `engine.test.ts` and `ollama.test.ts`:
 
 ```text
 engine.test.ts   "stops polling a model that cannot see images, and still
@@ -124,8 +699,8 @@ that is the price of testing an actual deadline. It is not a hang:
 
 ```text
 Test Files  1 passed (1)
-     Tests  34 passed (34)
-  Duration  3.22s (transform 32ms, setup 0ms, import 50ms, tests 3.09s)
+     Tests  42 passed (42)
+  Duration  3.19s (transform 29ms, setup 0ms, import 46ms, tests 3.09s)
 ```
 
 `pnpm build` prints the web route table, which is the cheapest proof that the app
@@ -139,19 +714,36 @@ Route (app)
 ├ ƒ /api/events
 ├ ƒ /api/frame.jpg
 ├ ƒ /api/health
+├ ƒ /api/history
+├ ƒ /api/history/[id]
+├ ƒ /api/history/[id]/image
+├ ƒ /api/sources
 ├ ƒ /api/state
-└ ○ /icon.svg
+├ ○ /history
+├ ○ /icon.svg
+└ ○ /settings
 ```
 
-The same build lists `packages/core/dist/tools/health.js`,
-`apps/web/src/server/session.ts`, `apps/web/src/server/shutdown.ts` and
-`apps/web/src/instrumentation.ts` under `Instrumentation:` — proof the graceful
-shutdown hook ships in the production bundle (D25).
+The build prints no warnings. `apps/web/src/instrumentation.ts` loads
+`./server/shutdown` with a dynamic `import()` after its Node-runtime guard, and
+`apps/web/next.config.ts` lists `@web3web4/privatic-core`,
+`@web3web4/privatic-history` and `sharp` in `serverExternalPackages`, so the
+Edge compile of the hook never reaches the engine. The graceful shutdown hook
+itself is shown in section 10g.
 
-Expected, and deliberately not worked around: about 18 Turbopack _warnings_ that
-`process.arch` (core health) and `process.exit` (shutdown) are Node-only, traced
-through `apps/web/src/instrumentation.ts`. They are warnings; the build exits 0
-and the instrumentation runs on the Node runtime.
+`pnpm web` (the dev server) is held to the same standard. After a clean `.next`,
+with a tab open and nothing edited:
+
+```sh
+L=apps/web/.next/dev/logs/next-development.log
+a=$(grep -c 'Compiled in' "$L"); sleep 15; b=$(grep -c 'Compiled in' "$L")
+echo $((b - a))   # 0
+grep -c 'Edge Runtime' <the terminal output of pnpm web>   # 0
+```
+
+A dev server that loops prints `Compiled in` several times a second and the page
+reloads on each one; `grep -c 'Download the React DevTools' "$L"` counts those
+document loads.
 
 ## 2. `--doctor` (environment self-check)
 

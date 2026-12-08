@@ -6,13 +6,14 @@
 
 ## Tech Stack
 
-- **Monorepo**: pnpm workspaces + Turborepo. Three packages: `packages/core` (library), `packages/cli` (terminal host), `apps/web` (Next.js host).
+- **Monorepo**: pnpm workspaces + Turborepo. Four packages: `packages/core` (library), `packages/history` (the SQLite analysis record), `packages/cli` (terminal host), `apps/web` (Next.js host).
 - **Language**: TypeScript everywhere, `strict` + `noUncheckedIndexedAccess`. `apps/web` adds `jsx: react-jsx`.
 - **Backend / runtime**: Node >= 20.9. `packages/core` is a plain library — no framework, no server of its own.
 - **Frontend**: Next.js 16 App Router + React 19, **Tailwind CSS v4** (PostCSS plugin `@tailwindcss/postcss`; design tokens in `@theme` inside `apps/web/src/app/globals.css`, component styling as utility classes; `color-scheme: dark`). Element-level accessibility rules (focus rings, 44px controls, `kbd`, reduced motion) stay in `@layer base`. Server-side modules use **extensionless** relative imports; the Vitest suite under `apps/web/test` uses `.js` specifiers. That asymmetry is required by Turbopack.
 - **Inference**: local Ollama **`/api/generate`** (`stream: false`, base64 JPEG in `images`, `think: false`, `keep_alive` `'3m'` by default / `'5m'` from both hosts, `num_predict` plus a thinking reserve). Plain-text answer, JSON only at the API boundary. No cloud API. Deliberately _not_ `/api/chat` — see D3/D4/D5 and the comment at `packages/core/src/vision/ollama.ts:186`.
 - **Frame capture**: `ffmpeg` as a spawned child process writing JPEG to stdout; discovered from `FFMPEG_PATH`, then the well-known Homebrew/system paths, then `PATH` (`packages/core/src/sources/ffmpeg.ts`).
-- **Testing**: Vitest, one config per package, all three `environment: 'node'` (136 + 40 + 118 tests). `packages/core` sets `isolate: true` because vision stubs bind ephemeral ports. `apps/web` has **no jsdom on purpose** — React components are tested through the pure logic in `labels.ts`, and `speech.ts` only touches `window.speechSynthesis`, which its test stubs.
+- **Testing**: Vitest, one config per package, all four `environment: 'node'` (248 + 22 + 65 + 198 tests). `packages/core` sets `isolate: true` because vision stubs bind ephemeral ports. `apps/web` has **no jsdom on purpose** — React components are tested through the pure logic in `labels.ts`, and `speech.ts` only touches `window.speechSynthesis`, which its test stubs.
+- **Record storage**: `packages/history` writes the analysis record with `node:sqlite` (`DatabaseSync`), so the package keeps **zero** runtime dependencies. `node:sqlite` is loaded by dynamic `import()` inside a `try`, and every failure comes back as a value the host turns into one warning line — the engine never sees it. The store lives in the host process: the CLI opens it in `packages/cli/src/history.ts`, the web server in `WebSession` (`apps/web/src/server/session.ts`).
 - **Speech**: OS engines in core (`say` / PowerShell / `espeak-ng` / `speech-dispatcher`), `speechSynthesis` in the browser.
 - **Deployment**: none. Local-first by requirement R1: no account, no telemetry, no external API. The web server binds `127.0.0.1`.
 - **Linting**: ESLint 9 flat config (`eslint.config.mjs`) + Prettier at the root — `pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:check`. Markdown is linted by markdownlint-cli2 (`pnpm lint:md`), workflows by `actionlint`. CI runs all of them.
@@ -20,16 +21,19 @@
 
 ## Divergences from the org preferred stack
 
-Adopted as of the standards-alignment change (see `task-plans/done/features/2026-11-27-0741-adopt-web3web4-standards-full.md`): `dotenv-cli` env loading, ESLint + Prettier, Zod boundary validation, Tailwind CSS, markdownlint, and a full CI quality matrix.
+In place: `dotenv-cli` env loading, ESLint + Prettier, Zod boundary validation,
+Tailwind CSS, markdownlint, and a full CI quality matrix.
 
-Remaining, each with a reason:
+Cite a file in the org repo with a full `https://github.com/web3web4/.github/blob/main/<path>` URL, never a bare repo-relative path. Upstream reorganises its `engineering-standards/` tree, and a bare path names neither the repo nor a target that a check could flag as moved.
 
-- **No Supabase / no cloud DB / no auth** — applicable-later. Local-first operation is a requirement (`docs/REQUIREMENTS.md` R1); the current application has no accounts. The project is local-first, not local-only: revisit when accounts are actually specced.
-- **No Vercel deployment** — applicable-later. There is no deployment target (R1: runs on the user's own machine, binds `127.0.0.1`); the org deploy pattern only makes sense once a hosted surface exists.
-- **No Playwright e2e** — applicable-later. The HUD is verified locally with a built server plus DOM checks; camera-dependent flows cannot run headless in CI without a synthetic source, and `--demo` covers the pipeline.
-- **Shared ESLint preset pending publication** — the org config `@web3web4/eslint-config` is not published yet, so `eslint.config.mjs` in this repo _is_ the shared config; switch it to `extends` the preset the moment it exists on npm.
-- **No Husky pre-commit hooks** — the org template lists Husky as an optional example; CI enforces every gate, and this repo's gates run in well under a minute there.
-- **`local-llm` standard not adopted** — opt-in and not applicable to this repo. `engineering-standards/local-llm.md` governs how coding _agents_ delegate reasoning to a local endpoint on the developer's machine; privaticai's product _is_ a local-LLM application and its agent-side work (typed contracts, doc-embedded prompts) is already compliant. Installing `local-llm-delegation` would change the skills-drift workflow's `skills:` input for no repo benefit; it stays a per-machine choice (documented in `README.md`).
+Where the org stack does not apply, and why:
+
+- **No Supabase / no cloud DB / no auth.** Local-first operation is a requirement (`docs/REQUIREMENTS.md` R1) and the product has no accounts. The project is local-first, not local-only: the prohibition is on the shipped path needing the network, not on the org stack itself.
+- **No Vercel deployment.** There is no deployment target (R1: runs on the user's own machine, binds `127.0.0.1`); the org deploy pattern needs a hosted surface.
+- **No Playwright e2e.** Playwright drives a deployed target; there is none. The HUD is verified locally with a built server plus DOM checks, camera-dependent flows cannot run headless in CI without a synthetic source, and `--demo` covers the pipeline.
+- **Root ESLint config, not an org preset.** The org does not publish `@web3web4/eslint-config` to npm, so `eslint.config.mjs` in this repo _is_ the shared config.
+- **No Husky pre-commit hooks.** The org template lists Husky as an optional example; CI enforces every gate, and this repo's gates run in well under a minute there.
+- **`local-llm` standard not installed.** The [local-LLM standard](https://github.com/web3web4/.github/blob/main/engineering-standards/local-llm/README.md) is an optional upstream standard that lets coding agents send bulk or mechanical sub-tasks to the company's local LLM. It applies to this repo's development work; installing it takes a per-machine endpoint and key, the `npx skills add web3web4/.github --skill local-llm-delegation` step from the standard, its `## Local LLM` block in `AGENTS.md`, and `local-llm-delegation` in the `skills:` input of `.github/workflows/standards.yml` — otherwise `skills-drift` fails (D29 in [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md)).
 
 ## Standard Engineering Patterns
 
@@ -38,11 +42,12 @@ Remaining, each with a reason:
 - **Process ownership**: `packages/core` owns no process concerns — no `process.exit`, no signal handlers, no stdout writing, no `console.log` (only `logger.ts`'s default sink). Each host installs its own shutdown.
 - **Logging**: use `createLogger()` in `packages/core/src/logger.ts`; `redactUrl()` in `packages/core/src/sources/ffmpeg.ts` strips URL credentials. `--plain` never changes the log level (D12).
 - **Adding an assist mode**: exactly two edits — the `AssistMode` union and one `MODES` entry. Everything else (key bindings, tab order, CLI help, CLI keys, web mode bar) is derived (D15/D16). Never add `if (mode === …)` in a host.
-- **UI data flow**: `state.settings.*` is startup config; `stats.*` is pushed with every event. Anything the user can change at runtime must be read from `stats`.
+- **UI data flow**: `state.settings.*` is startup config; `stats.*` is pushed with every event. Anything the user can change at runtime must be read from `stats`. In the web host the live values are grouped in `stats.runtime` (`RuntimeDto`, `apps/web/src/shared/protocol.ts`) so the header, `/settings` and the record panel all read one source (D34).
+- **Live settings in the web host**: `WebSession` keeps the startup config in a mutable `LiveConfig` and rebuilds the engine from it. `GET /api/sources` returns what the pickers need (camera devices from `listVideoDevices()`, models from the Ollama tag list, each error string alongside its list so a failure is explainable); the eight runtime `ClientCommand` variants change source, model, Ollama URL, interval, hazard cadence, dedup, recording and the record contents. A new source must produce one frame before the old one is stopped, and a failed switch leaves the running source in place (D34). Only `PRIVATIC_HISTORY_DB` and `PRIVATIC_HISTORY_LIMIT` stay startup-only.
 
 ## Key Architectural Decisions
 
-Full list in [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md) (D1–D29). The ones an agent is most likely to trip over:
+Full list in [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md) (D1–D34). The ones an agent is most likely to trip over:
 
 - **D1** — analyse the newest frame, never queue frames. Stale narration is worse than no narration.
 - **D2** — one `FrameSource` contract; every shipped source is something the machine reaches directly (`webcam`, `file`, `demo`). No network cameras (D28).

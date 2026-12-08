@@ -1,25 +1,45 @@
 /**
  * Web runtime configuration, read from environment variables.
  *
- * The web app deliberately exposes a smaller surface than the CLI: the things
- * that make sense in a browser (mode, question, speak) are chosen at runtime
- * through the API, while the machine-level settings (which camera, which
- * Ollama, frame rate) are fixed when the server starts, exactly like a CLI
- * invocation.
+ * The web app deliberately exposes the whole system to the browser: the mode
+ * and the question, and also the machine-level settings — which camera, which
+ * model, which Ollama server, how often to analyse, whether to record. The
+ * environment therefore describes how the server *starts*, and the settings
+ * page changes those same values while it runs.
  *
  * The names mirror the CLI flags one-for-one so that a working command line
  * translates to an env prefix without surprises:
  *   privatic --source webcam --device 0 --interval 3   ->
  *   PRIVATIC_SOURCE=webcam PRIVATIC_DEVICE=0 PRIVATIC_INTERVAL=3 pnpm web
+ *
+ * `PRIVATIC_LANGUAGE` (`en` | `de` | `ar` | `tr`) picks the language the model
+ * answers in; an unknown or absent value means English.
+ *
+ * `PRIVATIC_RECORD=1` turns on the SQLite record of analysed frames, which
+ * `PRIVATIC_HISTORY_DB` relocates and `PRIVATIC_HISTORY_LIMIT` sizes. It is
+ * off by default because the record keeps camera images on disk.
+ *
+ * Arabic answers arrive without vowel marks, which a voice reads by guessing.
+ * `PRIVATIC_TASHKEEL=0` keeps the text exactly as the vision model wrote it;
+ * by default a text model adds the marks back first, and
+ * `PRIVATIC_TASHKEEL_MODEL` names that model.
+ *
+ * `PRIVATIC_TOKEN` is the Bearer token for the AI endpoint, for a server that
+ * sits outside the machine — a home-box behind a reverse proxy, a rented GPU.
+ * It is a secret: never logged, never echoed back, never written to disk. It
+ * reaches the browser through no DTO; a visitor types their own into the
+ * settings page and only that tab holds it.
  */
 import { z } from 'zod';
-import { PREFERRED_MODEL } from '@web3web4/privatic-core';
+import { PREFERRED_MODEL, TASHKEEL_MODEL } from '@web3web4/privatic-core';
+import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
-import type { AssistMode } from '@web3web4/privatic-core/types';
+import { isSpokenLanguage } from '@web3web4/privatic-core';
+import type { AssistMode, SpokenLanguage } from '@web3web4/privatic-core/types';
+import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
 
-/** Sources the web app can drive: the CLI's `--source` list without `--once`. */
-export const WEB_SOURCE_KINDS = ['demo', 'webcam', 'file'] as const;
-export type WebSourceKind = (typeof WEB_SOURCE_KINDS)[number];
+export type { WebSourceKind };
+export { WEB_SOURCE_KINDS };
 
 export interface WebSettings {
   sourceKind: WebSourceKind;
@@ -28,16 +48,41 @@ export interface WebSettings {
   intervalSec: number;
   question: string;
   mode: AssistMode;
+  /**
+   * Spoken language from `PRIVATIC_LANGUAGE`, or `''` when unset or unknown.
+   * Empty is not normalised to a language here: the session reports the
+   * language actually in use, and `''` is how it says "the default".
+   */
+  language: SpokenLanguage | '';
   /** Run a hazard check every Nth analysis regardless of mode (0 = off). */
   hazardCheckEvery: number;
+  /**
+   * Arabic only: add the vowel marks the vision model left out by asking a
+   * text model afterwards (`PRIVATIC_TASHKEEL=0` switches it off).
+   */
+  tashkeel: boolean;
+  /** Text model that writes the Arabic with tashkeel (`PRIVATIC_TASHKEEL_MODEL`). */
+  tashkeelModel: string;
   ollamaUrl: string;
   model: string;
+  /**
+   * Value of the `Authorization` header for the AI endpoint, `''` when unset.
+   * The startup value — the session may hold one the visitor typed instead. It
+   * is never part of `state()`, the HUD, or a log line.
+   */
+  authorization: string;
   /**
    * Voice default for browsers that have never used the toggle. The browser
    * still needs a user gesture before it will speak, and each browser keeps
    * its own choice afterwards (see `useHud`).
    */
   speakDefault: boolean;
+  /** Store every analysed frame in SQLite (`PRIVATIC_RECORD=1`). */
+  record: boolean;
+  /** Record file; empty means the per-user default. */
+  historyDb: string;
+  /** Newest rows kept before the oldest are deleted. */
+  historyLimit: number;
 }
 
 /**
@@ -63,14 +108,40 @@ const envSchema = z.object({
     .toLowerCase()
     .transform((v) => (isAssistMode(v) ? v : 'guide'))
     .catch('guide'),
+  PRIVATIC_LANGUAGE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => (isSpokenLanguage(v) ? v : ''))
+    .catch(''),
   PRIVATIC_HAZARD_EVERY: number(0).transform((v) => Math.max(0, Math.trunc(v))),
+  // Arabic tashkeel is on unless explicitly switched off.
+  PRIVATIC_TASHKEEL: z
+    .string()
+    .trim()
+    .transform((v) => v === '' || !/^(0|false|no|off)$/i.test(v))
+    .catch(true),
+  PRIVATIC_TASHKEEL_MODEL: text(TASHKEEL_MODEL),
   OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) => v.replace(/\/$/, '')),
   OLLAMA_MODEL: text(PREFERRED_MODEL),
+  // The `OLLAMA_` prefix belongs to the Ollama server's own environment
+  // (`OLLAMA_HOST`, `OLLAMA_MODELS`), so the credential is namespaced under the
+  // product instead.
+  PRIVATIC_TOKEN: text('').catch(''),
   PRIVATIC_SPEAK: z
     .string()
     .trim()
     .transform((v) => !/^(0|false|no|off)$/i.test(v))
     .catch(true),
+  PRIVATIC_RECORD: z
+    .string()
+    .trim()
+    .transform((v) => v === '1' || v.toLowerCase() === 'true')
+    .catch(false),
+  PRIVATIC_HISTORY_DB: text('').catch(''),
+  PRIVATIC_HISTORY_LIMIT: number(DEFAULT_MAX_ROWS).transform((v) =>
+    Math.min(100_000, Math.max(1, Math.trunc(v))),
+  ),
 });
 
 /**
@@ -88,10 +159,17 @@ export function readSettings(env: Record<string, string | undefined> = process.e
     intervalSec: v.PRIVATIC_INTERVAL,
     question: v.PRIVATIC_QUESTION,
     mode: v.PRIVATIC_MODE,
+    language: v.PRIVATIC_LANGUAGE,
     hazardCheckEvery: v.PRIVATIC_HAZARD_EVERY,
+    tashkeel: v.PRIVATIC_TASHKEEL,
+    tashkeelModel: v.PRIVATIC_TASHKEEL_MODEL,
     ollamaUrl: v.OLLAMA_URL,
     model: v.OLLAMA_MODEL,
+    authorization: v.PRIVATIC_TOKEN,
     speakDefault: v.PRIVATIC_SPEAK,
+    record: v.PRIVATIC_RECORD,
+    historyDb: v.PRIVATIC_HISTORY_DB,
+    historyLimit: v.PRIVATIC_HISTORY_LIMIT,
   };
 }
 

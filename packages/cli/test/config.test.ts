@@ -18,10 +18,17 @@ const THINKING_MODEL = 'qwen3-vl:8b-thinking';
 const ENV_KEYS = [
   'OLLAMA_URL',
   'OLLAMA_MODEL',
+  'PRIVATIC_TOKEN',
   'PRIVATIC_QUESTION',
+  'PRIVATIC_LANGUAGE',
   'PRIVATIC_THINKING_RESERVE',
   'PRIVATIC_THINKING_BUDGET',
   'PRIVATIC_TTS_VOICE',
+  'PRIVATIC_TASHKEEL',
+  'PRIVATIC_TASHKEEL_MODEL',
+  'PRIVATIC_RECORD',
+  'PRIVATIC_HISTORY_DB',
+  'PRIVATIC_HISTORY_LIMIT',
   'LOG_LEVEL',
 ];
 /** Names the config must never look at: OLLAMA_HOST is widely set for Ollama
@@ -231,7 +238,14 @@ describe('helpText', () => {
       '--list-devices',
       '--mute',
       '--save-frames',
+      '--record',
+      '--history-db',
+      '--history-limit',
+      '--history-list',
+      '--history-clear',
       '--hazard-every',
+      '--tashkeel-model',
+      '--no-tashkeel',
     ]) {
       expect(text).toContain(name);
     }
@@ -264,6 +278,11 @@ describe('environment variables', () => {
     expect(bare().model).toBe('some-other-vision-model');
   });
 
+  it('reads the Authorization header from PRIVATIC_TOKEN', () => {
+    process.env.PRIVATIC_TOKEN = 'Bearer env-token';
+    expect(bare().authorization).toBe('Bearer env-token');
+  });
+
   it('reads the spoken question from PRIVATIC_QUESTION', () => {
     process.env.PRIVATIC_QUESTION = 'Where is the window?';
     expect(bare().question).toBe('Where is the window?');
@@ -274,6 +293,11 @@ describe('environment variables', () => {
     expect(loadConfig(['--ollama', 'http://flag-host:11434']).ollamaUrl).toBe(
       'http://flag-host:11434',
     );
+  });
+
+  it('lets --token win over PRIVATIC_TOKEN', () => {
+    process.env.PRIVATIC_TOKEN = 'Bearer env-token';
+    expect(loadConfig(['--token', 'Bearer flag-token']).authorization).toBe('Bearer flag-token');
   });
 
   it('tolerates a broken numeric env value by using the default', () => {
@@ -303,10 +327,130 @@ describe('environment variables', () => {
     process.env.OLLAMA_HOST = 'http://some-host:11434';
     process.env.OLLAMA_MODELS = '/some/other/store';
     process.env.PRIVATE_QUESTION = 'typo in the prefix';
+    process.env.PRIVATIC_TTS_TOKEN = 'wrong name for the token';
     process.env.PRIVATIC_VOICE = 'missing the TTS_ infix';
     expect(bare().ollamaUrl).toBe('http://127.0.0.1:11434');
     expect(bare().model).toBe(INSTRUCT_MODEL);
     expect(bare().question).toBe('');
     expect(bare().voice).toBe('');
+    expect(bare().authorization).toBe('');
+    expect(bare().language).toBe('');
+  });
+});
+
+describe('language flag', () => {
+  it('takes a supported code, case and spacing aside', () => {
+    expect(loadConfig(['--language', 'de']).language).toBe('de');
+    expect(loadConfig(['--language', ' DE ']).language).toBe('de');
+  });
+
+  it('is unset when the flag is absent, so the host can pick a default', () => {
+    expect(bare().language).toBe('');
+    expect(bare().listLanguages).toBe(false);
+  });
+
+  it('lists instead of running, bare and with the word list', () => {
+    for (const argv of [['--language'], ['--language', 'list']]) {
+      const cfg = loadConfig(argv);
+      expect([cfg.listLanguages, cfg.language]).toEqual([true, '']);
+    }
+  });
+
+  it('still reads the next flag after a bare --language', () => {
+    const cfg = loadConfig(['--language', 'de', '--demo', '--once']);
+    expect([cfg.language, cfg.source, cfg.once]).toEqual(['de', 'demo', true]);
+  });
+
+  it('rejects a language the app cannot speak', () => {
+    expect(() => loadConfig(['--language', 'zh'])).toThrowError(/--language/);
+    expect(() => loadConfig(['--language'])).not.toThrow();
+  });
+
+  it('reads PRIVATIC_LANGUAGE and ignores a value outside the table', () => {
+    process.env.PRIVATIC_LANGUAGE = 'ar';
+    expect(bare().language).toBe('ar');
+    process.env.PRIVATIC_LANGUAGE = 'zh';
+    expect(bare().language).toBe('');
+  });
+});
+
+describe('Arabic tashkeel flags', () => {
+  it('is on by default with the default vowelling model', () => {
+    expect(bare().tashkeel).toBe(true);
+    expect(bare().tashkeelModel).toBe('qwen3-vl:4b-instruct');
+  });
+
+  it('switches off with the flag and names another model', () => {
+    expect(loadConfig(['--no-tashkeel']).tashkeel).toBe(false);
+    expect(loadConfig(['--tashkeel-model', 'qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
+    expect(loadConfig(['--tashkeel-model=qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
+  });
+
+  it('reads both from the environment', () => {
+    process.env.PRIVATIC_TASHKEEL = '0';
+    process.env.PRIVATIC_TASHKEEL_MODEL = 'qwen3-vl:4b';
+    expect([bare().tashkeel, bare().tashkeelModel]).toEqual([false, 'qwen3-vl:4b']);
+    process.env.PRIVATIC_TASHKEEL = 'false';
+    expect(bare().tashkeel).toBe(false);
+    process.env.PRIVATIC_TASHKEEL = '1';
+    expect(bare().tashkeel).toBe(true);
+  });
+});
+
+describe('history flags', () => {
+  it('records only when asked', () => {
+    expect(bare().record).toBe(false);
+    expect(bare().historyDb).toBe('');
+    expect(bare().historyLimit).toBe(2000);
+    expect(loadConfig(['--record']).record).toBe(true);
+  });
+
+  it('a history file implies recording, with or without a path', () => {
+    expect(loadConfig(['--history-db', '/tmp/h.db']).historyDb).toBe('/tmp/h.db');
+    expect(loadConfig(['--history-db', '/tmp/h.db']).record).toBe(true);
+    const bare2 = loadConfig(['--history-db']);
+    expect([bare2.record, bare2.historyDb]).toEqual([true, '']);
+  });
+
+  it('lists without a count, and with one', () => {
+    expect(loadConfig(['--history-list']).listHistory).toBe(20);
+    expect(loadConfig(['--history-list', '5']).listHistory).toBe(5);
+    expect(loadConfig(['--history-list']).record).toBe(false);
+  });
+
+  it('keeps the list count inside what the terminal can show', () => {
+    expect(() => loadConfig(['--history-list', '501'])).toThrowError(/--history-list/);
+    expect(() => loadConfig(['--history-list', '0'])).toThrowError(/--history-list/);
+  });
+
+  it('counts records as optional next to another flag', () => {
+    expect(loadConfig(['--history-list', '--history-db', '/tmp/h.db']).listHistory).toBe(20);
+    expect(loadConfig(['--history-list', '--history-db', '/tmp/h.db']).historyDb).toBe('/tmp/h.db');
+    expect(loadConfig(['--demo', '--history-list=5']).listHistory).toBe(5);
+    // a required option still refuses to eat the following flag
+    expect(() => loadConfig(['--question', '--demo'])).toThrowError(/needs a value/);
+  });
+
+  it('clears on request', () => {
+    expect(loadConfig(['--history-clear']).clearHistory).toBe(true);
+  });
+
+  it('rejects a retention count that would store nothing or everything', () => {
+    expect(loadConfig(['--history-limit', '10']).historyLimit).toBe(10);
+    expect(() => loadConfig(['--history-limit', '0'])).toThrowError(/--history-limit/);
+    expect(() => loadConfig(['--history-limit', '100001'])).toThrowError(/--history-limit/);
+  });
+
+  it('reads the record settings from the environment', () => {
+    process.env.PRIVATIC_RECORD = '1';
+    process.env.PRIVATIC_HISTORY_DB = '/tmp/env.db';
+    process.env.PRIVATIC_HISTORY_LIMIT = '50';
+    const cfg = bare();
+    expect([cfg.record, cfg.historyDb, cfg.historyLimit]).toEqual([true, '/tmp/env.db', 50]);
+  });
+
+  it('ignores an env value that is not a number of records', () => {
+    process.env.PRIVATIC_HISTORY_LIMIT = 'lots';
+    expect(bare().historyLimit).toBe(2000);
   });
 });

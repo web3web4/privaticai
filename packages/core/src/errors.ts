@@ -9,9 +9,21 @@
 export function explainError(e: unknown): string {
   const err = e as { message?: string; cause?: { message?: string; code?: string } };
   const msg = err?.message ?? String(e);
-  if (!/fetch failed|network error/i.test(msg)) return msg;
-  const cause = err.cause;
-  if (!cause) return msg;
-  const code = cause.code ? ` (${cause.code})` : '';
-  return `${cause.message ?? cause.code ?? msg}${code}`;
+  const detail =
+    !/fetch failed|network error/i.test(msg) || !err.cause
+      ? msg
+      : `${err.cause.message ?? err.cause.code ?? msg}${err.cause.code ? ` (${err.cause.code})` : ''}`;
+  return dropUrlCredentials(detail);
+}
+
+/**
+ * Remove the credentials a URL embeds (`https://me:pw@host`) from a message.
+ *
+ * Node's fetch refuses such a URL and quotes it back in full, so the text of a
+ * failed request would otherwise print someone's password into a report line or
+ * a log file. The host and path stay, because those are what the message is
+ * about.
+ */
+function dropUrlCredentials(text: string): string {
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1');
 }

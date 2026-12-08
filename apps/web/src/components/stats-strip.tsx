@@ -24,6 +24,8 @@ function Cell({ label, value, title }: { label: string; value: string; title?: s
 export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
   const link = !connected ? 'offline' : stats?.running ? 'live' : 'paused';
   const latency = stats?.lastLatencyMs != null ? `${Math.round(stats.lastLatencyMs)} ms` : '—';
+  const runtime = stats?.runtime;
+  const source = runtime ? runtime.sourceKind : '—';
 
   return (
     <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-px overflow-hidden rounded-card border border-line bg-line">
@@ -49,6 +51,16 @@ export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
         title="Model calls that produced no usable text"
       />
       <Cell label="Last model call" value={latency} />
+      <Cell
+        label="Source"
+        value={source}
+        title={runtime ? `${runtime.sourceKind} - ${runtime.device || 'no device'}` : undefined}
+      />
+      <Cell
+        label="Record"
+        value={runtime ? (runtime.recording ? 'on' : 'off') : '—'}
+        title="Every picture and its result is kept in the local record"
+      />
       <Cell
         label="Every"
         value={intervalSec ? `${intervalSec} s` : '—'}

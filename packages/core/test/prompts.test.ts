@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isBareNone,
   isNone,
+  LANG_RULES,
   MODE_BY_KEY,
   MODE_ORDER,
   MODES,
@@ -9,6 +10,7 @@ import {
   resolvePrompt,
   systemPrompt,
 } from '../src/vision/prompts.js';
+import { SUPPORTED_LANGUAGES } from '../src/audio/languages.js';
 import type { AssistMode } from '../src/types.js';
 
 describe('MODES table', () => {
@@ -18,7 +20,6 @@ describe('MODES table', () => {
       const spec = MODES[mode];
       expect(spec.key).toBeTruthy();
       expect(MODE_BY_KEY[spec.key]).toBe(mode);
-      expect(systemPrompt(mode)).toContain(spec.system ?? '');
     }
   });
 
@@ -32,47 +33,158 @@ describe('MODES table', () => {
   });
 });
 
-describe('resolvePrompt', () => {
-  it('uses the user question only in ask mode', () => {
-    expect(resolvePrompt('ask', '  where is the door?  ')).toBe('where is the door?');
-    expect(resolvePrompt('hazard', 'ignore me')).toBe(MODES.hazard.prompt);
+describe('systemPrompt', () => {
+  it('always carries the English rules plus the target-language line', () => {
+    for (const lang of SUPPORTED_LANGUAGES) {
+      for (const mode of MODE_ORDER) {
+        const sys = systemPrompt(mode, lang);
+        expect(sys).toContain('Answer in ONE short sentence');
+        expect(sys).toContain(LANG_RULES[lang]);
+      }
+    }
   });
 
-  it('falls back to a generic question when ask has none', () => {
-    expect(resolvePrompt('ask', '   ')).toMatch(/describe anything in view/i);
+  it('puts the English safety rules before the language line', () => {
+    // The chain-of-thought rules of D3/D4 are only verified in English.
+    for (const mode of MODE_ORDER) {
+      const sys = systemPrompt(mode, 'de');
+      expect(sys.indexOf('Answer in ONE short sentence')).toBeLessThan(sys.indexOf(LANG_RULES.de));
+    }
+  });
+
+  it('keeps the per-mode rules in the language being answered', () => {
+    // Modes with no extra rules share the base prompt, exactly as before the
+    // language existed; the mode-specific lines are appended after it.
+    for (const lang of SUPPORTED_LANGUAGES) {
+      const base = systemPrompt('guide', lang);
+      const lines = base.split('\n');
+      expect(lines[0]).toContain('real-time vision assistant');
+      expect(lines.at(-1)).toBe(LANG_RULES[lang]);
+      expect(systemPrompt('hazard', lang).startsWith(`${base}\n`)).toBe(true);
+      expect(systemPrompt('ask', lang).startsWith(`${base}\n`)).toBe(true);
+      expect(systemPrompt('hazard', lang)).not.toBe(systemPrompt('ask', lang));
+    }
+  });
+});
+
+describe('prompts', () => {
+  it('cover every mode in every supported language', () => {
+    for (const lang of SUPPORTED_LANGUAGES) {
+      for (const mode of MODE_ORDER) {
+        expect(resolvePrompt(mode, '', lang).length, `${mode}/${lang}`).toBeGreaterThan(20);
+      }
+    }
+  });
+
+  it('differ between languages', () => {
+    for (const mode of MODE_ORDER) {
+      const prompts = SUPPORTED_LANGUAGES.map((l) => resolvePrompt(mode, '', l));
+      expect(new Set(prompts).size).toBe(SUPPORTED_LANGUAGES.length);
+    }
+  });
+
+  it('use the user question only in ask mode', () => {
+    expect(resolvePrompt('ask', '  where is the door?  ', 'en')).toBe('where is the door?');
+    expect(resolvePrompt('hazard', 'ignore me', 'en')).toBe(resolvePrompt('hazard', '', 'en'));
+    expect(resolvePrompt('guide', 'ignore me', 'de')).toBe(resolvePrompt('guide', '', 'de'));
+  });
+
+  it('fall back to a generic question when ask has none', () => {
+    expect(resolvePrompt('ask', '   ', 'en')).toMatch(/describe anything in view/i);
+    expect(resolvePrompt('ask', '   ', 'de')).not.toBe(resolvePrompt('ask', '   ', 'en'));
   });
 });
 
 describe('normalize', () => {
   it('strips framing preambles and markdown', () => {
-    expect(normalize('I see **a red mug** on the table.')).toBe('A red mug on the table.');
-    expect(normalize('The image shows a door')).toBe('A door');
-    expect(normalize('  "there is a cat  on the mat" ')).toBe('A cat on the mat');
+    expect(normalize('I see **a red mug** on the table.', 'en')).toBe('A red mug on the table.');
+    expect(normalize('The image shows a door', 'en')).toBe('A door');
+    expect(normalize('  "there is a cat  on the mat" ', 'en')).toBe('A cat on the mat');
   });
 
   it('drops first-person framing that would be nonsense when spoken', () => {
-    expect(normalize("I'm sitting in a chair")).toBe('Sitting in a chair');
-    expect(normalize('It is standing by the window')).toBe('Standing by the window');
+    expect(normalize("I'm sitting in a chair", 'en')).toBe('Sitting in a chair');
+    expect(normalize('It is standing by the window', 'en')).toBe('Standing by the window');
+    expect(normalize('Ich sitze auf einem Stuhl', 'de')).toBe('Sitze auf einem Stuhl');
+    expect(normalize('أرى كوبًا أحمر على الطاولة', 'ar')).toBe('كوبًا أحمر على الطاولة');
+  });
+
+  it('keeps the Arabic vowel marks the voice pronounces', () => {
+    expect(normalize('بَابٌ مَفْتُوحٌ عَلَى يَسَارِكَ', 'ar')).toBe('بَابٌ مَفْتُوحٌ عَلَى يَسَارِكَ');
+    // The framing is recognised through its vowel marks too.
+    expect(normalize('هُنَاكَ بَابٌ مَفْتُوحٌ', 'ar')).toBe('بَابٌ مَفْتُوحٌ');
+    expect(normalize('أنا جَالِسٌ عَلَى كُرْسِيٍّ', 'ar')).toBe('جَالِسٌ عَلَى كُرْسِيٍّ');
+  });
+
+  it('drops Arabic tatweel and vowel marks with no letter to sit on', () => {
+    expect(normalize('بابٌــــــــــــ مفتوح', 'ar')).toBe('بابٌ مفتوح');
+    // Tatweel is a decorative join, so the letters around it stay.
+    expect(normalize('كوبًاـــــــــ على الطاولة', 'ar')).toBe('كوبًا على الطاولة');
+    expect(normalize('مفتوحٌ َ', 'ar')).toBe('مفتوحٌ');
+    expect(normalize(' ُمفتوح', 'ar')).toBe('مفتوح');
+  });
+
+  it('strips the framing of every supported language', () => {
+    expect(normalize('Das Bild zeigt eine Tür', 'de')).toBe('Eine Tür');
+    expect(normalize('Ich sehe eine rote Tasse auf dem Tisch.', 'de')).toBe(
+      'Eine rote Tasse auf dem Tisch.',
+    );
+    expect(normalize('Görüyorum bir kapı', 'tr')).toBe('bir kapı');
   });
 
   it('keeps ordinary sentences intact', () => {
-    expect(normalize('A mug and a laptop')).toBe('A mug and a laptop');
-    expect(normalize('')).toBe('');
+    expect(normalize('A mug and a laptop', 'en')).toBe('A mug and a laptop');
+    expect(normalize('Kırmızı bir bardak görüyorum', 'tr')).toBe('Kırmızı bir bardak görüyorum');
+    expect(normalize('I am leaving now', 'en')).toBe('I am leaving now');
+    expect(normalize('', 'en')).toBe('');
   });
 
   it('collapses newlines into single spaces', () => {
-    expect(normalize('one\ntwo   three\r\nfour')).toBe('One two three four');
+    expect(normalize('one\ntwo   three\r\nfour', 'en')).toBe('One two three four');
+  });
+
+  it('capitalises only languages that use case', () => {
+    // Turkish has its own i -> İ mapping and Arabic has no case at all.
+    expect(normalize('kapı açık', 'tr')).toBe('kapı açık');
+    expect(normalize('eine tür', 'de')).toBe('Eine tür');
   });
 });
 
 describe('isBareNone', () => {
   it.each(['none', 'None.', 'nothing', 'no text', 'there is nothing here', 'no ne'])(
-    'treats %j as silence',
-    (text) => expect(isBareNone(text)).toBe(true),
+    'treats the English %j as silence',
+    (text) => expect(isBareNone(text, 'en')).toBe(true),
+  );
+
+  it.each(['nichts', 'Keine.', 'keine menschen', 'kein lesbarer text', 'ich kann nichts sehen'])(
+    'treats the German %j as silence',
+    (text) => expect(isBareNone(text, 'de')).toBe(true),
+  );
+
+  it.each(['لا شيء', 'لا يوجد', 'لا أحد', 'لا يوجد نص'])(
+    'treats the Arabic %j as silence',
+    (text) => expect(isBareNone(text, 'ar')).toBe(true),
+  );
+
+  it.each(['yok', 'hiç', 'hiçbir şey yok', 'kapı yok', 'herhangi bir şey yok'])(
+    'treats the Turkish %j as silence',
+    (text) => expect(isBareNone(text, 'tr')).toBe(true),
   );
 
   it('does not silence sentences that merely start with none', () => {
-    expect(isBareNone('none of the doors are open, one is on the left')).toBe(false);
+    expect(isBareNone('none of the doors are open, one is on the left', 'en')).toBe(false);
+    expect(isBareNone('kırmızı bir bardak görüyorum', 'tr')).toBe(false);
+  });
+
+  it('treats a vowel-marked Arabic refusal as silence', () => {
+    // The prompt asks for full vowel marks, so the sentinel comes back voweled.
+    expect(isBareNone('لا شَيْء', 'ar')).toBe(true);
+    expect(isNone('لا يُوجَدُ نَصٌّ مَقْرُوءٌ', 'ar')).toBe(true);
+  });
+
+  it('never silences a description written in another language', () => {
+    expect(isBareNone('ein roter becher auf dem tisch', 'de')).toBe(false);
+    expect(isBareNone('كوب احمر', 'ar')).toBe(false);
   });
 });
 
@@ -85,16 +197,35 @@ describe('isNone', () => {
       'no hazards',
       'i cannot see any doors',
     ]) {
-      expect(isNone(text), text).toBe(true);
+      expect(isNone(text, 'en'), text).toBe(true);
     }
   });
 
+  it('accepts them in German, Arabic and Turkish too', () => {
+    expect(isNone('kein lesbarer Text', 'de')).toBe(true);
+    expect(isNone('keine Tür', 'de')).toBe(true);
+    expect(isNone('لا يوجد نص مقروء', 'ar')).toBe(true);
+    expect(isNone('Kapı yok', 'tr')).toBe(true);
+  });
+
   it('keeps long cannot-answers, which usually carry detail', () => {
-    expect(isNone('i cannot see a menu but there is a kettle on the shelf behind you')).toBe(false);
+    expect(isNone('i cannot see a menu but there is a kettle on the shelf behind you', 'en')).toBe(
+      false,
+    );
   });
 
   it('never silences a real description', () => {
-    expect(isNone('A wooden door on the left')).toBe(false);
+    expect(isNone('A wooden door on the left', 'en')).toBe(false);
+    expect(isNone('Eine Holztür links', 'de')).toBe(false);
+    expect(isNone('باب خشبي على اليسار', 'ar')).toBe(false);
+    expect(isNone('Solda ahşap bir kapı', 'tr')).toBe(false);
+  });
+
+  it('is language-scoped: a Turkish refusal is not an English one', () => {
+    // Silencing on a foreign word would swallow an English answer that
+    // happens to contain it.
+    expect(isNone('yok', 'en')).toBe(false);
+    expect(isNone('nichts', 'en')).toBe(false);
   });
 });
 

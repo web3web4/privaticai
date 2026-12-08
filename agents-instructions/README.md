@@ -9,9 +9,10 @@ These files are project-specific. Guidance shared across projects belongs in a s
 
 ## Index
 
-| File                        | Purpose                                       | When to read                                                     |
-| --------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
-| `architecture-reference.md` | Tech stack, patterns, architectural decisions | Tasks involving stack choices, new dependencies, or architecture |
+| File                        | Purpose                                                     | When to read                                                                    |
+| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `architecture-reference.md` | Tech stack, patterns, architectural decisions               | Tasks involving stack choices, new dependencies, or architecture                |
+| `gotchas-reference.md`      | Operational traps: processes, camera, model, hosts, tooling | Runs that hang or stay silent, capture/TTS debugging, changes to host contracts |
 
 ## Shared skills (not in this folder)
 

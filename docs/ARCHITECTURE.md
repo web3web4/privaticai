@@ -1,8 +1,8 @@
 # ARCHITECTURE
 
 How the monorepo is built. Read [REQUIREMENTS.md](./REQUIREMENTS.md) for _why_
-these pieces exist, [DESIGN-DECISIONS.md](./DESIGN-DECISIONS.md) for the
-reasoning inside them, and [HANDOVER.md](./HANDOVER.md) for the traps.
+these pieces exist and [DESIGN-DECISIONS.md](./DESIGN-DECISIONS.md) for the
+reasoning inside them, including the traps discovered the hard way.
 
 The rule that shapes everything below: **the engine is a library, and hosts are
 interchangeable.** A host may not contain behaviour a second host would need.
@@ -20,7 +20,7 @@ flowchart LR
     Sources -->|Frame{ jpeg, seq, capturedAt, source }| E[Engine<br/>newest-frame single-flight loop]
     O[(Ollama<br/>/api/generate)] <--> E
     P[prompts<br/>SYSTEM + MODES table] -.-> E
-    E -->|events| X[description / silent / error /<br/>vision-unsupported]
+    E -->|events| X[description / silent / error /<br/>analysis / vision-unsupported]
     L[Logger<br/>setLogSink] -.-> E & Sources
     H[checkEnvironment<br/>HealthReport]
     SP[Speech<br/>FIFO queue + high-priority interrupt]
@@ -34,6 +34,7 @@ flowchart LR
     HUD[ui/hud.ts]
     LS[logger.ts → stderr]
     FS[frames.ts → --save-frames]
+    CH[history.ts → --record]
   end
 
   subgraph WEB["apps/web (browser host)"]
@@ -44,7 +45,18 @@ flowchart LR
     UI[React HUD]
   end
 
+  subgraph HIST["packages/history (the record, 0 runtime deps)"]
+    FD[forwarder.ts<br/>never breaks the engine]
+    RG[recorder.ts<br/>node:sqlite append + rotate]
+  end
+
+  DB[(~/.privatic/history.db<br/>text + input + picture)]
+
   X --> CI & WS
+  X -.analysis.-> FD
+  CH & WS -.-> FD
+  FD --> RG --> DB
+  DB -.read.-> RT
   L -.setLogSink.-> LS
   L -.setLogSink.-> WS
   FS -.FrameSink.-> E
@@ -63,8 +75,11 @@ analyses the **newest** available frame, so a slow model produces fewer
 sentences rather than a growing backlog of stale ones (D1).
 
 Neither host is imported by the other, and neither is imported by core. The
-dependency arrows all point inward: `apps/web → @web3web4/privatic-core` and
-`packages/cli → @web3web4/privatic-core`, nothing back out.
+dependency arrows all point inward: `apps/web → @web3web4/privatic-core`,
+`packages/cli → @web3web4/privatic-core`, and both hosts toward
+`@web3web4/privatic-history`; nothing points back out. `packages/history`
+consumes the `AnalysisRecord` the engine emits, and core does not know a record
+is being kept.
 
 ## 2. The portability contracts
 
@@ -118,75 +133,102 @@ defaults never has to touch core.
 
 ## 3. Module map
 
-Line counts measured on 2026-11-27 across the three `src` trees: 5963 lines of
-TypeScript/TSX in 50 files (49 table rows; the shell row covers two; the
-`globals.css` row is listed with the web tree but is not TypeScript). Test code is a
-further 3757 lines in 14 files and is listed per suite in `VERIFICATION.md` §1.
+Line counts measured on 2026-12-07 across the four `src` trees: 10427 lines in 72
+files — 10301 lines of TypeScript/TSX in 71 files, plus `apps/web/src/app/globals.css`
+(126 lines). Each per-tree heading is the sum of its rows. There is one row per file
+except `layout.tsx` and `page.tsx`, which share one row. Test code is a further 6424
+lines in 22 files and is listed per suite in `VERIFICATION.md` §1.
 
-### `packages/core` — the engine (2669 lines)
+### `packages/core` — the engine (3764 lines)
 
-| File                                              | Lines | Responsibility                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/core/src/index.ts`                      | 102   | Public surface. Subpath exports also expose `/modes` and `/types` so a host can read the mode table without importing the engine                                                                                                                                                                                                     |
-| `packages/core/src/types.ts`                      | 62    | `Frame`, `FrameSource`, `AssistMode`, `Priority`, `Description`                                                                                                                                                                                                                                                                      |
-| `packages/core/src/logger.ts`                     | 72    | `Logger` interface, level gate, `setLogSink()`/`getLogger()`. No console assumption, no colour                                                                                                                                                                                                                                       |
-| `packages/core/src/errors.ts`                     | 17    | `explainError()`: unwraps undici's `.cause` so a `fetch failed` names the real reason. Use it for every fetch error path                                                                                                                                                                                                             |
-| `packages/core/src/events.ts`                     | 28    | `waitFor(ready, timeoutMs, pollMs)` — the one "poll until a condition" helper every `FrameSource` uses                                                                                                                                                                                                                               |
-| `packages/core/src/pipeline/engine.ts`            | 291   | Behavioural core: analysis loop, hazard interleaving, back-off, silence accounting, `frameSink`. `describeNow(mode?)` is a one-shot override; `setMode()` is sticky (D26). De-duplication is delegated to `dedup.ts`                                                                                                                 |
-| `packages/core/src/pipeline/dedup.ts`             | 180   | `Deduper(windowMs, minGapMs)`: the two-layer repeat detector (D6) — exact `nearKey()` bag-of-words plus fuzzy `contentWords()`/`sharesMostly()`. Pure, self-contained, testable without a model                                                                                                                                      |
-| `packages/core/src/vision/prompts.ts`             | 227   | `SYSTEM` rules and the `MODES` table — **the single source of per-mode metadata** (`key`, `hint`, `prompt`, `system`, `canBeSilent`, `priority`). `MODE_ORDER`/`MODE_BY_KEY` are derived, so CLI help, the web mode bar, and every keyboard/cycle follow one edit. Also `resolvePrompt()`, `isBareNone()`, `isNone()`, `normalize()` |
-| `packages/core/src/vision/ollama.ts`              | 276   | `describe()` with deadline + thinking reserve, `ping()`, `listModels()`, `modelSupportsVision()`, `ReasoningOverflowError`, `isTimeoutError()`, latency type                                                                                                                                                                         |
-| `packages/core/src/audio/speech.ts`               | 243   | Per-OS TTS engines, FIFO queue, `high`-priority interruption, mute, voice/rate, `describeSpeaker()`                                                                                                                                                                                                                                  |
-| `packages/core/src/sources/webcamSource.ts`       | 125   | Native grabber with auto device probing (D9). **Exports the OS capture-format table**                                                                                                                                                                                                                                                |
-| `packages/core/src/sources/ffmpegStreamSource.ts` | 191   | Reusable ffmpeg-stream → JPEG multipart reader: transport retries, stream watchdog, log redaction. The base class `webcamSource` extends, and the extension point for any future stream-shaped device                                                                                                                                |
-| `packages/core/src/sources/fileSource.ts`         | 96    | Replay a folder of jpg/png/webp — offline testing, demos, CI                                                                                                                                                                                                                                                                         |
-| `packages/core/src/sources/demoSource.ts`         | 212   | Synthetic scenes with moving text so dedup and latency are visible with zero hardware. `intervalSec` option                                                                                                                                                                                                                          |
-| `packages/core/src/sources/imageUtil.ts`          | 76    | `decodeJpeg()` and `encodeWebp()` via sharp — **the only sharp call sites**                                                                                                                                                                                                                                                          |
-| `packages/core/src/sources/jpegParser.ts`         | 47    | Minimal baseline-JPEG SOF dimension reader                                                                                                                                                                                                                                                                                           |
-| `packages/core/src/sources/ffmpeg.ts`             | 220   | ffmpeg discovery, camera probing, command builders, `killChild()` (D10), `listVideoDevices()`                                                                                                                                                                                                                                        |
-| `packages/core/src/tools/health.ts`               | 204   | `checkEnvironment()` → `HealthReport`. Structured, not printed, so both hosts render it (D20)                                                                                                                                                                                                                                        |
+| File                                              | Lines | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/src/index.ts`                      | 139   | Public surface. Subpath exports also expose `/modes` and `/types` so a host can read the mode table without importing the engine                                                                                                                                                                                                                                                                                                            |
+| `packages/core/src/types.ts`                      | 160   | `Frame`, `FrameSource`, `AssistMode`, `Priority`, `Description`, `SpokenLanguage`, `AnalysisOutcome`, `AnalysisRecord`                                                                                                                                                                                                                                                                                                                      |
+| `packages/core/src/logger.ts`                     | 103   | `Logger` interface, level gate, `setLogSink()`/`getLogger()`. No console assumption, no colour                                                                                                                                                                                                                                                                                                                                              |
+| `packages/core/src/errors.ts`                     | 17    | `explainError()`: unwraps undici's `.cause` so a `fetch failed` names the real reason. Use it for every fetch error path                                                                                                                                                                                                                                                                                                                    |
+| `packages/core/src/events.ts`                     | 28    | `waitFor(ready, timeoutMs, pollMs)` — the one "poll until a condition" helper every `FrameSource` uses                                                                                                                                                                                                                                                                                                                                      |
+| `packages/core/src/pipeline/engine.ts`            | 447   | Behavioural core: analysis loop, hazard interleaving, back-off, silence accounting, `frameSink`, `analysis` event. `describeNow(mode?)` is a one-shot override; `setMode()` is sticky (D26). De-duplication is delegated to `dedup.ts`                                                                                                                                                                                                      |
+| `packages/core/src/pipeline/dedup.ts`             | 195   | `Deduper(windowMs, minGapMs)`: the two-layer repeat detector (D6) — exact `nearKey()` bag-of-words plus fuzzy `contentWords()`/`sharesMostly()`. Both keys are Unicode and ignore diacritics. Pure, self-contained, testable without a model                                                                                                                                                                                                |
+| `packages/core/src/vision/prompts.ts`             | 589   | `SYSTEM` rules, `LANG_RULES` and the `MODES` table — **the single source of per-mode metadata** (`key`, `hint`, `prompt`, `system`, `canBeSilent`, `priority`). `MODE_ORDER`/`MODE_BY_KEY` are derived, so CLI help, the web mode bar, and every keyboard/cycle follow one edit. Also `resolvePrompt()`, `systemPrompt()`, `isAssistMode()`, `isBareNone()`, `isNone()`, `normalize()` — which keeps Arabic vowel marks in the output (D33) |
+| `packages/core/src/vision/ollama.ts`              | 331   | `describe()` with deadline + thinking reserve, `ping()`, `listModels()`, `modelSupportsVision()`, `ReasoningOverflowError`, `isTimeoutError()`, latency type                                                                                                                                                                                                                                                                                |
+| `packages/core/src/audio/languages.ts`            | 196   | `LANGUAGE_TABLE` (en/de/ar/tr), `defaultLanguage()`, `languageForLangTag()`/`languageForVoice()`, `selectableLanguages()` — what the build can answer in vs. what this machine can actually speak                                                                                                                                                                                                                                           |
+| `packages/core/src/audio/speech.ts`               | 332   | Per-OS TTS engines, FIFO queue, `high`-priority interruption, mute, voice/rate, `resolveVoice()`, `describeSpeaker()`                                                                                                                                                                                                                                                                                                                       |
+| `packages/core/src/sources/webcamSource.ts`       | 125   | Native grabber with auto device probing (D9). **Exports the OS capture-format table**                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/core/src/sources/ffmpegStreamSource.ts` | 191   | Reusable ffmpeg-stream → JPEG multipart reader: transport retries, stream watchdog, log redaction. The base class `webcamSource` extends, and the extension point for any future stream-shaped device                                                                                                                                                                                                                                       |
+| `packages/core/src/sources/fileSource.ts`         | 96    | Replay a folder of jpg/png/webp — offline testing, demos, CI                                                                                                                                                                                                                                                                                                                                                                                |
+| `packages/core/src/sources/demoSource.ts`         | 212   | Synthetic scenes with moving text so dedup and latency are visible with zero hardware. `intervalSec` option                                                                                                                                                                                                                                                                                                                                 |
+| `packages/core/src/sources/imageUtil.ts`          | 76    | `decodeJpeg()` and `encodeWebp()` via sharp — **the only sharp call sites**                                                                                                                                                                                                                                                                                                                                                                 |
+| `packages/core/src/sources/jpegParser.ts`         | 47    | Minimal baseline-JPEG SOF dimension reader                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `packages/core/src/sources/ffmpeg.ts`             | 220   | ffmpeg discovery, camera probing, command builders, `killChild()` (D10), `listVideoDevices()`                                                                                                                                                                                                                                                                                                                                               |
+| `packages/core/src/tools/health.ts`               | 260   | `checkEnvironment()` → `HealthReport`. Structured, not printed, so both hosts render it (D20)                                                                                                                                                                                                                                                                                                                                               |
 
-### `packages/cli` — terminal host (1220 lines)
+### `packages/cli` — terminal host (1626 lines)
 
-| File                              | Lines | Responsibility                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/cli/src/main.ts`        | 238   | Composition root: build source + vision + engine + speech + HUD + keyboard, exit codes, shutdown summary. No policy of its own                                                                                                                                                                                                                                              |
-| `packages/cli/src/config.ts`      | 647   | Declarative `FLAGS` table + `HELP_SECTIONS`; `helpText()` and the `--mode` choices are **generated** from them (D17). Unknown flag throws (exit 2); argv numbers are range-checked; env values are Zod-parsed with `.catch()` to the documented default (D29). The `explicit` set records what the user typed so auto-tuning never overrides it. Strips stray `--` for pnpm |
-| `packages/cli/src/logger.ts`      | 46    | `Logger` → stderr, colour from `terminal.ts`                                                                                                                                                                                                                                                                                                                                |
-| `packages/cli/src/terminal.ts`    | 50    | **Single source of terminal capability.** `colorsEnabled()` (TTY and not `NO_COLOR`), `paint()`, `createAnsi()`                                                                                                                                                                                                                                                             |
-| `packages/cli/src/doctor.ts`      | 62    | Renders `HealthReport` with ANSI ✓/!/✗ and exit code                                                                                                                                                                                                                                                                                                                        |
-| `packages/cli/src/ui/hud.ts`      | 107   | Panels drawn below a raw-mode terminal; every write ends with the live key hint                                                                                                                                                                                                                                                                                             |
-| `packages/cli/src/ui/keyboard.ts` | 50    | Raw-mode key bindings; restores the terminal on **every** exit path                                                                                                                                                                                                                                                                                                         |
-| `packages/cli/src/frames.ts`      | 20    | `FrameSink` that archives JPEGs to `--save-frames`                                                                                                                                                                                                                                                                                                                          |
+| File                              | Lines | Responsibility                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/cli/src/main.ts`        | 335   | Composition root: build source + vision + engine + speech + HUD + keyboard + history recorder, exit codes, shutdown summary. No policy of its own                                                                                                                                                                                                                                |
+| `packages/cli/src/config.ts`      | 801   | Declarative `FLAGS` table + `HELP_SECTIONS`; `helpText()` and the `--mode` choices are **generated** from them (D17). Unknown flag throws (exit 2); argv numbers are range-checked; env values are Zod-parsed with `.catch()` to the documented default (D29, D31). The `explicit` set records what the user typed so auto-tuning never overrides it. Strips stray `--` for pnpm |
+| `packages/cli/src/logger.ts`      | 46    | `Logger` → stderr, colour from `terminal.ts`                                                                                                                                                                                                                                                                                                                                     |
+| `packages/cli/src/terminal.ts`    | 61    | **Single source of terminal capability.** `colorsEnabled()` (TTY and not `NO_COLOR`), `paint()`, `createAnsi()`                                                                                                                                                                                                                                                                  |
+| `packages/cli/src/doctor.ts`      | 65    | Renders `HealthReport` with ANSI ✓/!/✗ and exit code                                                                                                                                                                                                                                                                                                                             |
+| `packages/cli/src/ui/hud.ts`      | 130   | Panels drawn below a raw-mode terminal; every write ends with the live key hint                                                                                                                                                                                                                                                                                                  |
+| `packages/cli/src/ui/keyboard.ts` | 50    | Raw-mode key bindings; restores the terminal on **every** exit path                                                                                                                                                                                                                                                                                                              |
+| `packages/cli/src/language.ts`    | 31    | Resolve the language to speak: `--language`, else the machine's own when a voice speaks it                                                                                                                                                                                                                                                                                       |
+| `packages/cli/src/frames.ts`      | 20    | `FrameSink` that archives JPEGs to `--save-frames`                                                                                                                                                                                                                                                                                                                               |
+| `packages/cli/src/history.ts`     | 87    | Record wiring: path, open, `--history-list`, `--history-clear`                                                                                                                                                                                                                                                                                                                   |
 
-### `apps/web` — browser host (2074 lines)
+### `packages/history` — the record (465 lines)
 
-| File                                       | Lines   | Responsibility                                                                                                                                                                               |
-| ------------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/server/session.ts`           | 416     | `WebSession`: one engine + rolling caption/frame/log history, fan-out to N subscribers, per-subscriber throttling, `state()` snapshot, health cache, `close()`. Cached on `globalThis` (D21) |
-| `apps/web/src/server/http.ts`              | 137     | Engine objects → wire DTOs, `json()`/`errorJson()`, Zod `commandSchemas` (the only place client input is checked)                                                                            |
-| `apps/web/src/server/settings.ts`          | 113     | Zod-validated `PRIVATIC_*` / `OLLAMA_*` env parsing → `WebSettings`. Defaults to `demo` + silent (D22)                                                                                       |
-| `apps/web/src/server/health.ts`            | 87      | Cached `checkEnvironment()` → `HealthDto`, plus the `speakDefault` note (D22)                                                                                                                |
-| `apps/web/src/server/shutdown.ts`          | 43      | `installShutdown()`: SIGINT/SIGTERM → release the camera, force-exit after 3 s (D25)                                                                                                         |
-| `apps/web/src/instrumentation.ts`          | 16      | Next.js `register()` hook — the only reliable server startup point                                                                                                                           |
-| `apps/web/src/shared/protocol.ts`          | 120     | `StateDto`, `ServerEvent`, `ClientCommand`, `SOURCE_PENDING` — the **only** contract between the two halves; type-only import of core                                                        |
-| `apps/web/src/app/api/events/route.ts`     | 66      | SSE stream: initial `state`, then live events, 15 s heartbeat (D23)                                                                                                                          |
-| `apps/web/src/app/api/command/route.ts`    | 30      | `POST` → `validateCommand()` (Zod `commandSchemas`) → session action                                                                                                                         |
-| `apps/web/src/app/api/state/route.ts`      | 16      | Full state snapshot for the initial render                                                                                                                                                   |
-| `apps/web/src/app/api/health/route.ts`     | 21      | `?refresh=1` bypasses the cache                                                                                                                                                              |
-| `apps/web/src/app/api/frame.jpg/route.ts`  | 27      | Latest thumbnail as `image/webp`, long private cache                                                                                                                                         |
-| `apps/web/src/app/layout.tsx` / `page.tsx` | 28 / 15 | Shell + metadata (no analytics, no fonts)                                                                                                                                                    |
-| `apps/web/src/components/hud.tsx`          | 90      | Composition; subscribes to the hook once, passes props down                                                                                                                                  |
-| `apps/web/src/components/use-hud.ts`       | 289     | The only component that talks to the server: EventSource, reconnect, commands, speech, thumbnail fetching, keyboard shortcuts                                                                |
-| `apps/web/src/components/labels.ts`        | 31      | Source/model display names + `SHORT_NAMES`. No engine import, so it is usable during SSR                                                                                                     |
-| `apps/web/src/components/speech.ts`        | 103     | `SpeechSynthesis` wrapper: latest-caption-only queue, persisted toggle, user-gesture rule (D24)                                                                                              |
-| `apps/web/src/components/caption-card.tsx` | 58      | The sentence itself — the point of the app                                                                                                                                                   |
-| `apps/web/src/components/mode-bar.tsx`     | 41      | Mode buttons, rendered from the server's mode list                                                                                                                                           |
-| `apps/web/src/components/controls.tsx`     | 115     | Start/pause, describe now, voice, question box                                                                                                                                               |
-| `apps/web/src/components/stats-strip.tsx`  | 64      | Live counters and latencies; the reason the browser knows it is falling behind                                                                                                               |
-| `apps/web/src/components/frame-view.tsx`   | 60      | Thumbnail + an honest "what is happening right now" line                                                                                                                                     |
-| `apps/web/src/components/health-panel.tsx` | 88      | `HealthReport` rendering                                                                                                                                                                     |
-| `apps/web/src/app/globals.css`             | 126     | Tailwind v4 entry: `@theme` design tokens (colours, radius, `hud:` breakpoint, fonts) + `@layer base` accessibility rules. Component styling is utility classes in the TSX (D29)             |
+| File                                | Lines | Responsibility                                                                                                                                                                                                                                                         |
+| ----------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/history/src/index.ts`     | 13    | Public surface: the recorder and the forwarder                                                                                                                                                                                                                         |
+| `packages/history/src/recorder.ts`  | 400   | `openHistory()` → `HistoryStore` on `node:sqlite`. Verbatim prompt, original JPEG, and a small WebP display copy; `record()` queues writes so the loop never waits on the disk; `list()`/`get()`/`image()` are read-only; the table rotates to the newest N rows (D32) |
+| `packages/history/src/forwarder.ts` | 52    | `forwardAnalyses(store, onWarn)` — turns the `analysis` event into rows, survives a dead store with one warning instead of spamming                                                                                                                                    |
+
+### `apps/web` — browser host (4446 lines)
+
+| File                                               | Lines   | Responsibility                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/server/session.ts`                   | 920     | `WebSession`: one engine + rolling caption/frame/log history, fan-out to N subscribers, per-subscriber throttling, `state()` snapshot, health cache, the opt-in analysis record, `close()`. It also owns the live configuration: it builds the engine from a `LiveConfig`, and reopens the frame source, swaps the model, or opens and closes the record while running (D33). Cached on `globalThis` (D21) |
+| `apps/web/src/server/http.ts`                      | 291     | Engine objects → wire DTOs, `json()`/`errorJson()`, Zod `commandSchemas` + `historyQuerySchema` (the only place client input is checked), `validateCommand` / `applyCommand`                                                                                                                                                                                                                               |
+| `apps/web/src/server/settings.ts`                  | 153     | Zod-validated `PRIVATIC_*` / `OLLAMA_*` env parsing → `WebSettings`. Defaults to `demo` + silent (D22)                                                                                                                                                                                                                                                                                                     |
+| `apps/web/src/server/health.ts`                    | 87      | Cached `checkEnvironment()` → `HealthDto`, plus the `speakDefault` note (D22)                                                                                                                                                                                                                                                                                                                              |
+| `apps/web/src/server/shutdown.ts`                  | 43      | `installShutdown()`: SIGINT/SIGTERM → release the camera, force-exit after 3 s (D25)                                                                                                                                                                                                                                                                                                                       |
+| `apps/web/src/instrumentation.ts`                  | 16      | Next.js `register()` hook — the only reliable server startup point                                                                                                                                                                                                                                                                                                                                         |
+| `apps/web/src/shared/protocol.ts`                  | 267     | `StateDto`, `ServerEvent`, `ClientCommand`, `SourcesDto`, `SOURCE_PENDING`, `WEB_SOURCE_KINDS` — the **only** contract between the two halves; type-only import of core                                                                                                                                                                                                                                    |
+| `apps/web/src/app/api/events/route.ts`             | 66      | SSE stream: initial `state`, then live events, 15 s heartbeat (D23)                                                                                                                                                                                                                                                                                                                                        |
+| `apps/web/src/app/api/command/route.ts`            | 30      | `POST` → `validateCommand()` (Zod `commandSchemas`) → session action                                                                                                                                                                                                                                                                                                                                       |
+| `apps/web/src/app/api/state/route.ts`              | 16      | Full state snapshot for the initial render                                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/web/src/app/api/health/route.ts`             | 21      | `?refresh=1` bypasses the cache                                                                                                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/app/api/frame.jpg/route.ts`          | 27      | Latest thumbnail as `image/webp`, long private cache                                                                                                                                                                                                                                                                                                                                                       |
+| `apps/web/src/app/api/history/route.ts`            | 38      | GET `/api/history` page: id, time, mode, outcome, text, latency and the stored-row count; filters `mode` / `outcome` / `before` / `limit`                                                                                                                                                                                                                                                                  |
+| `apps/web/src/app/api/history/[id]/route.ts`       | 28      | one stored analysis, including the verbatim `system` + `prompt` that produced it                                                                                                                                                                                                                                                                                                                           |
+| `apps/web/src/app/api/history/[id]/image/route.ts` | 35      | the stored picture as `image/webp`, long private cache; 204 when there is none                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/src/app/history/page.tsx`                | 22      | the record page: filterable list, older navigation, detail view                                                                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/app/layout.tsx` / `page.tsx`         | 28 / 15 | Shell + metadata (no analytics, no fonts)                                                                                                                                                                                                                                                                                                                                                                  |
+| `apps/web/src/components/hud.tsx`                  | 102     | Composition; subscribes to the hook once, passes props down                                                                                                                                                                                                                                                                                                                                                |
+| `apps/web/src/components/use-hud.ts`               | 358     | The only component that talks to the server: EventSource, reconnect, commands, speech, thumbnail fetching, keyboard shortcuts                                                                                                                                                                                                                                                                              |
+| `apps/web/src/components/labels.ts`                | 90      | Source/model display names, `SHORT_NAMES`, and the record time labels (`entryTime`, `spokenTime`). No engine import, so it is usable during SSR and testable without a DOM                                                                                                                                                                                                                                 |
+| `apps/web/src/components/speech.ts`                | 170     | `SpeechSynthesis` wrapper: latest-caption-only queue, persisted toggle, user-gesture rule (D24)                                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/components/caption-card.tsx`         | 61      | The sentence itself — the point of the app                                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/web/src/components/mode-bar.tsx`             | 41      | Mode buttons, rendered from the server's mode list                                                                                                                                                                                                                                                                                                                                                         |
+| `apps/web/src/components/controls.tsx`             | 171     | Start/pause, describe now, voice, question box                                                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/src/components/stats-strip.tsx`          | 76      | Live counters and latencies; the reason the browser knows it is falling behind                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/src/components/frame-view.tsx`           | 83      | Thumbnail + an honest "what is happening right now" line                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/web/src/components/health-panel.tsx`         | 88      | `HealthReport` rendering                                                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/web/src/components/history-api.ts`           | 85      | typed `fetch` of the three history endpoints; no component calls `fetch` itself                                                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/components/use-history.ts`           | 114     | `useRecentHistory()` for the panel, `useHistoryBrowser()` for the paged list; both follow `stats.stored`                                                                                                                                                                                                                                                                                                   |
+| `apps/web/src/components/history-panel.tsx`        | 141     | the collapsed **Record** panel under the HUD: last picture + the newest rows                                                                                                                                                                                                                                                                                                                               |
+| `apps/web/src/components/history-browser.tsx`      | 227     | the `/history` list and detail: thumbnails, filters, the exact prompt that was sent                                                                                                                                                                                                                                                                                                                        |
+| `apps/web/src/app/api/sources/route.ts`            | 23      | GET `SourcesDto`: live runtime values, the camera list and the model list, in one response                                                                                                                                                                                                                                                                                                                 |
+| `apps/web/src/app/settings/page.tsx`               | 23      | the `/settings` route: header, nav, the client form                                                                                                                                                                                                                                                                                                                                                        |
+| `apps/web/src/components/settings-form.tsx`        | 348     | the live-configuration form: source and device, interval, hazard check, model, Ollama address, dedup, record; posts commands and shows the server's answer or its reason                                                                                                                                                                                                                                   |
+| `apps/web/src/components/sources-api.ts`           | 31      | typed `fetch` of `/api/sources`; no component calls `fetch` itself                                                                                                                                                                                                                                                                                                                                         |
+| `apps/web/src/components/use-sources.ts`           | 52      | `useSources()`: load, apply a command, adopt the server's response                                                                                                                                                                                                                                                                                                                                         |
+| `apps/web/src/components/nav.tsx`                  | 42      | the three-page nav; `aria-current` marks the page you are on                                                                                                                                                                                                                                                                                                                                               |
+| `apps/web/src/components/page-header.tsx`          | 17      | shared title row for `/settings` and `/history`                                                                                                                                                                                                                                                                                                                                                            |
+| `apps/web/src/app/globals.css`                     | 126     | Tailwind v4 entry: `@theme` design tokens (colours, radius, `hud:` breakpoint, fonts) + `@layer base` accessibility rules. Component styling is utility classes in the TSX (D29)                                                                                                                                                                                                                           |
 
 ## 4. The browser protocol
 
@@ -196,19 +238,59 @@ sees a `Frame`, a `Logger`, or an engine object — only DTOs.
 ```text
 GET  /api/state     → StateDto                    (initial render)
 GET  /api/events    → SSE: ServerEvent            (stream)
-GET  /api/frame.jpg → image/webp                  (thumbnail, private+immutable)
+GET  /api/frame.jpg → image/webp                  (thumbnail; 204 before the first frame)
 GET  /api/health    → HealthDto                   (cached; ?refresh=1)
-POST /api/command   → { ok, state }               (ClientCommand)
+GET  /api/sources   → SourcesDto                  (live values + devices + models + record path)
+POST /api/command   → { ok: true }                (ClientCommand)
+
+GET  /api/history                 → HistoryPageDto  (list + filters + stored count)
+GET  /api/history/{id}             → HistoryEntryDto + { system, prompt }
+GET  /api/history/{id}/image       → image/webp      (204 when the row has no picture)
 ```
 
-`ServerEvent` is a tagged union: `state | mode | caption | silent | stats | frame | log | health`.
-`ClientCommand` is `mode | describe | question | run | health`.
+`ServerEvent` is a tagged union: `state | mode | language | caption | silent | stats | frame | log | health`.
+
+`ClientCommand` covers everything the CLI exposes as a flag or a key:
+
+```ts
+type ClientCommand =
+  | { type: 'mode'; mode: AssistMode; question?: string }
+  | { type: 'describe'; mode?: AssistMode }
+  | { type: 'question'; question: string }
+  | { type: 'language'; language: SpokenLanguage }
+  | { type: 'run'; run: boolean }
+  | { type: 'health' }
+  | { type: 'source'; kind: WebSourceKind; device?: string }
+  | { type: 'interval'; intervalSec: number }
+  | { type: 'model'; model: string }
+  | { type: 'ollama'; url: string }
+  | { type: 'hazard'; every: number }
+  | { type: 'dedup'; on: boolean }
+  | { type: 'record'; on: boolean }
+  | { type: 'clearRecord' };
+```
+
+The eight commands after `health` are the ones the CLI can only set with a flag
+before startup. Here they change the running engine in place (§5), so trying
+something never means restarting the demo. `GET /api/sources` answers both
+halves the settings page needs in one request — the cameras and models the
+machine can offer, and what the engine is using right now.
+
+The three history endpoints are **not** part of `ServerEvent` and the browser
+does not subscribe to them. The panel is collapsed, so pulling it on demand is
+cheaper than pushing it: `stats.stored` already rides every event, and the panel
+reloads the list when that number changes. Each endpoint answers `404` with an
+explanation when recording is off. `ServerEvent` gains no `history` event, so
+the record stays invisible to a tab that is not looking at it.
 
 Two rules learned the hard way:
 
 - **Every event carries live `stats`.** `state.settings.*` is _configuration
-  captured at startup_; `stats.*` is the live truth. Any UI value that can
-  change while the app runs must be read from `stats`, never from `settings`.
+  captured at startup_; `stats.*` is the live truth, and `stats.runtime` (a
+  `RuntimeDto`) holds the values the user can change while the app runs: source
+  kind, device, interval, model, Ollama URL, hazard frequency, dedup, recording.
+  Any UI value that can change during a run must be read from `stats`, never
+  from `settings` — otherwise it shows the startup value forever.
 - **`{ type: 'frame', seq }` exists separately from `caption`.** The engine
   de-duplicates descriptions, but the picture keeps changing; without this
   event the thumbnail freezes whenever the model repeats itself.
@@ -220,8 +302,17 @@ means a second `ffmpeg` holding the camera. `getSession()` therefore caches on
 `globalThis.__privaticSession`, and `WebSession` is deliberately
 permissive: `ensure()` starts lazily on the first _command_ (never on boot, and
 not merely because a tab opened the event stream — a page load alone leaves the
-camera free), `close()` releases the camera without discarding history, and a
-later subscriber simply `ensure()`s again. The web build log prints an `Instrumentation:` block listing
+camera free), `close()` releases the camera without discarding the session's descriptions
+(and it flushes and closes the record store, so nothing in flight is lost), and
+a later subscriber simply `ensure()`s again.
+
+The same object also owns every live change. One `LiveConfig` is the truth for
+source, device, model, Ollama URL, interval, hazard frequency, dedup and
+recording; a command updates it and then repairs the engine in place —
+`setSource()` reopens only the frame source and keeps the frames already
+analysed, `updateVision()` rebuilds the Ollama client, and the record opens or
+closes without touching the loop. If a new source cannot start, the previous one
+is reopened, so a failed switch never leaves a running session without frames. The web build log prints an `Instrumentation:` block listing
 `session.ts` and `shutdown.ts`, which is the evidence the hook is in the server
 graph (it is not in the client bundle).
 
@@ -259,7 +350,8 @@ those, that is a design smell worth arguing about first (D15).
 
 No automated browser testing (Playwright is adopted when there is a deployed
 target to test — see `DESIGN-DECISIONS.md` D29), no user accounts or rate
-limiting, no database, no frame persistence beyond an opt-in folder, no
+limiting, no cloud storage, no automatic frame persistence (the SQLite record is
+opt-in, and it keeps the newest N rows rather than everything forever), no
 HTTPS/HTTP2, no model fine-tuning, no screen-reader pass on the HUD. CI exists
 (`.github/workflows/ci.yml` quality matrix + `standards.yml`).
 
