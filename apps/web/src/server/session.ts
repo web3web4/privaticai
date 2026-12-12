@@ -24,6 +24,9 @@ import {
   isSpokenLanguage,
   languageOptions,
   isReasoningModel,
+  Conversation,
+  decodeToWav16kMono,
+  OllamaTranscriber,
   OllamaVision,
   isTashkeelEngine,
   listVideoDevices,
@@ -31,6 +34,7 @@ import {
   setLogSink,
   WebcamSource,
   type AssistMode,
+  type ConversationSettings,
   type Description,
   type Frame,
   type LanguageOption,
@@ -40,7 +44,7 @@ import {
   type LogRecord,
   type TashkeelEngine,
 } from '@web3web4/privatic-core';
-import type { ModelInfo } from '@web3web4/privatic-core/types';
+import type { ConversationTurn, ModelInfo } from '@web3web4/privatic-core/types';
 import {
   DEFAULT_LIST_LIMIT,
   defaultHistoryPath,
@@ -50,6 +54,7 @@ import {
   type HistoryEntry,
   type HistoryQuery,
   type HistoryStore,
+  type TurnQuery,
 } from '@web3web4/privatic-history';
 import {
   defaultSettingsPath,
@@ -180,11 +185,42 @@ interface LiveConfig {
   authorization: string;
   dedup: boolean;
   recording: boolean;
+  /** The conversation page's switch: off means no microphone. */
+  talkOn: boolean;
+  /** Language of the person who opened the page. */
+  talkMy: SpokenLanguage;
+  /** Language of the other person. */
+  talkTheir: SpokenLanguage;
+  /** Model that turns the microphone into words. */
+  talkSpeechModel: string;
+  /** Model that writes the sentence in the other language. */
+  talkTextModel: string;
+  /** Whether the other person's sentence is read aloud. */
+  talkSpeakTheirs: boolean;
 }
 
 /** Vision settings the host owns. The timeout and sampling match the CLI defaults. */
 const VISION_TIMEOUT_MS = 25_000;
 const THINKING_RESERVE_TOKENS = 512;
+
+/**
+ * How long one model call of a spoken conversation is given. A turn is a short
+ * sentence through two or three models, and a person waiting for an answer is
+ * waiting to hear a sentence, not a frame.
+ */
+const TALK_TIMEOUT_MS = 20_000;
+
+/**
+ * What one press of Talk produced. The sentences themselves reach every page as
+ * a `turn` event; this only says whether one happened, and what to say when it
+ * did not, so a page never reports an exchange that never took place.
+ */
+export type TalkResult =
+  | { state: 'turn'; turn: ConversationTurn }
+  | { state: 'silent' }
+  | { state: 'refused'; reason: string }
+  | { state: 'busy' }
+  | { state: 'failed'; reason: string };
 
 /** The vision request settings the host owns; recomputed whenever the model changes. */
 function visionConfig(live: LiveConfig): OllamaConfig {
@@ -219,6 +255,14 @@ function envLive(s: WebSettings): LiveConfig {
     authorization: s.authorization,
     dedup: true,
     recording: s.record,
+    // Never from the environment: a microphone opens when a person presses the
+    // switch on the page, and only the remembered choice brings it back on.
+    talkOn: false,
+    talkMy: s.talkMy,
+    talkTheir: s.talkTheir,
+    talkSpeechModel: s.talkSpeechModel,
+    talkTextModel: s.talkTextModel,
+    talkSpeakTheirs: s.talkSpeakTheirs,
   };
 }
 
@@ -276,6 +320,21 @@ export class WebSession {
   private settingsClosed = false;
   /** The last write, so shutdown waits for it instead of closing mid-write. */
   private settingsWrite: Promise<void> = Promise.resolve();
+
+  /** Built the first time a turn is asked for, then reused until a setting changes. */
+  private conversation: Conversation | null = null;
+  /** What the conversation was built with, so a change rebuilds it. */
+  private conversationKey = '';
+  /** A turn in flight. A second press is refused rather than queued. */
+  private turnBusy = false;
+  /** The newest exchange, for a page that opens in the middle of a conversation. */
+  private lastTurn: ConversationTurn | null = null;
+  /** Turns and quiet presses this process has answered, for the press to compare against. */
+  private talkEvents = { turns: 0, silent: 0 };
+  /** Why the newest turn did not reach the page, in one line. */
+  private lastTalkError = '';
+  /** The ffmpeg binary, found once, for a recording the browser did not encode right. */
+  private ffmpeg: string | null | undefined;
 
   constructor() {
     this.initialLanguage = this.settings.language || 'en';
@@ -444,6 +503,31 @@ export class WebSession {
     }
     const speak = storedBool(values.speak);
     if (speak !== undefined) this.speak = speak;
+    // A server that closed the conversation leaves nothing to remember.
+    if (this.settings.talk) {
+      const talkOn = storedBool(values.talkEnabled);
+      if (talkOn !== undefined) live.talkOn = talkOn;
+    }
+    if (values.talkMyLanguage) {
+      if (isSpokenLanguage(values.talkMyLanguage)) live.talkMy = values.talkMyLanguage;
+      else
+        this.pushLog(
+          'warn',
+          `settings: this build cannot speak ${values.talkMyLanguage}, so it was ignored`,
+        );
+    }
+    if (values.talkTheirLanguage) {
+      if (isSpokenLanguage(values.talkTheirLanguage)) live.talkTheir = values.talkTheirLanguage;
+      else
+        this.pushLog(
+          'warn',
+          `settings: this build cannot speak ${values.talkTheirLanguage}, so it was ignored`,
+        );
+    }
+    if (values.talkSpeechModel) live.talkSpeechModel = values.talkSpeechModel;
+    if (values.talkTextModel) live.talkTextModel = values.talkTextModel;
+    const speakTheirs = storedBool(values.talkSpeakTheirs);
+    if (speakTheirs !== undefined) live.talkSpeakTheirs = speakTheirs;
     // The stored model may differ from the startup one, and the picker's
     // support flags are derived from it.
     this.languageChoices = languageOptions(live.model);
@@ -541,6 +625,32 @@ export class WebSession {
     });
     engine.setDedupEnabled(this.live.dedup);
 
+    // Every analysis is recorded. The store must never block or fail the
+    // assistive loop, so the shared forwarder writes in the background and
+    // reports the first failure only.
+    if (this.history) {
+      this.forwardAll = forwardAnalyses(this.history, (message) => this.pushLog('warn', message));
+    }
+    this.relay(engine);
+
+    this.engine = engine;
+
+    engine.start();
+    this.running = true;
+    log.info(`engine started on ${source.id}`);
+    await this.refreshStored();
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * The whole contract between the engine and an open page: one handler per
+   * engine event, and the counters travel with every outcome that can change
+   * them. An engine event that is not relayed here is invisible to every
+   * browser, and counters that are never re-sent read as an engine that
+   * stopped — a deduped analysis speaks nothing, so its `analysis` event is
+   * the only thing that moves the status line.
+   */
+  relay(engine: Engine): void {
     engine.on('description', (d) => {
       this.lastLatencyMs = d.latencyMs;
       this.caption = toCaption(d);
@@ -557,6 +667,9 @@ export class WebSession {
       this.broadcast({ type: 'silent', silent });
       this.broadcast({ type: 'stats', stats: this.stats() });
     });
+    engine.on('discarded', (info) => {
+      this.broadcast({ type: 'discarded', discarded: info });
+    });
     engine.on('error', (err, frameSeq) => {
       this.broadcast({ type: 'log', level: 'error', text: `frame ${frameSeq}: ${err.message}` });
       this.broadcast({ type: 'stats', stats: this.stats() });
@@ -569,24 +682,14 @@ export class WebSession {
       });
     });
 
-    // Every analysis is recorded. The store must never block or fail the
-    // assistive loop, so the shared forwarder writes in the background and
-    // reports the first failure only.
-    if (this.history) {
-      this.forwardAll = forwardAnalyses(this.history, (message) => this.pushLog('warn', message));
-    }
     engine.on('analysis', (record) => {
       this.forwardAll?.(record);
-      this.refreshStored();
+      if (this.history) {
+        this.refreshStored();
+      } else {
+        this.broadcast({ type: 'stats', stats: this.stats() });
+      }
     });
-
-    this.engine = engine;
-
-    engine.start();
-    this.running = true;
-    log.info(`engine started on ${source.id}`);
-    await this.refreshStored();
-    this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
   /**
@@ -782,6 +885,15 @@ export class WebSession {
       tashkeel: this.live.tashkeel,
       historyLimit: this.live.historyLimit,
       speak: this.speak,
+      talk: {
+        allowed: this.settings.talk,
+        on: this.live.talkOn,
+        my: this.live.talkMy,
+        their: this.live.talkTheir,
+        speechModel: this.live.talkSpeechModel,
+        textModel: this.live.talkTextModel,
+        speakTheirs: this.live.talkSpeakTheirs,
+      },
       settingsFile: this.settingsRemembered ? this.settingsPath() : null,
     };
   }
@@ -843,6 +955,236 @@ export class WebSession {
 
   latestFrame(): FrameJpeg | null {
     return this.latest;
+  }
+
+  // ---- a spoken conversation ---------------------------------------------
+
+  /**
+   * One thing one person said, answered in the other language.
+   *
+   * Everything a turn does to the rest of the system happens here: the `turn`
+   * event to every tab, the row in the record, and the flag that keeps two
+   * recordings from being read at the same time. What comes back says only
+   * whether a turn happened, because the sentences travel as an event and a page
+   * must never hear the same exchange twice.
+   */
+  async talkTurn(input: { audio?: Buffer; text?: string }): Promise<TalkResult> {
+    if (this.turnBusy) return { state: 'busy' };
+    const conversation = this.conversationFor();
+    if (!conversation) {
+      return { state: 'refused', reason: this.talkRefusal() ?? 'the conversation is off' };
+    }
+
+    // The browser records Opus or AAC; the speech model is measured on 16 kHz
+    // mono PCM, and a recording that is already that shape needs no helper.
+    let audio: Buffer | undefined;
+    if (input.audio) {
+      const ffmpeg = await this.ffmpegPath();
+      if (!ffmpeg) {
+        return { state: 'refused', reason: 'this machine has no ffmpeg to read a recording with' };
+      }
+      try {
+        audio = (await decodeToWav16kMono(input.audio, ffmpeg)).wav;
+      } catch (err) {
+        return {
+          state: 'refused',
+          reason: `that recording could not be read (${this.reason(err)})`,
+        };
+      }
+    }
+
+    this.turnBusy = true;
+    const before = { ...this.talkEvents };
+    this.lastTalkError = '';
+    try {
+      await conversation.say({ audio, text: input.text });
+    } finally {
+      this.turnBusy = false;
+    }
+
+    if (this.talkEvents.turns > before.turns && this.lastTurn) {
+      return { state: 'turn', turn: this.lastTurn };
+    }
+    if (this.talkEvents.silent > before.silent) return { state: 'silent' };
+    return { state: 'failed', reason: this.lastTalkError || 'the models did not answer' };
+  }
+
+  /** The newest exchange, or null before the first. A late page starts from this. */
+  get lastTalkTurn(): ConversationTurn | null {
+    return this.lastTurn;
+  }
+
+  /**
+   * The conversation as the pages show it: the two languages, the two models,
+   * and whether a microphone may be opened at all. It is the `talk` block of
+   * `stats.runtime`, which is where every page reads live values from.
+   */
+  /**
+   * Newest stored turns, newest first, with how many the file holds. Null when
+   * nothing is being kept: that is not an empty conversation, and a page that
+   * showed an empty list would say nobody said anything.
+   */
+  async listTurns(query: TurnQuery): Promise<{ turns: ConversationTurn[]; total: number } | null> {
+    const store = await this.openRecord();
+    if (!store) return null;
+    const { rows, total } = store.listTurns(query);
+    return { turns: rows, total };
+  }
+
+  /**
+   * Switch the conversation on or off.
+   *
+   * Off is where every page starts, because nothing here may open a microphone
+   * on its own: the switch is a thing a person presses, and the file remembers
+   * it like any other choice. A server started with `PRIVATIC_TALK=0` has
+   * nothing to switch.
+   */
+  async setTalk(on: boolean): Promise<void> {
+    if (!this.settings.talk) {
+      throw new Error('the conversation is switched off on this server (PRIVATIC_TALK=0)');
+    }
+    if (on === this.live.talkOn) return;
+    this.live.talkOn = on;
+    await this.persistBool('talkEnabled', on);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /** The two languages, kept as the pair they are. */
+  async setTalkPair(my: SpokenLanguage, their: SpokenLanguage): Promise<void> {
+    if (my === their) throw new Error('a conversation needs two different languages');
+    if (my === this.live.talkMy && their === this.live.talkTheir) return;
+    this.live.talkMy = my;
+    this.live.talkTheir = their;
+    await Promise.all([
+      this.persist('talkMyLanguage', my),
+      this.persist('talkTheirLanguage', their),
+    ]);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /** The model that hears the microphone and the model that writes the answer. */
+  async setTalkModels(speechModel: string, textModel: string): Promise<void> {
+    const speech = speechModel.trim();
+    const text = textModel.trim();
+    if (!speech || !text) throw new Error('a conversation needs a model for each half');
+    if (speech === this.live.talkSpeechModel && text === this.live.talkTextModel) return;
+    this.live.talkSpeechModel = speech;
+    this.live.talkTextModel = text;
+    await Promise.all([
+      this.persist('talkSpeechModel', speech),
+      this.persist('talkTextModel', text),
+    ]);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /** Whether the other person's sentence is read aloud as well as shown. */
+  async setTalkSpeakTheirs(on: boolean): Promise<void> {
+    if (on === this.live.talkSpeakTheirs) return;
+    this.live.talkSpeakTheirs = on;
+    await this.persistBool('talkSpeakTheirs', on);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Forget the conversation and nothing else. The frames the camera analysed
+   * stay in the record: erasing what two people said is not a request to lose
+   * what the camera saw.
+   */
+  async clearTurns(): Promise<{ count: number }> {
+    const store = await this.openRecord();
+    if (!store) throw new Error('recording is off, so there is nothing to erase');
+    const erased = store.clearTurns();
+    if (!erased.ok) throw new Error(erased.error ?? 'the turns could not be erased');
+    return { count: erased.removed };
+  }
+
+  /** Why no turn can be taken right now, in the words a page shows, or null. */
+  private talkRefusal(): string | null {
+    if (!this.settings.talk) return 'the conversation is switched off on this server';
+    if (!this.live.talkOn) return 'the conversation is switched off on this page';
+    if (this.live.talkMy === this.live.talkTheir) {
+      return 'both languages are the same — choose two different ones';
+    }
+    return null;
+  }
+
+  /**
+   * The conversation for the settings in force, built the first time a turn asks
+   * for one.
+   *
+   * Another pair of languages or another model is another conversation: the pair
+   * is what every answer is checked against, so a turn must not be answered by a
+   * model the page stopped naming.
+   */
+  private conversationFor(): Conversation | null {
+    if (this.talkRefusal()) return null;
+    const settings: ConversationSettings = {
+      languages: [this.live.talkMy, this.live.talkTheir],
+      transcribeModel: this.live.talkSpeechModel,
+      translateModel: this.live.talkTextModel,
+      tashkeelModel: this.live.tashkeelModel,
+      tashkeelEngine: this.live.tashkeelEngine,
+      timeoutMs: TALK_TIMEOUT_MS,
+    };
+    const key = JSON.stringify(settings);
+    if (this.conversation && this.conversationKey === key) return this.conversation;
+
+    const conversation = new Conversation({
+      speech: new OllamaTranscriber({
+        baseUrl: this.visionCfg.baseUrl,
+        model: settings.transcribeModel,
+        timeoutMs: settings.timeoutMs,
+        authorization: this.visionCfg.authorization,
+      }),
+      text: new OllamaVision(this.visionCfg),
+      settings,
+    });
+    conversation.on('turn', (turn) => {
+      this.lastTurn = turn;
+      this.talkEvents.turns += 1;
+      this.broadcast({ type: 'turn', turn });
+      void this.recordTurn(turn);
+    });
+    conversation.on('silent', (info) => {
+      this.talkEvents.silent += 1;
+      this.pushLog('info', `heard no words (${info.seq})`);
+    });
+    conversation.on('error', (err, ctx) => {
+      this.lastTalkError = `${ctx.stage} failed (${err.message})`;
+      this.pushLog('warn', this.lastTalkError);
+    });
+    conversation.on('status', (message) => this.pushLog('info', message));
+    this.conversation = conversation;
+    this.conversationKey = key;
+    return conversation;
+  }
+
+  /**
+   * One turn into the record. What a person said belongs in the same file as
+   * what the camera saw, in its own table; a row that will not write costs one
+   * warning line and never a lost sentence, because the page already has it.
+   */
+  private async recordTurn(turn: ConversationTurn): Promise<void> {
+    if (!this.live.recording) return;
+    const store = await this.openRecord();
+    if (!store) return;
+    try {
+      store.recordTurn(turn);
+    } catch (err) {
+      this.pushLog('warn', `turn not stored (${this.reason(err)})`);
+    }
+  }
+
+  /** The ffmpeg binary, or null when there is none. Found once per process. */
+  private async ffmpegPath(): Promise<string | null> {
+    if (this.ffmpeg === undefined) {
+      // A machine without ffmpeg loses the microphone and keeps the keyboard, so
+      // this is an answer for one turn, never a failed start.
+      this.ffmpeg = await findFfmpeg()
+        .then((bin) => bin.ffmpeg)
+        .catch(() => null);
+    }
+    return this.ffmpeg;
   }
 
   // ---- stored analyses ---------------------------------------------------
@@ -916,6 +1258,9 @@ export class WebSession {
       stats: this.stats(),
       caption: this.caption,
       frameSeq: this.latest?.seq ?? null,
+      // The same reason the SSE stream opens with a caption: a tab that opens
+      // mid-conversation must not show an empty Live.
+      lastTurn: this.lastTalkTurn,
       modes: this.modeList(),
     };
   }
@@ -1005,6 +1350,9 @@ export class WebSession {
       authorization: this.live.authorization,
       model: this.live.model,
       tashkeelEngine: this.live.tashkeelEngine,
+      // The page can change the model that hears a sentence, so a re-check has to
+      // report on the one in use, not the one the process started with.
+      talkSpeechModel: this.live.talkSpeechModel,
     };
     const health = await getHealth(settings, force);
     this.health = health;
@@ -1266,7 +1614,7 @@ export class WebSession {
   /**
    * Kick off the first environment check in the background.
    *
-   * Without this the Details panel says "Not checked yet" until you press
+   * Without this the Diagnostics page says "Not checked yet" until you press
    * Re-check, which hides the one thing a first-time user needs to read when
    * nothing is happening. It must not delay the page: the check spawns ffmpeg.
    */

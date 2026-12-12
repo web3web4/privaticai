@@ -15,7 +15,7 @@ interface Props {
 function Cell({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
     <div className="bg-panel px-[0.7rem] py-[0.55rem]" title={title}>
-      <dt className="text-[0.7rem] uppercase tracking-[0.06em] text-muted">{label}</dt>
+      <dt className="text-[0.78rem] uppercase tracking-[0.06em] text-muted">{label}</dt>
       <dd className="mt-[0.15rem] mb-0 font-[600] [font-variant-numeric:tabular-nums]">{value}</dd>
     </div>
   );

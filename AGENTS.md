@@ -8,13 +8,17 @@
 camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one short sentence ──► speech
                                    │
                      terminal HUD ◄┴► web HUD (Next.js + SSE)
+                                     │
+microphone ──► local speech model ──► the same sentence, other language ──► speech
+ (browser)                                       (web only)
 ```
 
-- **`packages/core`** (`@web3web4/privatic-core`) — the engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.**
+- **`packages/core`** (`@web3web4/privatic-core`) — the engine: `FrameSource` implementations, `OllamaVision`, prompt table, dedup, `Engine` loop, `Conversation` (one said sentence → the same sentence in the other language), `OllamaTranscriber`, `checkEnvironment()`, `listVideoDevices()`, OS speech engines. **Exactly 1 runtime dependency: `sharp`.**
 - **`packages/cli`** (`privaticai`) — terminal host: flag parser, ANSI HUD, keyboard, TTS. Its `bin` entry `privatic` → `dist/main.js`.
-- **`packages/history`** (`@web3web4/privatic-history`) — the analysis record: every processed frame with the exact input and the output text, in a local SQLite file through `node:sqlite`. **Zero runtime dependencies.** Recording is opt-in and both hosts write the same store.
+- **`packages/history`** (`@web3web4/privatic-history`) — the record: every processed frame with the exact input and the output text, and every turn of a spoken conversation, in one local SQLite file through `node:sqlite`. **Zero runtime dependencies.** Recording is opt-in and both hosts write the same store.
+- **`packages/remote`** (`@web3web4/privatic-remote`) — the ring remote: which press of a worn Bluetooth keyboard was meant (a burst, a direction, a held press, the two letters one button sends), what it asks for, and whether this surface can do it. Both hosts import it, so a ring behaves the same in the terminal and the page. **Zero runtime dependencies**, and no `node:*` or DOM: importable from a browser client component. A ring is chosen per browser on the web **/ring** page; the terminal takes `--remote`. The shipped keyboard map is [docs/RING-MAP.md](docs/RING-MAP.md).
 - **`packages/settings`** (`@web3web4/privatic-settings`) — the setup: every setting the web page can change, in `~/.privatic/settings.db`, one row per key, also through `node:sqlite`. **Zero runtime dependencies.** Both hosts read it, so the setup is the same in the terminal and the browser.
-- **`apps/web`** (`@web3web4/privatic-web`) — Next.js 16 App Router host: `WebSession` (one engine per process), SSE, React HUD, `speechSynthesis`.
+- **`apps/web`** (`@web3web4/privatic-web`) — Next.js 16 App Router host: `WebSession` (one engine per process, one `Conversation` beside it), SSE, an app shell (nav rail + always-on status line) around eight pages — `/` Live, `/modes`, `/talk`, `/voice`, `/record`, `/ring`, `/setup`, `/diagnostics` — where each page owns the settings for what it shows, `speechSynthesis`. `/talk` is the only page that opens a microphone.
 
 The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
@@ -24,7 +28,7 @@ Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 669 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
+The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 1155 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
 
 ## Project Type
 
@@ -34,20 +38,21 @@ The POC is complete and runs end to end on macOS arm64 (see "Verified Environmen
 
 See [`agents-instructions/architecture-reference.md`](agents-instructions/architecture-reference.md) for tech stack, engineering patterns, and architectural decisions. Only read that file when the task involves stack choices, new dependencies, or architecture.
 
-The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D37, including the traps).
+The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portability contracts, what a port implements) and `docs/DESIGN-DECISIONS.md` (ADR-style D1–D41, including the traps).
 
 ## Development Rules
 
 - **Code quality**: Strict TypeScript everywhere — `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`. No `any`. No new runtime dependency in `packages/core` (see Non-negotiables).
 - **Validation**: boundary input is validated with Zod before domain logic sees it — every web request body and env setting (`apps/web/src/server/http.ts`, `server/settings.ts`) and every CLI env value (`packages/cli/src/config.ts`). CLI argv parsing stays hand-rolled and strict so bad flags exit 2 with the generated help; the `FLAGS` table still drives `helpText()`. Do not add a validation library to core.
 - **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
-- **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode bar are all derived from it. Never add an `if (mode === …)` branch in a host.
+- **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode picker are all derived from it. Never add an `if (mode === …)` branch in a host. The picker shows the modes where the ring's buttons are (`apps/web/src/components/ring-layout.ts`); that file fixes only the position of a control, never which mode is which — the pair a cell names comes from the map in force, and a mode no button carries is listed apart.
 - **One-shot vs sticky mode**: `engine.describeNow(modeOverride)` does **not** change the standing mode and must not emit a `mode` event; only `setMode()` does. `apps/web/test/session.test.ts` locks this.
+- **The conversation**: a spoken exchange is `packages/core/src/conversation/`, **not** an `AssistMode` (D42) — do not add it to `MODES`, the prompt table, the tab cycle or the mode picker. A turn is answered over the `turn` SSE event, never in the `POST /api/talk` response (`apps/web/test/talk-routes.test.ts` locks this), and `turns` rows are written only by `packages/history`. The microphone is recorded in the browser with `getUserMedia`, never `SpeechRecognition` (D46). The ring's one microphone button is the composite `listen-or-send`, gated by `RemoteCapabilities.mic`; whether a recording is open is per-tab and lives in `RemoteAppState.recording`.
 - **The setup**: precedence is **flag > stored > environment**, in both hosts (`docs/DESIGN-DECISIONS.md` D36). `.env.local` is the first-run default; once the page has stored a value it wins, and `PRIVATIC_SETTINGS=0` is the only way back to the environment. A flag the user typed must never be undone by a stored row — a flag that writes a field only through `apply` needs `marks` in the `FLAGS` table. Never store the Bearer token or the record path, and keep `--settings-clear` (the setup) separate from `--history-clear` (the record).
 - **The record**: core only _emits_ — the `analysis` event carries the `AnalysisRecord` (declared in `packages/core/src/types.ts`, `text: null` until the call resolves) and `packages/history` is the only writer of the SQLite file. A host that records must `flush()` the forwarder before reading `count()`, and must swallow every record failure as one warning line: a broken record never stops an analysis. See D32.
-- **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats`, otherwise the UI shows the startup value forever — e.g. a tagline stuck on "starting…". In the web host those values are the `stats.runtime` block (`RuntimeDto` in `apps/web/src/shared/protocol.ts`), which is what the page header, the Settings page and the record panel read.
+- **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats`, otherwise the UI shows the startup value forever — e.g. a status chip stuck on "starting…". In the web host those values are the `stats.runtime` block (`RuntimeDto` in `apps/web/src/shared/protocol.ts`), which is what the status line, the pages and the record panel read.
 - **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
-- **Testing**: Vitest per package (`pnpm test` runs 669 tests: core 310 · cli 88 · history 22 · settings 14 · web 235). Investigate production code first before assuming a failing test is wrong.
+- **Testing**: Vitest per package (`pnpm test` runs 1155 tests: core 419 · cli 173 · web 401 · remote 112 · history 36 · settings 14). Investigate production code first before assuming a failing test is wrong.
 - **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
 - **No legacy context in docs or code**: Live documentation (`docs/`, `README.md`, `AGENTS.md`, `agents-instructions/`) and source comments describe only the current state — what the system is and does now. No deltas, no "used to", no "previously / no longer", no before-and-after baselines, no test-count growth, no "the bug found in the pass that…". Keep the _reasoning_ behind a decision; drop the _story_ of how it got there. History and historical hints belong exclusively to `task-plans/` artifacts. Write for someone brand new to the codebase. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
 - **Documentation location**:
@@ -64,7 +69,7 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 
 ### Non-negotiables
 
-1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts` or `packages/core/src/vision/prompts.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one.
+1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts`, `packages/core/src/vision/prompts.ts` or `packages/core/src/conversation/translate.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one. The same rule covers the other direction: an answer that was not actually produced — refused, wrong script, too long to be a translation — is never spoken as if it were.
 2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` and `packages/settings` counts at **0** — both files are written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32, D36). Do not add a dependency to a host without saying so.
 3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
 4. **Shut down everything you start.** After any run, check
@@ -147,9 +152,9 @@ Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s` s
 Quality gates. Run all of these from the repo root before completing any task, and fix every failure.
 
 ```sh
-pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 8 tasks
-pnpm build              # core/cli/history/settings -> dist/, next build, 5 tasks
-pnpm test               # vitest across the five packages (669 tests)
+pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 10 tasks
+pnpm build              # core/cli/history/settings/remote -> dist/, next build, 6 tasks
+pnpm test               # vitest across the six packages (1155 tests)
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
@@ -195,15 +200,15 @@ historical record: it is the current supported configuration.
 
 |                 |                                                                                                            |
 | --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Verified        | 2026-12-08                                                                                                 |
+| Verified        | 2026-12-12                                                                                                 |
 | OS / arch       | macOS (darwin) arm64, MacBook Pro M4 Pro                                                                   |
 | Node            | v22.22.0 (`engines` allow >= 20.9)                                                                         |
 | pnpm / turbo    | 10.32.1 (`packageManager`) / turbo 2.11.13                                                                 |
 | Next.js / React | 16.4.6 / 19.3.1                                                                                            |
-| Ollama          | 0.33.3 at `http://127.0.0.1:11434`                                                                         |
+| Ollama          | 0.40.21 at `http://127.0.0.1:11434`                                                                        |
 | Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
 | ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests           | 669 (core 310 · cli 88 · history 22 · settings 14 · web 235), vitest 4.1.12                                |
+| Tests           | 1155 (core 419 · cli 173 · web 401 · remote 112 · history 36 · settings 14), vitest 4.1.12                 |
 
 ## Gotchas That Cost Hours
 
@@ -214,7 +219,7 @@ silently, a camera that stays busy, a host contract that bites — are in
 - `apps/web/src` uses **extensionless** relative imports (`'./session'`). Turbopack does not map `.js` → `.ts` in the server/instrumentation graph, so a `./session.js` specifier fails to resolve at build time. Vitest tests under `apps/web/test` _do_ use `.js` specifiers — that asymmetry is intentional.
 - `next start` serves `.next`, and the server binds `packages/core/dist` at startup. After editing `apps/web/src` **or** `packages/core`, run `pnpm build` and restart the web host, or you are testing the old bundle. A stale server looks like a feature that does nothing: compare `stat -f %Sm apps/web/.next/BUILD_ID` with the `next-server` start time.
 - `tsc` does not delete the output of a deleted input. After removing a source file, `pnpm clean` and rebuild, and grep the build output — stale `dist/` files once kept a removed feature greppable in the shipped build.
-- The Environment panel is inside a `<details>` element, so it is invisible to DOM/accessibility searches until "Details" is expanded.
+- Every page is a server `page.tsx` that renders a client board under `components/boards/`, and the board wraps its content in `<AppShell>` — the shell is a component, not a Root Layout page, because a client page cannot receive `children` from a layout. A new route that forgets the shell silently loses the rail and the status line; `apps/web/test/shell.test.ts` checks every board renders it.
 - A background health check fires when the first tab subscribes, so "last event" assertions in web tests need a `settle()` tick first (`apps/web/test/session.test.ts`).
 - `apps/web/src/instrumentation.ts` must load `./server/shutdown` with a dynamic `await import()` inside `register()`. A static import is compiled for the Edge runtime too, which drags the Node-only engine into that graph: the terminal fills with Edge-runtime warnings and the dev server loops on Turbopack `restart` updates, so the page reloads several times a second. Check with `grep -c 'Compiled in' apps/web/.next/dev/logs/next-development.log` over 15 idle seconds — it must not grow.
 - `pnpm start` at the repo root starts the **CLI**, not the web app — it takes the camera and the terminal. The web host is `pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start`; `pnpm web` is its dev server.
@@ -222,18 +227,20 @@ silently, a camera that stays busy, a host contract that bites — are in
 
 ## Documentation Map
 
-| File                                                   | Answers                                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| [README.md](./README.md)                               | What a user sees: install, flags, web env vars, examples, troubleshooting                             |
-| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md)         | What was asked for, acceptance criteria, standing instructions                                        |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)         | How it is built: data flow, packages, contracts, port to mobile                                       |
-| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps)                                              |
-| [docs/VERIFICATION.md](./docs/VERIFICATION.md)         | What was tested, with real observed output, and how to re-run it                                      |
-| [docs/BRANDING.md](./docs/BRANDING.md)                 | Brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules                               |
-| [docs/SPEECH-LANGUAGES.md](./docs/SPEECH-LANGUAGES.md) | Install a voice per OS/browser, which languages each model answers in, how a voice is picked          |
-| [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming research: how the current names were chosen                                           |
-| [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas |
-| [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                        |
-| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                        |
+| File                                                   | Answers                                                                                                                                  |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [README.md](./README.md)                               | What a user sees: install, flags, web env vars, examples, troubleshooting                                                                |
+| [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md)         | What was asked for, acceptance criteria, standing instructions                                                                           |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)         | How it is built: data flow, packages, contracts, port to mobile                                                                          |
+| [docs/DESIGN-DECISIONS.md](./docs/DESIGN-DECISIONS.md) | Why it is built this way (ADR-style, includes the traps)                                                                                 |
+| [docs/VERIFICATION.md](./docs/VERIFICATION.md)         | What was tested, with real observed output, and how to re-run it                                                                         |
+| [docs/BRANDING.md](./docs/BRANDING.md)                 | Brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules                                                                  |
+| [docs/SPEECH-LANGUAGES.md](./docs/SPEECH-LANGUAGES.md) | Install a voice per OS/browser, which languages each model answers in, how a voice is picked                                             |
+| [docs/RING-MAP.md](./docs/RING-MAP.md)                 | The worn ring: which button does what (ten pairs, short and held), what no button can do, why one press is two letters, how to change it |
+| [docs/archive/RING-S22.md](./docs/archive/RING-S22.md) | Archived ring research: the device that pairs as **S22**, read off its own descriptor, and why no button of it is a key                  |
+| [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming research: how the current names were chosen                                                                              |
+| [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas                                    |
+| [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                                                           |
+| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                                                           |
 
-Documentation current as of 2026-12-08 (typecheck 8/8, build 5/5, lint, markdownlint 0 issues, 669 tests green).
+Documentation current as of 2026-12-12 (typecheck 10/10, build 6/6, lint, markdownlint 0 issues, 1155 tests green).

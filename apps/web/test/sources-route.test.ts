@@ -3,7 +3,7 @@
  *
  * The route only forwards the session's answer, so the test pins the parts a
  * browser depends on: the status code, `no-store`, and the fact that the body
- * is the session's object untouched — the settings page preselects every
+ * is the session's object untouched — the Setup page preselects every
  * control from it, so a renamed field would silently reset the form.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -25,4 +25,5 @@ for (const r of rows.filter((r) => r.lang === lang && (!r.ok || r.flags.length))
     r.flags.join(','),
     '|',
     (r.raw || '').replace(/\n/g, ' ').slice(0, 110),
+    r.repair ? `| kept ${r.repair}` : '',
   );

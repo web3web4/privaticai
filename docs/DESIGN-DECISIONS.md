@@ -305,7 +305,7 @@ keyboard shortcut), `hint` (one-line help), `prompt`, `system`, `canBeSilent` an
 order, `MODE_BY_KEY` maps shortcut -> mode, `packages/cli/src/config.ts` builds
 the `--mode` choices and the help block from `MODE_ORDER`, `main.ts` builds the
 banner hint from the keys, `cli/src/ui/keyboard.ts` resolves presses through
-`MODE_BY_KEY` and cycles with `MODE_ORDER`, and `apps/web` renders its mode bar
+`MODE_BY_KEY` and cycles with `MODE_ORDER`, and `apps/web` renders its mode picker
 from `session.modeList()` while `use-hud.ts` cycles with `MODE_ORDER` imported
 from `@web3web4/privatic-core/modes`. No `if (mode === ...)` branches anywhere; `normalize()`
 strips quotes/prefixes the models habitually add.
@@ -556,7 +556,8 @@ during render.
 and ChromeOS users get good voices for free. Two traps are now locked by tests:
 calling `speechSupported()` during render caused a React hydration mismatch
 (error #418) because the server has no `speechSynthesis`, so it is set in a mount
-effect; and browsers refuse to speak before a user gesture, so the server default
+effect — the same mismatch, from a nav row that a runtime answer removed, is what
+D40 keeps out of the shell; and browsers refuse to speak before a user gesture, so the server default
 (D22) is applied as a _preference_, not as an autoplay. The hazard interrupt of
 D10 has no browser equivalent — a warning waits for the current utterance to
 finish.
@@ -900,7 +901,11 @@ model has to clear the park, so `updateVision()` calls `resetVisionFailures()`.
 Live testing proved the cost of not doing it: the run looked alive — frames were
 pulled and `descriptions` climbed — while nothing was ever analysed again.
 
-`/settings` is a separate route so the HUD stays a HUD. One variable still
+Nothing that can change while the server runs waits for a restart, and none of
+it waits for a page of its own either: each setting sits on the page that shows
+its effect (D40), so `/setup` owns the source, device, model and address,
+`/modes` the interval, the hazard check and the repeat rule, `/voice` the
+language, the voice and the vowelling, `/record` the record. One variable still
 needs a restart: `PRIVATIC_HISTORY_DB`, the location of the record file. It is a
 machine fact rather than a preference, so it is never stored — see D36.
 
@@ -1095,7 +1100,7 @@ to vowel 62 words, Ichkil changed the letters of none, where unchecked text-mode
 output had already corrupted four of eight in D35's measurement — that is what
 `isFaithful()` exists to catch, and here it has nothing to catch. The failure
 mode moved from "slow and sometimes wrong" to "absent": a machine that has not
-installed the package gets a Settings page that says so with the install command,
+installed the package gets a Voice page that says so with the install command,
 a `--doctor` line, and the old behaviour. The engine is therefore stored in the
 settings file like any other choice, and the two engines are the only values —
 never `'off'`, because `PRIVATIC_TASHKEEL` already owns switching, and a setting
@@ -1106,3 +1111,528 @@ Ichkil's spacing, punctuation, and its own spelling normalisation (it writes
 `كُرْسِيٌّ` with a doubled yeh rather than the tatweel-free `كُرْسِيٌّ`) cannot
 leak into what the voice reads. ONNX Runtime keeps worker threads, so `stop()`
 releases the session; a leftover session holds the process open after quit.
+
+---
+
+## D38. A mixed-script answer is repaired, and the refused text is shown and never spoken
+
+**Context.** A small vision model sometimes writes one word of an Arabic sentence
+in another script: `الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ`.
+No Arabic voice reads those letters, so the sentence cannot be spoken as written.
+Rejecting the whole answer was already in the tree. It is safe, and it is not a
+fix: in the example it discards the one thing the user asked for, what stands to
+their right. The leak does not reproduce on demand, so a fix that depends on the
+cause is unavailable — the vowelling pass is excluded by its own guards (it
+returns a word unchanged or not at all, so it cannot insert one), and the only
+true prevention, a decoder constrained to one script, is not exposed on
+`/api/generate`, where a grammar strict enough to force Arabic letters also
+rejects digits and every brand name.
+
+**Decision.** Repair in a ladder, in `Engine.analyze()`, so the scheduled loop,
+`describeNow()` and the hazard check all pass through it, and stop at the first
+step that leaves a true sentence:
+
+1. ask about the same frame once more with the same prompts, and take the second
+   answer when it comes back clean — a fresh answer can keep the whole sentence;
+2. otherwise delete every clause that still holds a foreign letter — this costs
+   the facts those clauses carried and nothing else;
+3. otherwise report `empty`, the same silence as a non-answer.
+
+`hazard` takes none of them: the high-priority channel never waits for a second
+call, and half a hazard warning is worse than the next check, which asks about a
+newer frame. Which modes may lose a clause is a column of `MODES` (`prunable`),
+not an `if` — `ask` and `find` keep only the retry, because their answer is one
+statement that answers a question and deleting part of it can leave a sentence
+that answers nothing. `read` never reaches the ladder: it is exempt from the
+detector, because its content is the text on the sign in whatever script the sign
+uses. A retry is skipped when the first answer already took over 8 s, so a slow
+model is not made slower, and the detector runs again on whatever the ladder
+returns, so the reject floor never has to trust the repair.
+
+**Consequences.** A contaminated answer usually becomes a shorter true sentence
+instead of nothing, and the leak is still worth reporting, so the engine emits
+`discarded` with `DiscardedInfo` — the text as written, the outcome, and what was
+spoken instead. Core only emits: each host picks its surface, and no host learns
+the rule from another host.
+
+Every surface that shows the refused text can also read it aloud, which is the
+trap. The terminal transcript is what a screen reader reads back, so the HUD
+prints one summary line (`mixed-script answer (guide) — the mixed clause was
+dropped`) and sends both sentences to `log.debug`, a developer surface that is off
+until `LOG_LEVEL=debug`. The page prints the answer in a **Not spoken** card, and
+because a screen reader reads the DOM too, that card is `aria-hidden="true"`: the
+letters reach the eye and no ear. Deleting a clause whole follows the same rule
+as the ladder — `وَالْ يَمِينُهُ`, "and on its right" with the object gone, tells
+a listener to reach for something that was never named, so a clause is never cut
+short.
+
+A repaired answer records the text that was spoken. A rejected one records
+`empty` holding the text as written, which is the only place it survives when
+recording is on. None of this prevents the leak: `tools/prompt-lab/run.mjs`
+measures the shipped detector and the shipped repair, so the Arabic prompt rule is
+judged on a leak rate per model rather than on one remembered example, and a
+model with a lower rate is a measured choice, not a guess.
+
+## D39. A ring is read as keys, and the same rules decide in both hosts
+
+**Context.** A Bluetooth ring remote is a HID keyboard. It sends the same key
+events a keyboard does, so the operating system delivers it to whichever window
+has focus, and nothing in either host has to know a ring exists. Two things make
+it harder than a keyboard, though. A ring is worn on a finger, so it is brushed
+constantly and the same code arrives again a few milliseconds later; and a
+terminal is not a browser — `stdin` gives bytes with no key release and no repeat
+flag, while the DOM gives `keyup` and `event.repeat`, and a browser tab can also
+be handed the system media button. A ring whose behaviour differs between the
+terminal and the page is an accessibility failure: the same press must do the
+same thing.
+
+**Decision.** Put the press rules in `packages/remote` (0 dependencies, no
+`node:*`, no DOM, no core types) and let each host own only the translation from
+its own events to `RemoteInput` and back to actions. Three parts of that split
+matter:
+
+- **The surface declares what it can do.** `RemoteCapabilities` says whether
+  release is visible, whether media keys can arrive, whether a microphone can be
+  opened, and whether a command can end the app. A terminal answers
+  `release: false, quit: true, mic: false`; a page answers `release: true,
+quit: false`, and `mic` only while its conversation is switched on.
+  `profileWarnings()` reads the same object, so a mapping that cannot work on
+  this surface is named at startup instead of surprising the wearer later.
+- **- **A binding names one action; the state picks which.** `stop-or-describe`,
+  `stop-or-repeat`, `pause-or-resume`, `start-or-pause` and `listen-or-send` are the
+  commands whose meaning depends on the moment, and they are resolved in one place, at
+  the moment the command is handed to the host. So a person can point a button at
+  `pause-or-resume` and hear it described as one thing, and a surface that cannot hold
+  speech can refuse it by name (`speechPause`) instead of accepting a `pause` that
+  would only stop. App state is three axes — `speech` (`idle` / `speaking` / `paused`),
+  `running` and `recording` — because the three speech phases, whether the app is
+  running and whether a sentence is being held in the microphone answer different
+  questions; one flat enum would need a state per combination for what is really three
+  facts.
+
+A command the surface cannot carry out is refused, not accepted.** The
+controller returns `ignore(code, …, 'command-unavailable')`, so the cue plays,
+the key log prints `Q ignored: this app cannot do that action here`, and the
+Ring page lists that button. Accepting it and dropping it silently would
+leave a dead button that reports success.
+
+- **The host owns every timer.** `feed()` returns `retryInMs` and the host calls
+  `tick(at)`; the package never schedules anything and never reads a clock on its
+  own. That keeps the package free of process concerns, keeps every timing test a
+  plain function call, and leaves a future port free to drive the rules by hand.
+- **A button is named by pressing it.** The setup on the Ring page writes the same
+  map text the box under **Advanced** shows — `writeRemoteMapLine()` in the package,
+  `workingMap()` on the page — so there is no second copy of a mapping: a binding
+  cannot quietly drop the buttons beside it, and the two ways of writing a map
+  cannot disagree about a press. What a button is bound to is an **action** in words
+  (`mute`, `mode-next`, `describe`), never a keystroke to imitate, so an action the
+  surface cannot carry is still refused by the same rule as above. The setup's own
+  answers (**name another**, **finished**, **short**, **held**) carry an `@` in the
+  state machine: `stop` and `finish` are action words a person may legitimately
+  point a button at, and one code must not mean both.
+
+A press is a **burst**: a code must stay quiet for `settleMs` before it counts as
+one. One rule covers finger chatter, joystick chatter and OS auto-repeat, and its
+cost is one short delay, paid only where release is invisible. A held press is
+offered only where release is real, because anything that must wait for a release
+makes every ordinary press wait too — a ring that sends a second letter per press is
+the one case where a hold is measured without a release, below.
+
+A device that answers a press with **two codes** turns one button into two keys. The
+Magicsee R1 in keyboard mode does exactly that: a letter on the way down and its
+partner on the way up, close enough together that every consumer of key events sees two
+keys and no release. It is a HID keyboard to the operating system, so no driver and no
+installed app changes what arrives: whatever reads keys sees two keys, and nothing sees the
+press behind them. Left alone, one button looks like two, and the letter nobody aimed at
+lands on a shortcut of the host — five of the seven mode keys and the terminal's `q` are
+ring letters.
+
+A pairing is therefore modelled, and it is **not** a binding. `pair KeyW KeyE` is a
+fact about what one button does to the keyboard; `KeyE mode find` is what a person
+wants from it. Keeping them apart is what lets the shipped map keep both halves of a
+pair while binding only one of them — bind both and the app gets two answers per
+press, bind the first half only and the second half escapes into the host's own
+shortcut for that letter. Three rules follow from the split:
+
+- **One control, either order.** Whichever half arrives first opens the button and
+  the other runs it, because the person aims a press at a button, not at a letter,
+  and `E`-then-`W` is the same press missed by a few milliseconds.
+- **The half-to-half gap is the hold.** A held press is decided where the terminal
+  cannot see a release at all, because the press's own two letters carry its own
+  duration. The same map's single-key buttons still follow the rule above: no hold is
+  offered for them where release is invisible.
+- **Both halves belong to the ring** even when neither is bound, and a lone code that
+  waits `pairMs` for its partner is refused as `pair-incomplete`. `claimedCodes()` is
+  what a host consults, so the letters a press is spelled with can never start a page
+  shortcut or a terminal one. A host that passed the unbound half through would switch
+  to `ask` halfway through a press for `person`, and a worn ring would do that by
+  accident all day.
+
+On a release-capable surface a release is **information about a press still being
+measured**, nothing more. A direction is confirmed by motion, never by coming up,
+and a plain press with nothing to hold is decided as it is pressed. Those releases
+return `{ type: 'none' }`: the key stays away from the host's own shortcuts, and
+the logger prints nothing. Reporting them as a dropped press would put a line like
+"ignored: nothing waiting for this release" under every button a person presses.
+
+Naming a button means hearing a press that neither the page nor the ring may act on.
+The page listens on `window` in the **capture** phase and stops the event there, so
+the page's own shortcuts and the ring's listener never learn a question is being
+asked — no flag threaded through either of them. Media buttons are the exception:
+they are not key events, and a page only receives them while it holds
+`navigator.mediaSession`, which one owner claims at a time. So the page keeps the one
+claim it already holds for the ring and routes the press — to the question when one
+waits, to the ring otherwise. Handing the claim back while the setup runs would leave
+that press unobserved. A media button is then named by the canonical code its map
+line is written against (`MediaPlayPause`, not `MediaPlay`), because the press that
+named a button has to be the press that answers to it afterwards.
+
+Claiming the media session is what a page can do; whether the button arrives is what
+the browser decides. Media buttons are routed to the one **active** media session,
+normally a tab that is playing media, so a page that only plays short cues is usually
+not the tab that receives them. And a Consumer-control button has no door at all: a
+remote whose buttons are volume up, volume down or mute is answered by the operating
+system itself — the volume changes and the press ends there — in a browser and in a
+terminal alike. Neither host can read a press the system keeps, and no permission or
+listener changes that. The honest statement of the rule is therefore per code, not per
+host: a key the system passes on is nameable everywhere, a media-session code is
+nameable only where the browser routes that button, and a volume code is nameable
+nowhere.
+
+**Consequences.** Both hosts print the same words for the same command —
+`describeCommand()` lives in the package, so a new command is one table entry,
+not two. The web choice is kept in that browser's `localStorage`, not in
+`packages/settings`: keys arrive at the focused window, so a phone wearing the ring
+and a laptop that is not can share one server with a different map each. Writing
+that choice tells the tab that wrote it as well as the others — a `storage` event
+never reaches the writer, and the Ring page is exactly the tab doing the writing, so
+following the event alone would leave a page driving with the ring it just replaced. A
+ring whose buttons are media keys can only reach the page through
+`navigator.mediaSession`, at whichever tab the browser treats as the media target; the
+page's own key log is what tells a person whether this tab is the one receiving — and a
+ring sold as a media-key remote is a worse remote than the same device in keyboard mode,
+because its volume keys are the operating system's and its remaining codes can be taken
+by another app, so no profile is shipped for it. The device behind that rule paired as
+**S22**: every button it has is a Consumer-page control and it has no key for any host to
+read, which is why the wizard can wait forever for a press that will never arrive
+(`docs/archive/RING-S22.md`). `r1-keys` is `status: 'confirmed'`: its
+twenty codes were read off the device and are the map in `docs/RING-MAP.md`.
+`r1-stick` is `status: 'assumed'`, so the key logger — every received code, newest first
+— remains the way to turn an assumption into a fact, and a map that is part wrong keeps
+the buttons that do parse on **/ring** while the terminal refuses the whole file
+(`docs/RING-MAP.md` → **Change the map**).
+
+## D40. The web host is an app of eight pages, each owning its own settings
+
+**Context.** The web host grew as one HUD page plus a `/settings` page that held
+everything changeable, with the record on a third route. A person who wanted to
+change one thing had to know which of three pages hid it, and the settings page
+answered a different question than the one on screen: the picture was on `/`, the
+repeat rule that silenced it was elsewhere. Showing the product to anyone else
+made the same problem visible — the run state (running, muted, recording) was
+readable only inside the caption area, and the configuration sat behind a
+collapse.
+
+**Decision.** Split the host by question, not by storage. Eight routes — `/`
+Live, `/modes`, `/talk`, `/voice`, `/record`, `/ring`, `/setup`, `/diagnostics` —
+each carrying the settings for what it shows. A setting appears in exactly one
+place: `settings-cards.tsx` holds one card per setting, and the board that owns
+the feature imports it. `/settings` and `/history` are gone rather than aliased,
+because the POC has no external consumers and a redirect would keep the old
+question alive. No configuration is behind a collapse: every card is rendered
+open, and the only folding left is the record's per-row prompt, which is detail
+about one stored row rather than a control.
+
+- **The shell is a component, not a Root Layout page.** `app-shell.tsx` draws the
+  brand, the always-on status bar, the nav rail, the page's `<h1>` and subtitle,
+  and the notice list. Every board renders its content inside it. A client
+  component cannot receive `children` from a server layout, so a layout-based
+  shell would force the status bar and the rail to be server components with no
+  live values. `shell.test.ts` checks every board renders the shell and that the
+  notice list appears exactly once per page.
+- **One table names the sections.** `nav.ts` holds the eight entries with their
+  rail label and their subtitle; the rail, each `<h1>` and each page's `metadata`
+  come from it, the same way `MODES` feeds the mode picker (`packages/core`). A
+  section can be tied to a feature the server closes (`needs: 'talk'`), and the
+  rail lists it either way: the row keeps its place, is muted, and carries the
+  reason in its `title`. Pages are prerendered when the host is built, so an
+  element that appears or disappears with a runtime answer makes the browser's
+  first render disagree with the document it was handed, and React answers that
+  by throwing the document away and drawing the page again — on every load, in
+  dev and in a production build alike (only dev says so in the console). Inside
+  the shell a runtime answer may therefore change attributes only:
+  never the element list, never the words. The route stays mounted either way, so
+  a bookmark explains itself instead of failing to load.
+- **The status bar is derived, not written per page.** `status.ts statusItems()`
+  turns the SSE state into the pills in a fixed order, each with the tone it
+  carries. It reads `stats.runtime`, never `settings` — see D36 — so it shows the
+  running value rather than the startup value.
+- **One live region per page.** The notice list belongs to the shell, so a failure
+  announced on `/setup` is announced the same way on every page and a board cannot
+  accidentally add a second `aria-live` region.
+
+**Consequences.** Adding a setting is one card plus one line in the board that
+owns it, and the route table is the checklist for where it belongs. The cost is
+that a board must remember the shell — forgetting it silently loses the rail and
+the status line, which is why the test asserts it per board rather than once.
+Nothing in the browser is a detail panel any more, so legibility has to be
+measured rather than assumed: type size, target height and contrast are read out
+of the rendered DOM (VERIFICATION, web app shell pass).
+
+The terminal keeps one screen: a banner with the brand line, the keyboard legend
+and the remote it attached, printed once at start, and a status line with the
+facts that move while it runs — `rec <n>` or `rec off` for the record. The
+remote is a startup fact there and a running one in the browser, where each tab
+picks its own map on `/ring`. A screen reader reads the transcript, so its
+wording stays plain: one sentence per line, no counters.
+
+---
+
+## D41. The mode picker is drawn as the ring
+
+**Context.** The app's seven modes are a list, and `MODE_ORDER` is the order the
+`mode-next` control walks. The worn ring does not have its mode buttons in that
+order: it has a gear with four directions, a two-by-two top surface, and two
+buttons on the front, and a wearer tells them apart by touch. A row of seven
+labels means counting around the ring to find which button `social` is, and the
+same count has to be right a second later with a finger on the ring and the
+screen in the other hand. A person being shown the product sees the same row and
+learns nothing about the device they are being shown.
+
+**Decision.** The web host draws the picker where the ring's buttons are.
+`apps/web/src/components/ring-layout.ts` holds the three groups and the position
+of each cell; `ring-pad.tsx` draws them on `/` and on `/modes`, and is the only
+mode picker in the app.
+
+- A cell shows the mode's label. The ring's two letters and the keyboard key go in
+  the tooltip and the accessible name (`Find door, ring W then E, key f`), because
+  the letters are what a person reads against the button and a cell 140 px wide
+  cannot carry all three lines.
+- `MODE_ORDER` still names the modes and the cycle. The layout fixes where a
+  control appears and never which mode a button is: which pair selects which mode
+  is the map's business (`packages/remote`, D39), not the layout's.
+- The letters shown come from the map this browser resolved, through
+  `remoteControls()`. A ring is chosen per browser, because keys go to the focused
+  window, so the server cannot know which map drives a page and a `ModeDto` field
+  would state the wrong pair for the second tab. A cell whose pair the map in force
+  does not bind shows no letters; `ModeDto.keyHint` stays the keyboard key.
+- The ring's three buttons that are not modes are drawn where they sit: `J` `N`
+  starts or pauses the loop, `L` `V` is this tab's voice, and `O` `G` is the
+  microphone — its label is `Speak` or `Send`, because what the press means
+  depends on whether a recording is open (D44). It is disabled with the reason
+  when this page cannot record. A button that does nothing would be a wrong claim
+  about the page, and a button that is missing would be a wrong claim about the
+  ring.
+- A mode core knows that no cell carries is drawn apart, under a heading that says
+  so, so the picker cannot silently drop a mode added to `MODES`.
+- The grid's columns are bounded (`minmax()`), not bare `1fr`: `1fr` is
+  `minmax(auto, 1fr)`, so one long label widens a column and the gear's four cells
+  stop forming a diamond.
+
+**Consequences.** Holding the ring and reading the page are the same gesture, and
+the pages say what each button is for in the words the ring's own buttons carry.
+The cost is that the arrangement is a fact about one device living in a host that
+must work with no ring at all: with no ring chosen it falls back to the shipped
+map's letters, and a map that binds nothing leaves the pad showing labels only.
+`/` keeps the pad compact and `/modes` roomy, so the roomy one carries the group
+notes, the hint under each label and the badge for the mode in force.
+
+---
+
+## D42. A spoken conversation is a module beside the engine, not another mode
+
+**Context.** The app answers questions about what it can see. A person talking is
+not a scene: a stranger asking for the nearest pharmacy is the single most common
+thing a blind user reports needing, and no mode of `MODES` can serve it. The
+obvious place for "say this in the other language" is a seventh assist mode,
+because that is where every other capability lives.
+
+**Decision.** A conversation is a second capability next to the engine:
+`packages/core/src/conversation/` holds `Conversation`, which takes one thing
+someone said and emits both halves of the exchange. It is not an `AssistMode`.
+
+- Every mode is a frame in, one sentence out, on a timer, with a dedup window
+  that silences repeats. A turn has no frame, no timer, and nothing to dedup — a
+  reply is never a loop. Forcing it into the engine would mean a frame source
+  that produces nothing and an `if (mode === …)` branch in both hosts, which
+  AGENTS.md forbids.
+- `Conversation` emits only: `turn`, `silent`, `error`, `status`. It opens no
+  microphone, speaks no word, writes no file. `busy` refuses a second press while
+  one turn is being answered, and `lastTurn` serves a tab that opens
+  mid-conversation.
+- The pair of languages is two settings, both defaulting to the language this
+  machine speaks. A pair of one language is refused before any model call, because
+  a turn that cannot be an exchange should not cost two seconds of compute to find
+  that out; the page names the two selects rather than showing a button that only
+  gets refused.
+- Which language a turn was in is decided per turn, not per setting. Script
+  settles a pair written differently for free — Arabic letters mean Arabic — and
+  one model call that answers in one word settles the rest. An answer in a
+  language outside the pair in force is not accepted.
+
+**Consequences.** One process now holds two paths: a camera loop that speaks one
+sentence per frame, and a press that answers a person. They share the model
+clients, the vowelling pass and the record, and nothing else, which is what lets
+`/talk` fail without touching an analysis. The engine is unchanged, so every
+existing test still describes the same engine. The cost is a second settings
+group, a second event, and a second host-side recorder; a terminal that wants the
+same feature needs a microphone, which it does not have yet.
+
+---
+
+## D43. A turn is answered over the event stream, and an exchange is text
+
+**Context.** `POST /api/talk` could answer with the two sentences, which is the
+shape a normal HTTP client expects. But the same conversation is open in more
+than one place: the person who pressed, the other person's tab, and Live in a
+third window. And a record has to be written whether or not the tab that asked is
+still there.
+
+**Decision.** The POST waits for the turn and answers with its **state** —
+`turn`, `silent`, `busy`, `refused`, `failed` — and never with the sentences. Both
+sentences arrive as one `turn` `ServerEvent`, like every other outcome, and the
+server writes the row.
+
+- No tab reads an exchange twice. A page that pressed does not render a response
+  and then the same event.
+- A second tab, and Live, see the exchange without asking for it. `/api/turns`
+  exists for a tab that opens afterwards.
+- The state line is what a person who pressed needs, and it is small: "nothing was
+  heard", "a sentence is already being answered", "this server has no ffmpeg",
+  "the model failed" each have their own status, so a failure is announced without
+  waiting on a second request.
+- The cost is that a page cannot render an answer from the request it made. It has
+  to be subscribed to `/api/events` before it presses — every page is — and a tab
+  whose stream dropped gets the state line and no exchange, which is why `/talk`
+  also pulls a page of stored turns.
+- An exchange is stored as **text**, in the `turns` table of the same opt-in
+  SQLite file as the analysed frames (`user_version = 2`). No audio is kept: a
+  recording is a person's voice, and the sentences are what anyone would want to
+  re-read. `clear()` erases the frames, `clearTurns()` erases the exchanges, and
+  each page owns the button for its own table, so `/talk` cannot empty the camera
+  record by accident.
+
+Alternatives rejected: the answer in the POST body (a second tab never sees it, a
+closed tab loses the row, and every failure becomes a 60-second wait); a separate
+database file for turns (two files to find, two caps to rotate, and a record that
+is really one thing); a recording per exchange (the requirement is the sentence,
+not the tape).
+
+---
+
+## D44. One ring button holds the microphone, and a surface says whether it can
+
+**Context.** The worn ring has ten buttons and all of them are used. A microphone
+needs two gestures — one press to open it, one press to send what was said — and
+a button that means one thing on one page and another thing somewhere else is a
+button a wearer cannot learn by touch.
+
+**Decision.** It is one button whose meaning is a fact about the moment.
+`packages/remote` adds the composite `listen-or-send`, which resolves to the
+leaves `listen` and `send` against `RemoteAppState.recording`, so both hosts and
+the pad read the same rule.
+
+- `RemoteCapabilities.mic` says whether this surface can try to record: true on
+  the web, false in the terminal. A press where the answer is false is refused
+  with a reason instead of doing nothing, which is the difference between a ring
+  that is silent and a ring that explains itself.
+- `mic: true` means "this page can try to record", not "permission granted". A
+  browser only asks for a microphone on a user gesture, so for a person using a
+  keyboard with no gesture of their own, the first press is the one that opens
+  the prompt.
+- The recorder lives in `useHud()`, not in the `/talk` board, so a press starts a
+  turn from any page — a person wearing a ring is not looking for the right route
+  first. Whether a microphone is open is per tab and never server state.
+- The front button's line sits on `KeyG`, the half the shipped map writes every
+  control against. A paired control is written against one code and closed by its
+  partner, and either half may arrive first, so `KeyO` alone is only the half that
+  opens the press — which is what `pair-incomplete` reports when its partner never
+  comes.
+- `/talk` keeps its own switch (`talkEnabled`, off until someone turns it on),
+  separate from `PRIVATIC_TALK=0`, which keeps the feature out of the process
+  entirely. A server-wide kill switch and a page's own choice are two different
+  controls, and neither can turn the other back on.
+
+**Consequences.** The pad can show the button with its real label — `Speak`, then
+`Send` — because the page knows whether a recording is open. The cost is a
+third axis in `resolveCommand()`, and the rule that a capability means "can try"
+rather than "is allowed", which is easy to over-read when a permission prompt
+appears on the first press.
+
+---
+
+## D45. A speech model hears, a text model writes, and the vision model does neither
+
+**Context.** Measured on this machine before any code was written. Ollama answers
+a transcription on `POST /v1/audio/transcriptions` and returns `404 page not
+found` for `POST /api/transcribe`. `GET /api/tags` reports an `audio` capability
+per model, and a model without it answers `400 … does not support audio input`.
+The shipped vision model (`qwen3-vl:2b-instruct`) mangles translation badly —
+`Eczane nerede?` came back as `أينarmacy؟`, and an Arabic sentence came back as a
+wrong Turkish one — while `gemma4:e4b` answered five of five correctly in both
+directions, warm at about 0.15 s per call.
+
+**Decision.** Two models, two settings, and neither of them the vision model:
+`talkSpeechModel` hears the microphone, `talkTextModel` writes the sentence in the
+other language, both defaulting to `PREFERRED_SPEECH_MODEL`.
+
+- The transcription client speaks multipart to the OpenAI-compatible route,
+  because that is the route that exists. Nothing in the repo did multipart before,
+  so the shared rules an Ollama request needs — auth, redaction, error mapping,
+  the "no token to a public host" rule — moved to `llm/endpoint.ts` so three
+  clients cannot drift apart.
+- `/diagnostics` checks the speech model by name: not pulled, can take audio, or
+  cannot take audio with the list of models on that server that can. A model that
+  cannot take audio is discovered at press time too, as `audio-unsupported`, and
+  named — never retried against another model silently.
+- Vowelling is asked for only when the answer is Arabic, through the same
+  `tashkeelModel` and engine the camera path uses (D35, D37).
+- An answer is checked before it is shown or spoken: unchanged input, an apology,
+  the wrong script, a sentence too long to be a translation. A refusal is printed
+  with its reason and `speak` is false, so a failure never becomes a confident
+  wrong sentence in someone else's language (D3, D38).
+
+**Consequences.** Setup has one more model to pull, and the page says which. The
+pair defaults to a model that is already good at both jobs, so the common case
+needs no choice. Because a model that cannot take audio is only discovered at a
+press, the page does not promise a refusal any earlier than the server can give
+one: the check that catches it early is `/diagnostics`.
+
+---
+
+## D46. The browser records with `getUserMedia`, never with the Web Speech API
+
+**Context.** The shortest path from a browser to a transcription is
+`SpeechRecognition`: a dozen lines, no server, no permission prompt beyond the
+microphone. It is also an implementation that streams the audio to Google. For an
+app whose first requirement is that nothing leaves the machine, that is not a
+short path, it is a different product.
+
+**Decision.** `getUserMedia` in the page, the bytes to this machine's server, a
+local model for the hearing.
+
+- The page records and shows a live level meter, because a person who cannot see
+  the screen needs to know the microphone is open and picking them up. Silence
+  ends a sentence and a twelve-second cap ends anything longer than one.
+- The server decodes whatever the browser produced into a 16 kHz mono WAV with one
+  `ffmpeg` call (`decodeToWav16kMono()`), and hands over the input untouched when
+  the browser already complied. `ffmpeg` is already required to open a camera, so
+  this adds no dependency; a port whose recorder already produces that shape skips
+  the decode and hands the bytes to `Conversation.submit({ audio })`.
+- The body is capped at 2 MB and the route is same-origin-only: a microphone turns
+  an unauthenticated page from "someone can watch" into "someone can make this
+  machine listen".
+- The browser still **speaks** with `speechSynthesis`, which is local on every
+  current OS. The asymmetry is deliberate: hearing with a browser API sends bytes
+  somewhere, speaking with one does not.
+- Each line of an exchange is read in its own language, and a turn does not honour
+  the voice pinned on `/voice`: one pinned voice cannot pronounce both languages.
+  The mute switch still applies to both lines.
+- A typed sentence is accepted on the same route, for a browser with no
+  microphone, a denied permission, or a person who would rather type.
+
+**Consequences.** A microphone is a per-origin, per-browser permission, so the
+first press asks for it, and a browser that cannot record is a state the page has
+to say out loud rather than a button that does nothing. The cost is that the
+feature is the web host's: the terminal has the same core module and no recorder,
+so a ring press there explains that it needs a browser.

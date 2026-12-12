@@ -21,12 +21,9 @@ import {
   listVideoDevices,
   platformCaptureFormat,
 } from '../sources/ffmpeg.js';
-import {
-  isReasoningModel,
-  OllamaVision,
-  PREFERRED_MODEL,
-  redactEndpoint,
-} from '../vision/ollama.js';
+import { isReasoningModel, redactEndpoint } from '../llm/endpoint.js';
+import { PREFERRED_SPEECH_MODEL } from '../llm/transcribe.js';
+import { OllamaVision, PREFERRED_MODEL } from '../vision/ollama.js';
 import { localTashkeelStatus } from '../vision/ichkilTashkeel.js';
 import { TASHKEEL_ENGINE } from '../vision/tashkeel.js';
 
@@ -87,6 +84,13 @@ export interface HealthOptions {
    * the engine a host uses when the user has not chosen.
    */
   tashkeelEngine?: TashkeelEngine;
+  /**
+   * The model the caller intends to read speech with. Checked against the
+   * server's capabilities, because a model without audio answers a transcription
+   * request with 400 — a setting to change, not a fault to retry. Omit it to skip
+   * the whole speech-model check.
+   */
+  speechModel?: string;
 }
 
 export function isVisionModel(model: string): boolean {
@@ -101,6 +105,28 @@ export function isVisionModel(model: string): boolean {
  */
 export function modelSupportsVision(model: ModelInfo): boolean {
   return model.vision ?? isVisionModel(model.name);
+}
+
+/**
+ * Model families known to take audio, used only when the server reports no
+ * capabilities. An audio tag is worth naming because the server refuses the others
+ * outright, so a wrong guess costs a failed turn rather than a wrong answer.
+ */
+export const KNOWN_AUDIO_MODELS = [
+  'gemma4',
+  'qwen2-audio',
+  'minicpm-o',
+  'granite-speech',
+  'magpie-multimodal',
+];
+
+export function isAudioModel(model: string): boolean {
+  return KNOWN_AUDIO_MODELS.some((k) => model.startsWith(k));
+}
+
+/** Whether a listed model can take audio; the server's own flag wins. */
+export function modelSupportsAudio(model: ModelInfo): boolean {
+  return model.audio ?? isAudioModel(model.name);
 }
 
 export async function checkEnvironment(opts: HealthOptions): Promise<HealthReport> {
@@ -227,6 +253,52 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
               group: 'ollama',
               text: 'no vision models on this server',
               hint: `ollama pull ${PREFERRED_MODEL}  (~1.9 GB)`,
+            },
+      );
+    }
+    // A conversation reads speech from a model of its own: the vision model cannot
+    // take audio and is measured not to translate usefully, so this is a second
+    // setting and a second thing to get wrong. Only checked when a host uses it.
+    if (opts.speechModel) {
+      const listeners = models.filter((m) => modelSupportsAudio(m)).map((m) => m.name);
+      const speech = models.find((m) => m.name === opts.speechModel);
+      if (!speech) {
+        items.push({
+          status: 'problem',
+          group: 'conversation',
+          text: `speech model ${opts.speechModel} is not pulled`,
+          hint: listeners.length
+            ? `ollama pull ${opts.speechModel}  or  --speech-model ${listeners[0]}`
+            : `ollama pull ${opts.speechModel}`,
+        });
+      } else if (modelSupportsAudio(speech)) {
+        items.push({
+          status: 'ok',
+          group: 'conversation',
+          text: `speech model ${opts.speechModel} can take audio`,
+        });
+      } else {
+        items.push({
+          status: 'problem',
+          group: 'conversation',
+          text: `speech model ${opts.speechModel} cannot take audio`,
+          hint: listeners.length
+            ? `--speech-model ${listeners[0]}`
+            : `ollama pull a model that listens, e.g. ${PREFERRED_SPEECH_MODEL}`,
+        });
+      }
+      items.push(
+        listeners.length
+          ? {
+              status: 'ok',
+              group: 'conversation',
+              text: `models on this server that can take audio: ${listeners.join(', ')}`,
+            }
+          : {
+              status: 'warn',
+              group: 'conversation',
+              text: 'no model on this server can take audio',
+              hint: `ollama pull ${PREFERRED_SPEECH_MODEL}  (a spoken conversation needs a model that listens)`,
             },
       );
     }

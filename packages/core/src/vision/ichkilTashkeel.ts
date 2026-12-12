@@ -69,7 +69,7 @@ let installedCache: boolean | null = null;
  * Whether the package is present, without importing it.
  *
  * The import itself pulls in ONNX Runtime and its native library, so answering
- * a settings page or a doctor line must not pay for it — and must not start the
+ * a status read or a doctor line must not pay for it — and must not start the
  * 22 MB model download either. Resolution is a filesystem lookup, and it is
  * done from this module's own URL so it follows the same rules the real import
  * would. The answer is remembered: installing the package into a running
@@ -140,7 +140,7 @@ export function warmTashkeelEngine(): Promise<boolean> {
 
 /**
  * What the local engine can do right now. Never imports the package, never
- * builds a session and never downloads the model, so a settings page or a
+ * builds a session and never downloads the model, so a status read or a
  * doctor line can ask on every load. The distinction it exists to make is the
  * one a host cannot guess: an engine that is not installed here at all, and one
  * that is installed and simply has not been needed yet.

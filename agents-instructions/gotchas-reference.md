@@ -7,7 +7,7 @@
 > numbers below point there.
 
 The seven repo-wide workflow traps (import-extension asymmetry, stale `.next` /
-`dist/` output, the `<details>` Environment panel, the `settle()` tick, the
+`dist/` output, the app-shell rule for new routes, the `settle()` tick, the
 Edge-graph rule for `instrumentation.ts`, pnpm `--` and name shadowing) live in `AGENTS.md`
 under **Gotchas That Cost Hours**. This file holds the rest: the traps you hit
 while running or changing the thing.
@@ -84,8 +84,8 @@ while running or changing the thing.
   error; the client treats it as "no frame yet".
 - **`settings.source` is the configured kind; `stats.source` is `kind:detail`.**
   Render `stats` first and `settings` only as a pre-first-tick fallback. A value read
-  only from `settings` is frozen at its startup value, which is how a tagline ends up
-  stuck on "starting…".
+  only from `settings` is frozen at its startup value, which is how a status chip ends
+  up stuck on "starting…".
 
 - **There are no SSE `event:` names to parse** (D23): grep the payload for
   `"type":"…"`, never for `^event:`.
@@ -95,6 +95,17 @@ while running or changing the thing.
 
 ## Tooling quirks on this machine
 
+- **A `pnpm web` page that reloads itself dozens of times a second is the dev
+  bundler, not this app.** Next 16.4.x restores `apps/web/.next/dev/cache` after a
+  dev-server restart and answers a new page session's first HMR subscribe with
+  `type: "restart"`, which the client implements as `window.location.reload()`; the
+  broadcast then reloads every tab, including each fresh copy of itself
+  (`vercel/next.js#100251`, `#100267`). `experimental.turbopackFileSystemCacheForDev:
+false` in `apps/web/next.config.ts` is the mitigation and must stay. To confirm the
+  cause in one command: attach exactly one tab and count `GET / 200` lines in the dev
+  log over 10 s — a healthy server serves the document once. A loop only runs while a
+  tab is attached, so a measurement with no tab proves nothing. Deleting
+  `apps/web/.next` is the manual version of the same fix.
 - `grep -c "npm "` counts `pnpm` followed by a space too; use `\bnpm \b`.
 - `npx tsx -e` runs as CommonJS — use a `.mts` file for ESM scratch.
 - **Vitest does not typecheck JSX the way `tsc` does.** A missing import can pass

@@ -21,7 +21,7 @@ let inflight: Promise<HealthDto> | null = null;
 const NOTES = [
   'Speech runs in the browser, not on the server: the “Voice” button decides whether this browser reads each sentence aloud.',
   'The voice starts on and is remembered per browser; start the server with PRIVATIC_SPEAK=0 for a quiet one.',
-  'Frames come from the server, not your webcam: the Settings page switches the source while it runs, and PRIVATIC_SOURCE picks the one it starts with.',
+  'Frames come from the server, not your webcam: the Setup page switches the source while it runs, and PRIVATIC_SOURCE picks the one it starts with.',
 ];
 
 function toWarning(item: { text: string; hint?: string }): string {
@@ -60,6 +60,10 @@ export async function getHealth(settings: WebSettings, force = false): Promise<H
         ollamaUrl: settings.ollamaUrl,
         authorization: settings.authorization || undefined,
         model: settings.model,
+        // The conversation hears speech through a model of its own, and a model
+        // that cannot take audio answers every press with an error, so the page
+        // has to be able to say so before someone presses the button.
+        speechModel: settings.talkSpeechModel,
         devices: false, // probing capture devices is slow and rarely the web app's problem
       });
       cached = report;

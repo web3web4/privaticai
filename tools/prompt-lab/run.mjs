@@ -43,19 +43,19 @@ const expect = (mode, frame) => {
   if (mode === 'ask') return person ? 'say' : 'none';
 };
 
+const MODEL = process.env.MODEL ?? 'qwen3-vl:2b-instruct';
 const vision = new OllamaVision({
   baseUrl: BASE,
-  model: process.env.MODEL ?? 'qwen3-vl:2b-instruct',
+  model: MODEL,
   timeoutMs: 40_000,
   temperature: 0.2,
   numPredict: 64,
   thinkingReserve: 0,
 });
 
-const arabicLetters = (s) => (s.match(/[\u0621-\u064A\u0671]/g) ?? []).length;
-const latin = (s) => (s.match(/[A-Za-z]/g) ?? []).length;
-const cjk = (s) =>
-  (s.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0400-\u04ff]/g) ?? []).length;
+// The script check and the repair come from core, never re-implemented here: a
+// lab that measures a different rule than the engine applies produces a number
+// nobody can act on.
 
 const rows = [];
 for (const lang of ['en', 'de', 'ar', 'tr']) {
@@ -65,7 +65,8 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
         const q = mode === 'ask' ? QUESTION[lang] : '';
         let raw = '',
           ms = 0,
-          error = '';
+          error = '',
+          repair = null;
         try {
           const r = await vision.describe({
             system: P.systemPrompt(mode, lang),
@@ -88,9 +89,12 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
         const flags = [];
         if (error) flags.push('error');
         if (!silent) {
-          if (lang === 'ar' && arabicLetters(plain) < latin(plain) * 2) flags.push('wrong-script');
-          if (lang !== 'ar' && arabicLetters(plain) > 0) flags.push('wrong-script');
-          if (cjk(plain) > 0) flags.push('cjk');
+          if (P.isScriptContaminated(plain, lang, mode)) {
+            flags.push('mixed-script');
+            // What the repair ladder would hand the listener, so a run measures
+            // the repair and not only the leak.
+            repair = P.MODES[mode].prunable ? P.dropForeignClauses(plain, lang) : null;
+          }
           if (words > 22) flags.push('long');
           if (!/[.!?؟。]$/.test(plain.trim())) flags.push('no-stop');
           if (
@@ -104,6 +108,7 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
             flags.push('ask-miss');
         }
         rows.push({
+          model: MODEL,
           lang,
           mode,
           frame,
@@ -112,6 +117,7 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
           got,
           ok: got === want,
           flags,
+          repair,
           ms,
           raw,
           plain,
@@ -125,7 +131,7 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
 writeFileSync(`${dir}result-${label}.json`, JSON.stringify(rows, null, 1));
 
 const pct = (n, d) => (d ? Math.round((100 * n) / d) + '%' : '-');
-console.log(`\n== ${label} (${RUNS} runs/cell) ==`);
+console.log(`\n== ${label} (${RUNS} runs/cell, model ${MODEL}) ==`);
 for (const lang of ['en', 'de', 'ar', 'tr']) {
   const r = rows.filter((x) => x.lang === lang);
   const say = r.filter((x) => x.want === 'say');
@@ -137,7 +143,11 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
     .filter((x) => x.ms)
     .map((x) => x.ms)
     .sort((a, b) => a - b);
+  // The two numbers the Arabic rule is judged on: how often a sentence arrives
+  // in the wrong script, and how often the ladder still saves a true one.
+  const leaks = r.filter((x) => x.flags.includes('mixed-script'));
+  const saved = leaks.filter((x) => x.repair).length;
   console.log(
-    `${lang}: speaks-when-it-should ${pct(say.filter((x) => x.ok).length, say.length)}  silent-when-it-should ${pct(none.filter((x) => x.ok).length, none.length)}  flags ${JSON.stringify(flagCount)}  p50 ${lat[Math.floor(lat.length / 2)]}ms`,
+    `${lang}: speaks-when-it-should ${pct(say.filter((x) => x.ok).length, say.length)}  silent-when-it-should ${pct(none.filter((x) => x.ok).length, none.length)}  mixed-script ${pct(leaks.length, r.length)} (repaired ${pct(saved, leaks.length)})  flags ${JSON.stringify(flagCount)}  p50 ${lat[Math.floor(lat.length / 2)]}ms`,
   );
 }

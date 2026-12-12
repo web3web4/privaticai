@@ -10,8 +10,10 @@ import { EventEmitter } from 'node:events';
 import { createLogger } from '../logger.js';
 import { Deduper } from './dedup.js';
 import {
+  dropForeignClauses,
   isBareNone,
   isNone,
+  isScriptContaminated,
   MODES,
   normalize,
   resolvePrompt,
@@ -24,6 +26,7 @@ import type {
   AnalysisRecord,
   AssistMode,
   Description,
+  DiscardedInfo,
   Frame,
   FrameSource,
   Priority,
@@ -32,6 +35,12 @@ import type {
 } from '../types.js';
 
 const log = createLogger('engine');
+
+/**
+ * A first model call slower than this is a model at its limit, so a second one
+ * about the same frame would be slow too, and the sentence is late either way.
+ */
+const SCRIPT_RETRY_LIMIT_MS = 8_000;
 
 /** Retry after a vision failure: 2s, 4s, 8s ... capped, so an outage isn't spammed. */
 const MAX_BACKOFF_MS = 30_000;
@@ -98,6 +107,12 @@ export interface EngineEvents {
    * `empty`     = the model returned no usable text at all (a soft failure).
    */
   silent: (info: SilentInfo) => void;
+  /**
+   * An answer that mixed another script into the sentence, and what happened
+   * instead of speaking it. Nothing here is ever passed to speech; it exists so
+   * a person can see the leak while it is still reproducible.
+   */
+  discarded: (info: DiscardedInfo) => void;
   error: (err: Error, frameSeq: number) => void;
   /** Emitted once if the model rejects images. */
   'vision-unsupported': (model: string) => void;
@@ -117,7 +132,8 @@ export declare interface Engine {
 export class Engine extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
-  private running = false;
+  /** The loop has been told to take frames; see {@link running}. */
+  private wantsFrames = false;
   private seq = 0;
   private analyses = 0;
   private lastAnalyzedFrameSeq = 0;
@@ -132,6 +148,8 @@ export class Engine extends EventEmitter {
   private modelMissingReported = false;
   private noResults = 0;
   private empties = 0;
+  /** The last answer reported as discarded, so a still scene reports it once. */
+  private lastDiscardedRaw = '';
 
   /**
    * The tick reads the frame source through this box instead of holding one
@@ -154,6 +172,15 @@ export class Engine extends EventEmitter {
 
   get mode(): AssistMode {
     return this.currentMode;
+  }
+
+  /**
+   * Whether the loop is taking frames. A button that starts the camera and a
+   * button that stops it are the same button on a worn ring, so a host has to be
+   * able to ask which of the two this press is.
+   */
+  get running(): boolean {
+    return this.wantsFrames;
   }
 
   setMode(mode: AssistMode): void {
@@ -239,7 +266,7 @@ export class Engine extends EventEmitter {
   setAnalyzeIntervalSec(sec: number): void {
     if (sec === this.opts.analyzeIntervalSec) return;
     this.opts.analyzeIntervalSec = sec;
-    if (this.running && this.timer) {
+    if (this.wantsFrames && this.timer) {
       clearInterval(this.timer);
       this.armTimer();
     }
@@ -305,8 +332,8 @@ export class Engine extends EventEmitter {
   }
 
   start(): void {
-    if (this.running) return;
-    this.running = true;
+    if (this.wantsFrames) return;
+    this.wantsFrames = true;
     this.warmTashkeel();
     void this.tick();
     this.armTimer();
@@ -322,7 +349,7 @@ export class Engine extends EventEmitter {
   }
 
   stop(): void {
-    this.running = false;
+    this.wantsFrames = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     // The local voweller owns worker threads; a released session is what lets
@@ -348,7 +375,7 @@ export class Engine extends EventEmitter {
   }
 
   private async tick(force = false, modeOverride?: AssistMode): Promise<void> {
-    if (this.busy || (!this.running && !force)) return;
+    if (this.busy || (!this.wantsFrames && !force)) return;
     if (!force && Date.now() < this.nextAttemptAt) return; // cooling down after a failure
     // A model that rejects images will keep rejecting them; stop polling and
     // stop archiving frames nobody can look at. A forced tick still runs, so
@@ -449,27 +476,39 @@ export class Engine extends EventEmitter {
     const visionMs = Date.now() - started;
     const plain = normalize(raw, this.currentLanguage);
     log.debug(`[${mode}] ${visionMs}ms -> ${plain}`);
+    // A sentence with letters from another script must not be spoken as it is,
+    // and it is often worth saving: `answer` is what the repair left, `''` when
+    // the repair left nothing.
+    const answer =
+      plain && isScriptContaminated(plain, this.currentLanguage, mode)
+        ? await this.recoverScript({ frame, mode, system, prompt, raw: plain, firstMs: visionMs })
+        : plain;
+    // The reject floor is checked again rather than trusted from the repair: an
+    // answer that is still not speakable is dropped here whatever made it so.
+    const unusable = !answer || isScriptContaminated(answer, this.currentLanguage, mode);
     if (
-      !plain ||
-      isBareNone(plain, this.currentLanguage) ||
-      (spec.canBeSilent && isNone(plain, this.currentLanguage))
+      unusable ||
+      isBareNone(answer, this.currentLanguage) ||
+      (spec.canBeSilent && isNone(answer, this.currentLanguage))
     ) {
-      if (plain) this.noResults++;
-      else this.empties++;
+      if (unusable) this.empties++;
+      else this.noResults++;
       if (announceSilent) {
         this.emit('silent', {
           mode,
           frameSeq: frame.seq,
-          reason: plain ? 'no-result' : 'empty',
+          reason: unusable ? 'empty' : 'no-result',
           latencyMs: visionMs,
         });
       }
-      record(plain ? 'no-result' : 'empty', { text: plain, latencyMs: visionMs });
+      // The record keeps what the model wrote, foreign letters included: it is
+      // the only place the rejected answer survives.
+      record(unusable ? 'empty' : 'no-result', { text: plain, latencyMs: visionMs });
       return;
     }
     // The marks are added to a sentence that is already worth speaking: they
     // cost a second model call, and "nothing to report" needs no good diction.
-    const text = await this.markArabic(plain, spec.priority);
+    const text = await this.markArabic(answer, spec.priority);
     const latencyMs = Date.now() - started;
     // Hazard wording legitimately changes as an obstacle moves, so hazards
     // are dropped only on an exact repeat; other modes may be reworded loops.
@@ -493,6 +532,73 @@ export class Engine extends EventEmitter {
     };
     this.emit('description', desc);
     record('description', { text, latencyMs, spokenAt });
+  }
+
+  /**
+   * A sentence with letters from another script must not be spoken as written,
+   * and it can often be saved. Two repairs, in the order of what they give up:
+   * ask about the same frame once more, which is a fresh answer that can keep the
+   * whole sentence; then delete the clauses that hold the foreign letters, which
+   * costs the facts those clauses carried and nothing else. `''` means neither
+   * worked, and the caller drops the answer as unusable.
+   *
+   * The high-priority channel repairs nothing and waits for nothing: half a
+   * hazard warning is worse than the next one, which asks about a newer frame.
+   */
+  private async recoverScript(opts: {
+    frame: Frame;
+    mode: AssistMode;
+    system: string;
+    prompt: string;
+    raw: string;
+    firstMs: number;
+  }): Promise<string> {
+    const { frame, mode, system, prompt, raw, firstMs } = opts;
+    const spec = MODES[mode];
+    const started = Date.now();
+    let spoken: string | null = null;
+    let outcome: DiscardedInfo['outcome'] = 'rejected';
+    if (spec.priority !== 'high' && firstMs < SCRIPT_RETRY_LIMIT_MS) {
+      // Best-effort on purpose: a retry that fails or comes back contaminated has
+      // lost nothing the first answer had either, so it must not reach the error
+      // path, and a late one is treated the same way as a missing one.
+      try {
+        const again = await this.vision.describe({ system, prompt, jpeg: frame.jpeg });
+        const clean = normalize(again.text, this.currentLanguage);
+        if (clean && !isScriptContaminated(clean, this.currentLanguage, mode)) {
+          spoken = clean;
+          outcome = 'retried';
+        }
+      } catch (err) {
+        log.debug(`script retry failed: ${(err as Error).message}`);
+      }
+    }
+    if (spoken === null && spec.prunable) {
+      const kept = dropForeignClauses(raw, this.currentLanguage);
+      if (kept) {
+        spoken = kept;
+        outcome = 'pruned';
+      }
+    }
+    this.reportDiscarded({
+      mode,
+      frameSeq: frame.seq,
+      raw,
+      outcome,
+      spoken,
+      repairMs: Date.now() - started,
+    });
+    return spoken ?? '';
+  }
+
+  /**
+   * One report per distinct answer: a still scene produces the same mixed-script
+   * sentence every cycle, and the second sighting tells nobody anything new.
+   */
+  private reportDiscarded(info: DiscardedInfo): void {
+    if (info.raw === this.lastDiscardedRaw) return;
+    this.lastDiscardedRaw = info.raw;
+    this.emit('discarded', info);
   }
 
   /**

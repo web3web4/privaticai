@@ -34,7 +34,18 @@
  * sits outside the machine — a home-box behind a reverse proxy, a rented GPU.
  * It is a secret: never logged, never echoed back, never written to disk — not
  * even to the settings file. It reaches the browser through no DTO; a visitor
- * types their own into the settings page and only that tab holds it.
+ * types their own on the Setup page and only that tab holds it.
+ *
+ * `PRIVATIC_TALK=0` keeps a spoken conversation out of this process entirely:
+ * the page says the conversation is off and no tab can open a microphone. Left
+ * on, the microphone still stays closed until someone presses Talk there. The
+ * two languages are `PRIVATIC_TALK_MY` (the person who opened the page) and
+ * `PRIVATIC_TALK_THEIR` (the other person); they must differ for an exchange to
+ * be worth having. `PRIVATIC_TALK_SPEECH_MODEL` names the model that hears the
+ * microphone — a vision model cannot take audio, so this is never the analysis
+ * model — and `PRIVATIC_TALK_TEXT_MODEL` the one that writes the answer in the
+ * other language. `PRIVATIC_TALK_SPEAK_THEIRS=0` stops reading the other
+ * person's sentence aloud.
  *
  * `PRIVATIC_SETTINGS_DB` relocates the settings file (`off` switches it off)
  * and `PRIVATIC_SETTINGS=0` starts from this environment alone. The record file
@@ -45,6 +56,7 @@ import { z } from 'zod';
 import {
   isTashkeelEngine,
   PREFERRED_MODEL,
+  PREFERRED_SPEECH_MODEL,
   TASHKEEL_ENGINE,
   TASHKEEL_MODEL,
 } from '@web3web4/privatic-core';
@@ -102,6 +114,18 @@ export interface WebSettings {
   historyDb: string;
   /** Newest rows kept before the oldest are deleted. */
   historyLimit: number;
+  /** Whether a spoken conversation is offered at all. */
+  talk: boolean;
+  /** The language of the person who opened the page; default: `language`. */
+  talkMy: SpokenLanguage;
+  /** The language of the other person; default: `language`. */
+  talkTheir: SpokenLanguage;
+  /** Model that turns the microphone into words. */
+  talkSpeechModel: string;
+  /** Model that writes the sentence in the other language. */
+  talkTextModel: string;
+  /** Whether the other person's sentence is read aloud. */
+  talkSpeakTheirs: boolean;
 }
 
 /**
@@ -167,6 +191,39 @@ const envSchema = z.object({
   PRIVATIC_HISTORY_LIMIT: number(DEFAULT_MAX_ROWS).transform((v) =>
     Math.min(HISTORY_LIMIT_MAX, Math.max(1, Math.trunc(v))),
   ),
+  // A microphone is never opened by a variable: this only says the conversation
+  // exists in this process. Someone still has to press Talk.
+  PRIVATIC_TALK: z
+    .string()
+    .trim()
+    .transform((v) => !/^(0|false|no|off)$/i.test(v))
+    .catch(true),
+  // Either language may be absent, which means the machine's own — the one
+  // `PRIVATIC_LANGUAGE` already chose. Guessing a second language is worse than
+  // showing two equal ones and letting the page say so.
+  PRIVATIC_TALK_MY: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((v) => (isSpokenLanguage(v) ? v : undefined)),
+  PRIVATIC_TALK_THEIR: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((v) => (isSpokenLanguage(v) ? v : undefined)),
+  // The model that hears the microphone. Never the analysis model: a vision
+  // model cannot take audio at all.
+  PRIVATIC_TALK_SPEECH_MODEL: text(PREFERRED_SPEECH_MODEL).catch(PREFERRED_SPEECH_MODEL),
+  // The model that writes the answer. Default the same one: it answers text as
+  // well as it hears, so one downloaded model carries a whole exchange.
+  PRIVATIC_TALK_TEXT_MODEL: text(PREFERRED_SPEECH_MODEL).catch(PREFERRED_SPEECH_MODEL),
+  PRIVATIC_TALK_SPEAK_THEIRS: z
+    .string()
+    .trim()
+    .transform((v) => !/^(0|false|no|off)$/i.test(v))
+    .catch(true),
 });
 
 /**
@@ -178,6 +235,11 @@ const envSchema = z.object({
  */
 export function readSettings(env: Record<string, string | undefined> = process.env): WebSettings {
   const v = envSchema.parse(env);
+  // A conversation has to name both languages, so a machine that never chose one
+  // counts as English here rather than as "whatever the default is".
+  const machine: SpokenLanguage = isSpokenLanguage(v.PRIVATIC_LANGUAGE)
+    ? v.PRIVATIC_LANGUAGE
+    : 'en';
   return {
     sourceKind: v.PRIVATIC_SOURCE,
     device: v.PRIVATIC_DEVICE,
@@ -196,6 +258,12 @@ export function readSettings(env: Record<string, string | undefined> = process.e
     record: v.PRIVATIC_RECORD,
     historyDb: v.PRIVATIC_HISTORY_DB,
     historyLimit: v.PRIVATIC_HISTORY_LIMIT,
+    talk: v.PRIVATIC_TALK,
+    talkMy: v.PRIVATIC_TALK_MY ?? machine,
+    talkTheir: v.PRIVATIC_TALK_THEIR ?? machine,
+    talkSpeechModel: v.PRIVATIC_TALK_SPEECH_MODEL,
+    talkTextModel: v.PRIVATIC_TALK_TEXT_MODEL,
+    talkSpeakTheirs: v.PRIVATIC_TALK_SPEAK_THEIRS,
   };
 }
 

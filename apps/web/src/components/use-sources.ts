@@ -1,5 +1,5 @@
 /**
- * The option lists behind the settings form.
+ * The option lists behind the controls: cameras, models, the record file.
  *
  * Loaded once and reloaded on demand: a camera plugged in after the page opened
  * only appears after "Reload list", and the button says so rather than pretending
@@ -51,3 +51,6 @@ export function useSources() {
     reload,
   };
 }
+
+/** What a page passes to the cards that offer a camera, a model or a file. */
+export type Sources = ReturnType<typeof useSources>;

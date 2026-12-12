@@ -27,7 +27,7 @@ export async function GET(req: Request): Promise<Response> {
     if (!page) {
       return json(
         {
-          error: `Nothing is being recorded. Turn recording on under Settings to keep a record at ${session.historyPath()}.`,
+          error: `Nothing is being recorded. Turn recording on under Record to keep a record at ${session.historyPath()}.`,
         },
         { status: 404 },
       );

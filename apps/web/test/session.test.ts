@@ -250,6 +250,18 @@ describe('WebSession: runtime settings', () => {
       tashkeel: true,
       historyLimit: DEFAULT_MAX_ROWS,
       speak: false,
+      // The conversation has its own page, so its settings ride on the same
+      // snapshot rather than on the sources payload. Both languages default to the
+      // machine's own: nothing is guessed, and the page says a pair is needed.
+      talk: {
+        allowed: true,
+        on: false,
+        my: 'en',
+        their: 'en',
+        speechModel: session.settings.talkSpeechModel,
+        textModel: session.settings.talkTextModel,
+        speakTheirs: true,
+      },
       settingsFile: null,
     });
     // The same numbers ride on every stats event, which is what the UI reads.
@@ -741,5 +753,99 @@ describe('WebSession spoken language', () => {
   it('rejects a language it does not support', async () => {
     const { session } = makeSession();
     await expect(session.setLanguage('xx' as 'en')).rejects.toThrow('unsupported language: xx');
+  });
+});
+
+/**
+ * An engine that only has to hand over its handlers, so a test can be the engine.
+ */
+function emitter() {
+  const handlers = new Map<string, (...args: never[]) => void>();
+  return {
+    on(name: string, handler: (...args: never[]) => void): void {
+      handlers.set(name, handler);
+    },
+    fire(name: string, ...args: unknown[]): void {
+      handlers.get(name)?.(...(args as never[]));
+    },
+  };
+}
+
+/** The browser events one engine event produced, with no record open. */
+async function relayed(event: string, ...args: unknown[]): Promise<ServerEvent[]> {
+  const { session } = makeSession();
+  const engine = emitter();
+  session.relay(engine as unknown as Engine);
+  const { events, stop } = recorder(session);
+  // Subscribing sends the snapshot; only what follows the fire was caused here.
+  const from = events.length;
+  engine.fire(event, ...args);
+  const sent = events.slice(from);
+  stop();
+  await session.close();
+  return sent;
+}
+
+const types = (events: ServerEvent[]): string[] => events.map((e) => e.type);
+
+describe('what the engine tells an open page', () => {
+  it('sends the sentence and the counters that came with it', async () => {
+    const events = await relayed('description', {
+      text: 'A wooden door, open.',
+      mode: 'guide',
+      frameSeq: 4,
+      capturedAt: 1700000000000,
+      spokenAt: 1700000001000,
+      latencyMs: 900,
+      model: 'qwen3-vl:2b-instruct',
+      priority: 'normal',
+    });
+    expect(types(events)).toEqual(['caption', 'stats']);
+    expect((events[0] as { caption: { text: string } }).caption.text).toBe('A wooden door, open.');
+  });
+
+  it('says a frame found nothing worth saying, and still counts it', async () => {
+    const events = await relayed('silent', {
+      mode: 'find',
+      frameSeq: 5,
+      reason: 'no-result',
+      latencyMs: 700,
+    });
+    expect(types(events)).toEqual(['silent', 'stats']);
+    expect(events[0]).toEqual({
+      type: 'silent',
+      silent: { mode: 'find', frameSeq: 5, reason: 'no-result', latencyMs: 700 },
+    });
+  });
+
+  it('carries a refused answer to the page with what was said instead', async () => {
+    const refused = {
+      mode: 'guide',
+      frameSeq: 4,
+      raw: 'الْكُرْسِيُّ沙发上 أَمَامَكَ.',
+      outcome: 'retried',
+      spoken: 'الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ.',
+      repairMs: 12,
+    };
+    const events = await relayed('discarded', refused);
+    expect(types(events)).toEqual(['discarded']);
+    expect(events[0]).toEqual({ type: 'discarded', discarded: refused });
+  });
+
+  it('re-sends the counters for an analysis that spoke nothing', async () => {
+    const events = await relayed('analysis', storedRecord(7));
+    expect(types(events)).toEqual(['stats']);
+  });
+
+  it('turns an engine failure into a line the page can show', async () => {
+    const events = await relayed('error', new Error('capture failed'), 9);
+    expect(types(events)).toEqual(['log', 'stats']);
+    expect(events[0]).toEqual({ type: 'log', level: 'error', text: 'frame 9: capture failed' });
+  });
+
+  it('names a model that cannot read images', async () => {
+    const events = await relayed('vision-unsupported', 'llama3:8b');
+    expect(types(events)).toEqual(['log']);
+    expect((events[0] as { text: string }).text).toContain('llama3:8b');
   });
 });

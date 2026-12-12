@@ -19,10 +19,12 @@ import {
   speakableLanguages,
   languageTag,
   hasStoredSpeechSettings,
+  turnSpeech,
   DEFAULT_SPEECH,
   type SpeechSettings,
   type WebVoice,
 } from '../src/components/speech.js';
+import type { ConversationTurn } from '@web3web4/privatic-core/types';
 
 interface StubUtterance {
   text: string;
@@ -390,5 +392,65 @@ describe('hasStoredSpeechSettings', () => {
       throw new Error('disabled');
     };
     expect(hasStoredSpeechSettings()).toBe(false);
+  });
+});
+
+/**
+ * Which lines of an exchange reach a voice.
+ *
+ * Two sentences in two languages, said one after the other, is the whole feature
+ * — so the order and the language of each line are the accessibility contract,
+ * and a turn that produced nothing must be silent rather than a voice reading an
+ * empty string.
+ */
+describe('what an exchange says out loud', () => {
+  const turn = (over: Partial<ConversationTurn> = {}): ConversationTurn => ({
+    seq: 1,
+    saidAt: 1_700_000_000_000,
+    speaker: 'me',
+    text: 'أين الباب؟',
+    translation: 'Where is the door?',
+    heard: 'ar',
+    answer: 'en',
+    latencyMs: 900,
+    transcribeModel: 'gemma4:e4b',
+    translateModel: 'gemma4:e4b',
+    speak: true,
+    outcome: 'ok',
+    via: 'voice',
+    ...over,
+  });
+
+  it('says your sentence first, then theirs', () => {
+    const lines = turnSpeech(turn(), true);
+    expect(lines.map((line) => line.text)).toEqual(['أين الباب؟', 'Where is the door?']);
+  });
+
+  it('names the language each line is spoken in, so a voice can be chosen per line', () => {
+    expect(turnSpeech(turn(), true).map((line) => line.language)).toEqual(['ar', 'en']);
+  });
+
+  it('says only your sentence when theirs is switched off', () => {
+    const lines = turnSpeech(turn(), false);
+    expect(lines.map((line) => line.text)).toEqual(['أين الباب؟']);
+  });
+
+  it('says nothing at all for a turn the engine refused to speak', () => {
+    // The switch on the page is not the only thing that can silence a turn: a
+    // press that arrived while the machine was busy is not news to anybody.
+    expect(turnSpeech(turn({ speak: false }), true)).toEqual([]);
+  });
+
+  it('never hands a voice an empty sentence', () => {
+    // A blank line would be answered by the end of the speech queue, which is how
+    // "nothing" gets mistaken for "it finished reading".
+    const lines = turnSpeech(turn({ text: '   ', translation: null, outcome: 'silent' }), true);
+    expect(lines).toEqual([]);
+  });
+
+  it('stops after your sentence when no answer came back', () => {
+    const lines = turnSpeech(turn({ translation: null, outcome: 'none' }), true);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.text).toBe('أين الباب؟');
   });
 });

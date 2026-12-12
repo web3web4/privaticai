@@ -13,11 +13,14 @@ import {
   fullTime,
   outcomeLabel,
   OUTCOME_OPTIONS,
+  rtlLanguages,
   SOURCE_PENDING,
   sourceLabel,
   spokenTime,
-  tagline,
+  turnLines,
+  turnOutcomeLabel,
 } from '../src/components/labels.js';
+import type { ConversationTurn } from '@web3web4/privatic-core/types';
 import type { StatsDto } from '../src/shared/protocol';
 
 function stats(over: Partial<StatsDto> = {}): StatsDto {
@@ -46,6 +49,15 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
       tashkeel: true,
       historyLimit: 2000,
       speak: false,
+      talk: {
+        allowed: true,
+        on: false,
+        my: 'en',
+        their: 'ar',
+        speechModel: 'gemma4:e4b',
+        textModel: 'gemma4:e4b',
+        speakTheirs: true,
+      },
       settingsFile: '/home/test/.privatic/settings.db',
     },
     ...over,
@@ -64,22 +76,6 @@ describe('sourceLabel', () => {
   it('falls back to a neutral placeholder when nothing is known', () => {
     expect(sourceLabel(null)).toBe(SOURCE_PENDING);
     expect(sourceLabel(null, '')).toBe(SOURCE_PENDING);
-  });
-});
-
-describe('tagline', () => {
-  it('joins the pipeline with arrows', () => {
-    expect(tagline(['demo:synthetic', 'qwen3-vl:2b-instruct', 'your voice'])).toBe(
-      'demo:synthetic → qwen3-vl:2b-instruct → your voice',
-    );
-  });
-
-  it('skips empty parts instead of printing dangling arrows', () => {
-    expect(tagline(['demo', '', null, undefined, 'your voice'])).toBe('demo → your voice');
-  });
-
-  it('is an empty string when there is nothing to say', () => {
-    expect(tagline([null, undefined, ''])).toBe('');
   });
 });
 
@@ -135,5 +131,82 @@ describe('spokenTime', () => {
   it('prints the full local date and time once there is one', () => {
     const at = new Date(2026, 0, 2, 9, 8, 9).getTime();
     expect(spokenTime(at)).toBe(fullTime(at));
+  });
+});
+
+describe('an exchange', () => {
+  const turn = (over: Partial<ConversationTurn> = {}): ConversationTurn => ({
+    seq: 1,
+    saidAt: 1_700_000_000_000,
+    speaker: 'me',
+    text: 'أين الباب؟',
+    translation: 'Where is the door?',
+    heard: 'ar',
+    answer: 'en',
+    latencyMs: 900,
+    transcribeModel: 'gemma4:e4b',
+    translateModel: 'gemma4:e4b',
+    speak: true,
+    outcome: 'ok',
+    via: 'voice',
+    ...over,
+  });
+  const rtl = rtlLanguages([
+    { code: 'ar', rtl: true },
+    { code: 'en', rtl: false },
+  ]);
+
+  const TURN_OUTCOMES = [
+    'ok',
+    'silent',
+    'none',
+    'language-mismatch',
+    'too-much',
+    'timeout',
+    'error',
+  ] as const;
+
+  it('names every outcome in the words the two people would use', () => {
+    for (const outcome of TURN_OUTCOMES) {
+      expect(turnOutcomeLabel(outcome)).not.toBe(outcome);
+      expect(turnOutcomeLabel(outcome)).toMatch(/[a-z]/);
+    }
+  });
+
+  it('names outcomes only a conversation can have', () => {
+    // These exist between two speakers and nowhere in the record of pictures, so
+    // the two label tables are separate and must not borrow from each other.
+    expect(outcomeLabel('language-mismatch')).toBe('language-mismatch');
+    expect(turnOutcomeLabel('language-mismatch')).toBe('wrong language');
+  });
+
+  it('shows an outcome from an older build as it was written', () => {
+    expect(turnOutcomeLabel('mic-denied')).toBe('mic-denied');
+  });
+
+  it('puts what was said before what it came back as', () => {
+    const lines = turnLines(turn(), rtl);
+    expect(lines.map((line) => line.role)).toEqual(['said', 'means']);
+    expect(lines[0]?.text).toBe('أين الباب؟');
+    expect(lines[1]?.text).toBe('Where is the door?');
+  });
+
+  it('carries the direction of each line, because two people read the same card', () => {
+    const lines = turnLines(turn(), rtl);
+    expect(lines.map((line) => line.dir)).toEqual(['rtl', 'ltr']);
+    const back = turnLines(
+      turn({ text: 'Where is the door?', heard: 'en', translation: 'أين الباب؟', answer: 'ar' }),
+      rtl,
+    );
+    expect(back.map((line) => line.dir)).toEqual(['ltr', 'rtl']);
+  });
+
+  it('shows one line when nothing came back, and never invents the other', () => {
+    const lines = turnLines(turn({ translation: null, outcome: 'none' }), rtl);
+    expect(lines.map((line) => line.role)).toEqual(['said']);
+  });
+
+  it('shows no line at all when the turn produced no words', () => {
+    expect(turnLines(turn({ text: '   ', translation: null, outcome: 'silent' }), rtl)).toEqual([]);
   });
 });

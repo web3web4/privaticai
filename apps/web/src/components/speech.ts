@@ -7,7 +7,13 @@
  * `speechSynthesis` utterances — which is also what a phone or laptop already
  * has configured, including voices and languages.
  */
-import type { LanguageOption, Priority, SpokenLanguage } from '@web3web4/privatic-core/types';
+import type { RemoteAppState } from '@web3web4/privatic-remote';
+import type {
+  ConversationTurn,
+  LanguageOption,
+  Priority,
+  SpokenLanguage,
+} from '@web3web4/privatic-core/types';
 
 export interface SpeechSettings {
   speak: boolean;
@@ -123,6 +129,27 @@ export function speak(
 }
 
 /**
+ * Which lines of an exchange to say out loud, in the order they are said.
+ *
+ * A turn the engine refused carries no sentence, and a person who does not want
+ * the other language spoken still wants their own sentence back — so the second
+ * line is optional and the first is not. Empty text is dropped rather than
+ * handed to a voice, which would answer the silence with the end of the queue.
+ */
+export function turnSpeech(
+  turn: ConversationTurn,
+  speakTheirs: boolean,
+): { text: string; language: SpokenLanguage }[] {
+  if (!turn.speak) return [];
+  const lines: { text: string; language: SpokenLanguage }[] = [];
+  if (turn.text.trim()) lines.push({ text: turn.text, language: turn.heard });
+  if (speakTheirs && turn.translation?.trim()) {
+    lines.push({ text: turn.translation, language: turn.answer });
+  }
+  return lines;
+}
+
+/**
  * Which voice to speak with: the one the user picked, else one that speaks the
  * language, else the browser default. A chosen voice wins even when it speaks
  * another language — it is the sound the user picked.
@@ -177,4 +204,28 @@ export function speakableLanguages(
 
 export function stopSpeaking(): void {
   if (speechSupported()) window.speechSynthesis.cancel();
+}
+
+/**
+ * Where the voice is, as the ring's rules read it.
+ *
+ * Read from the browser every time rather than remembered: `pause()` and `resume()`
+ * are not the only ways a queue stops, and a button whose meaning depends on a state
+ * the page only guesses at is a button that does the wrong thing at the wrong moment.
+ */
+export function voiceState(): RemoteAppState['speech'] {
+  if (!speechSupported()) return 'idle';
+  const synth = window.speechSynthesis;
+  if (synth.paused) return 'paused';
+  return synth.speaking ? 'speaking' : 'idle';
+}
+
+/** Holds the sentence where it is, mid-word if it has to. */
+export function pauseSpeech(): void {
+  if (speechSupported()) window.speechSynthesis.pause();
+}
+
+/** Gives the held sentence back, from where it was held. */
+export function resumeSpeech(): void {
+  if (speechSupported()) window.speechSynthesis.resume();
 }

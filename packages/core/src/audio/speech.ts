@@ -32,6 +32,8 @@ export interface SpeechOptions {
   language?: SpokenLanguage;
   /** Words per minute. */
   rate: number;
+  /** Engine to speak with; the machine's own when omitted. */
+  engine?: SpeechEngine;
 }
 
 export interface SpeechEngine {
@@ -200,13 +202,15 @@ export function resolveVoice(
 export class Speech {
   private readonly engine: SpeechEngine | null;
   private current: ChildProcess | null = null;
+  /** `current` is stopped rather than playing, and is owed a resume. */
+  private paused = false;
   private readonly queue: { text: string; priority: Priority }[] = [];
   private muted: boolean;
   private language: SpokenLanguage;
   private resolution: VoiceResolution;
 
   constructor(private readonly opts: SpeechOptions) {
-    this.engine = opts.enabled ? detectSpeechEngine() : null;
+    this.engine = opts.enabled ? (opts.engine ?? detectSpeechEngine()) : null;
     this.muted = !opts.enabled;
     this.language = opts.language ?? 'en';
     this.resolution = resolveVoice(this.engine, this.language, opts.voice);
@@ -260,6 +264,66 @@ export class Speech {
     return this.muted;
   }
 
+  /**
+   * Whether this process is talking: one utterance playing or another waiting
+   * behind it. The queue counts because "make it stop" has to drop what has
+   * not been said yet, not only the sentence in the air.
+   */
+  get speaking(): boolean {
+    return this.current !== null || this.queue.length > 0;
+  }
+
+  /**
+   * Whether a sentence can be held where it is and continued from there.
+   *
+   * It is a property of the platform, not of the engine: the way to hold a process
+   * without ending it is to stop the process, and a Windows child cannot be stopped
+   * that way at all. A host asks this before it promises a button that resumes.
+   */
+  get canPause(): boolean {
+    return this.engine !== null && process.platform !== 'win32';
+  }
+
+  /** Whether a sentence is being held mid-utterance, waiting to be continued. */
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
+   * Hold the sentence that is playing, exactly where it is, and keep the queue
+   * behind it. Nothing is lost, which is the difference between this and `stop()`.
+   *
+   * The sentence is the child process, so holding it means stopping that one
+   * process — the same rule as `interrupt()`: only a child this object started,
+   * never `killall`, which would silence other apps including a screen reader.
+   *
+   * @returns false when nothing is playing or the platform cannot hold a process.
+   */
+  pause(): boolean {
+    const child = this.current;
+    if (!child || !this.canPause || this.paused || child.pid === undefined) return false;
+    try {
+      process.kill(child.pid, 'SIGSTOP');
+    } catch {
+      return false;
+    }
+    this.paused = true;
+    return true;
+  }
+
+  /** Continue a held sentence. False when nothing was held. */
+  resume(): boolean {
+    const child = this.current;
+    if (!child || !this.paused || child.pid === undefined) return false;
+    this.paused = false;
+    try {
+      process.kill(child.pid, 'SIGCONT');
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
   setMuted(v: boolean): void {
     this.muted = v;
     if (v) this.stop();
@@ -293,7 +357,10 @@ export class Speech {
     }
     this.current = child;
     const done = () => {
-      if (this.current === child) this.current = null;
+      if (this.current === child) {
+        this.current = null;
+        this.paused = false;
+      }
       this.pump();
     };
     child.on('close', done);
@@ -305,8 +372,19 @@ export class Speech {
 
   private interrupt(): void {
     const c = this.current;
+    const wasHeld = this.paused;
     this.current = null;
+    this.paused = false;
     if (!c || c.exitCode !== null || c.signalCode !== null) return;
+    // A stopped process does not act on a signal: it has to be running to be told
+    // to stop. SIGKILL below would still land, but only after the 150 ms grace.
+    if (wasHeld && c.pid !== undefined) {
+      try {
+        process.kill(c.pid, 'SIGCONT');
+      } catch {
+        /* already gone */
+      }
+    }
     // Only our own child: never `killall say`, which would silence other apps.
     try {
       c.kill('SIGTERM');

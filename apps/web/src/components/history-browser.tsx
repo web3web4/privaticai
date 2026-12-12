@@ -186,7 +186,7 @@ function PromptBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="mt-3 first:mt-0">
       <p className="m-0 mb-1 text-[0.9rem] font-bold uppercase text-muted">{label}</p>
-      <pre className="m-0 overflow-x-auto rounded-control border border-line bg-raised px-3 py-2 font-mono text-[0.95rem] leading-[1.4] whitespace-pre-wrap break-words">
+      <pre className="m-0 overflow-x-auto rounded-card border border-line bg-raised px-3 py-2 font-mono text-[0.95rem] leading-[1.4] whitespace-pre-wrap break-words">
         {text || '(empty)'}
       </pre>
     </div>
@@ -206,7 +206,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
   if (!entry.hasImage) {
     return (
       <div
-        className="grid shrink-0 self-start place-items-center rounded-control border border-line bg-raised text-[0.8rem] text-muted"
+        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-[0.8rem] text-muted"
         style={THUMB_STYLE}
       >
         no picture
@@ -220,7 +220,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
       height={THUMB_STYLE.height}
       alt=""
       loading="lazy"
-      className="shrink-0 self-start rounded-control border border-line bg-raised object-cover"
+      className="shrink-0 self-start rounded-card border border-line bg-raised object-cover"
       style={THUMB_STYLE}
     />
   );

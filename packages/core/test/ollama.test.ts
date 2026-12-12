@@ -16,14 +16,8 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import {
-  isReasoningModel,
-  OllamaVision,
-  redactEndpoint,
-  redactSecrets,
-  PREFERRED_MODEL,
-  type OllamaConfig,
-} from '../src/vision/ollama.js';
+import { isReasoningModel, redactEndpoint, redactSecrets } from '../src/llm/endpoint.js';
+import { OllamaVision, PREFERRED_MODEL, type OllamaConfig } from '../src/vision/ollama.js';
 import { MODE_ORDER, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
@@ -469,24 +463,28 @@ describe('ping', () => {
 });
 
 describe('listModels', () => {
-  it('returns the pulled models with their vision flag', async () => {
+  it('returns the pulled models with their vision and audio flags', async () => {
     stub.queue({
       body: {
         models: [
           { name: 'qwen3-vl:2b-instruct', capabilities: ['completion', 'vision'] },
+          { name: 'gemma4:e4b', capabilities: ['completion', 'vision', 'audio'] },
           { name: 'aya-expanse:8b', capabilities: ['completion', 'tools'] },
         ],
       },
     });
     expect(await client().listModels()).toEqual([
-      { name: 'qwen3-vl:2b-instruct', vision: true },
-      { name: 'aya-expanse:8b', vision: false },
+      { name: 'qwen3-vl:2b-instruct', vision: true, audio: false },
+      { name: 'gemma4:e4b', vision: true, audio: true },
+      { name: 'aya-expanse:8b', vision: false, audio: false },
     ]);
   });
 
   it("reports an unknown vision flag when the server omits the server's capabilities", async () => {
     stub.queue({ body: { models: [{ name: 'llama3.2:3b' }] } });
-    expect(await client().listModels()).toEqual([{ name: 'llama3.2:3b', vision: null }]);
+    expect(await client().listModels()).toEqual([
+      { name: 'llama3.2:3b', vision: null, audio: null },
+    ]);
   });
 
   it('is empty when the server lists nothing', async () => {
@@ -500,7 +498,7 @@ describe('listModels', () => {
         models: [{ capabilities: ['vision'] }, { name: 'llava:7b', capabilities: ['vision'] }],
       },
     });
-    expect(await client().listModels()).toEqual([{ name: 'llava:7b', vision: true }]);
+    expect(await client().listModels()).toEqual([{ name: 'llava:7b', vision: true, audio: false }]);
   });
 
   it('fails loudly on an error status', async () => {

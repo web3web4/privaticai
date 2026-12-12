@@ -90,7 +90,7 @@ describe('GET /api/history', () => {
     expect(res.status).toBe(404);
     await expect(res.json()).resolves.toEqual({
       error:
-        'Nothing is being recorded. Turn recording on under Settings to keep a record at /home/tester/.privatic/history.db.',
+        'Nothing is being recorded. Turn recording on under Record to keep a record at /home/tester/.privatic/history.db.',
     });
   });
 

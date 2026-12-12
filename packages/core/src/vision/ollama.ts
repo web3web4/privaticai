@@ -6,6 +6,13 @@
  */
 import { addLogSecret, createLogger } from '../logger.js';
 import { explainError } from '../errors.js';
+import {
+  authHeaders,
+  httpError,
+  isUnreachable,
+  redactEndpoint,
+  unreachable,
+} from '../llm/endpoint.js';
 import type { ModelInfo } from '../types.js';
 
 const log = createLogger('ollama');
@@ -14,6 +21,14 @@ const log = createLogger('ollama');
 interface OllamaModelEntry {
   name: string;
   capabilities?: unknown;
+}
+
+/**
+ * Whether a server-reported model takes `wanted`, or `null` when the server
+ * reported no capability list at all — no list is not a claim that it cannot.
+ */
+function capability(model: OllamaModelEntry, wanted: 'vision' | 'audio'): boolean | null {
+  return Array.isArray(model.capabilities) ? model.capabilities.includes(wanted) : null;
 }
 
 export interface OllamaConfig {
@@ -49,41 +64,14 @@ export interface OllamaConfig {
 }
 
 /**
- * Server identity for anything that can be logged: host and port, never URL
- * userinfo. The address of someone's own inference box is not a secret, their
- * embedded credentials are.
- */
-export function redactEndpoint(baseUrl: string): string {
-  const stripped = baseUrl
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .replace(/^[^/@]*@/, '')
-    .split(/[/?#]/)[0];
-  if (!stripped) return '';
-  // A URL that parses gives the default port too; a bare host:port is already the answer.
-  try {
-    return new URL(`http://${stripped}`).host;
-  } catch {
-    return stripped;
-  }
-}
-
-/**
  * Output tokens a reasoning model may spend on thinking before the answer.
  * Measured on qwen3-vl:4b: thinking runs 600–2200 characters, so anything
  * below ~512 overruns often enough to be noticed.
  */
 const THINKING_RESERVE = 512;
 
-/** Output cap for a text-only pass: an Arabic caption is short. */
+/** Output cap for a text-only pass: a rewritten sentence is short. */
 const TEXT_PASS_NUM_PREDICT = 400;
-
-/**
- * Hide a bearer token that a proxy may echo back inside an error body, so the
- * user's credential cannot travel from a server response into a log line.
- */
-export function redactSecrets(text: string): string {
-  return text.replace(/(authorization["'\s]*[:=]\s*(?:bearer\s+)?)[^"'\s,}]+/gi, '$1[redacted]');
-}
 
 /**
  * Model this POC recommends: an instruct (non-reasoning) variant, which answers
@@ -101,22 +89,22 @@ export function redactSecrets(text: string): string {
 export const PREFERRED_MODEL = 'qwen3-vl:2b-instruct';
 
 /**
- * Ollama tags whose default behaviour is to reason before answering. They
- * spend part of the output budget on chain-of-thought, so they need
- * `--thinking-reserve` headroom. The `-instruct` / `-thinking` suffixed tags
- * of the same families pin the behaviour explicitly.
+ * The one-shot text request, apart from the client that normally serves it.
+ *
+ * Three passes ask a language model to work on a finished sentence — the Arabic
+ * vowel marks, and both halves of a translation — and none of them is a vision
+ * task, so none of them should depend on the vision client by name.
+ * {@link OllamaVision} satisfies this, and a host may hand one anything else that
+ * answers once and returns only the answer.
  */
-export const REASONING_VARIANTS = [
-  'qwen3-vl:8b',
-  'qwen3-vl:4b',
-  'qwen3-vl:2b',
-  'qwen3-vl:32b',
-  'qwen3-vl:30b',
-];
-
-/** True when a model tag is known/likely to emit chain-of-thought before answering. */
-export function isReasoningModel(model: string): boolean {
-  return /(?:^|[-:])thinking\b/i.test(model) || REASONING_VARIANTS.includes(model);
+export interface OllamaTextClient {
+  textPass(opts: {
+    system: string;
+    prompt: string;
+    model: string;
+    timeoutMs: number;
+    numPredict?: number;
+  }): Promise<string>;
 }
 
 /** Raised when a reasoning model spends the whole output budget on chain-of-thought. */
@@ -137,7 +125,7 @@ interface GenerateResponse {
   done_reason?: string;
 }
 
-export class OllamaVision {
+export class OllamaVision implements OllamaTextClient {
   /** Only log the chain-of-thought notice once, not on every frame. */
   private thinkCount = 0;
 
@@ -166,17 +154,8 @@ export class OllamaVision {
     this.cfg = cfg;
   }
 
-  /**
-   * The header to send, normalised. Someone typing a token into a phone keyboard
-   * should not have to know the scheme name, so a bare secret becomes a Bearer
-   * credential; a value that already names a scheme (`Bearer x`, `Basic x`) is
-   * sent untouched.
-   */
   private authHeaders(): Record<string, string> {
-    const value = this.cfg.authorization?.trim();
-    if (!value) return {};
-    const schemeless = !/^\S+\s/.test(value);
-    return { authorization: schemeless ? `Bearer ${value}` : value };
+    return authHeaders(this.cfg.authorization);
   }
 
   /**
@@ -203,8 +182,8 @@ export class OllamaVision {
   }
 
   /**
-   * Models currently pulled on the server, each with whether it can take an
-   * image. `vision` is `null` when the server reports no capabilities for it,
+   * Models currently pulled on the server, each with what it can take. `vision`
+   * and `audio` are `null` when the server reports no capabilities for a model,
    * so a caller can fall back to a name table instead of assuming the model is
    * text-only.
    */
@@ -219,7 +198,8 @@ export class OllamaVision {
       .filter((m) => typeof m.name === 'string' && m.name !== '')
       .map((m) => ({
         name: m.name,
-        vision: Array.isArray(m.capabilities) ? m.capabilities.includes('vision') : null,
+        vision: capability(m, 'vision'),
+        audio: capability(m, 'audio'),
       }));
   }
 
@@ -318,18 +298,13 @@ export class OllamaVision {
           },
         }),
       });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        throw new Error(`Ollama ${res.status}: ${redactSecrets(body.slice(0, 300))}`);
-      }
+      if (!res.ok) throw await httpError(res);
       const data = (await res.json()) as GenerateResponse;
       // Never return chain-of-thought, same rule as the vision path.
       return (data?.response ?? '').trim();
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw new Error('Text pass aborted: out of time');
-      if (/fetch failed/i.test((e as Error).message)) {
-        throw new Error(`Ollama not reachable at ${this.endpoint}: ${explainError(e)}`);
-      }
+      if (isUnreachable(e)) throw unreachable(this.endpoint, e);
       throw e;
     } finally {
       clearTimeout(timer);
@@ -381,10 +356,7 @@ export class OllamaVision {
           },
         }),
       });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        throw new Error(`Ollama ${res.status}: ${redactSecrets(body.slice(0, 300))}`);
-      }
+      if (!res.ok) throw await httpError(res);
       const data = (await res.json()) as GenerateResponse;
       const answer = (data?.response ?? '').trim();
       const thought = (data?.thinking ?? '').trim();
@@ -410,9 +382,7 @@ export class OllamaVision {
         throw new VisionTimeoutError('Ollama request aborted: out of time');
       }
       // undici says "fetch failed"; say which server and why instead.
-      if (/fetch failed/i.test((e as Error).message)) {
-        throw new Error(`Ollama not reachable at ${this.endpoint}: ${explainError(e)}`);
-      }
+      if (isUnreachable(e)) throw unreachable(this.endpoint, e);
       throw e;
     } finally {
       clearTimeout(timer);

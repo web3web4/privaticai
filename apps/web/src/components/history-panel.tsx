@@ -1,16 +1,16 @@
 /**
- * What the system saw, in the HUD.
+ * The newest rows of the record, on the live page.
  *
- * The newest row is the last picture processed: its image, the words the engine
- * returned, and why there may be no words. Older rows sit under it so an early
- * output can be compared with a recent one without leaving the screen. The full
- * record, including the exact prompt, lives on `/history`.
+ * This is the proof behind the sentence: the last picture processed, the words the
+ * engine returned for it, and why there may have been no words. The full record,
+ * with the exact prompt each row was asked with, is on `/record`.
  */
 'use client';
 
 import Link from 'next/link';
 import type { HistoryEntryDto } from '../shared/protocol';
 import { entryTime, outcomeLabel } from './labels';
+import { Section } from './ui';
 import { useRecentHistory } from './use-history';
 
 /** Same 16:9 thumb the full page uses, so the two agree. */
@@ -22,58 +22,57 @@ export function HistoryPanel({ stored }: { stored: number | null }) {
   const older = entries.slice(1);
 
   return (
-    <details id="history" className="rounded-card border border-line bg-panel px-[1.1rem] py-4">
-      <summary className="min-h-11 cursor-pointer text-[1.05rem] font-bold">
-        Recorded{' '}
-        <span className="font-normal text-muted">
-          {stored === null ? '(off)' : `(${stored} ${stored === 1 ? 'item' : 'items'})`}
-        </span>
-      </summary>
-
+    <Section
+      title="Latest in the record"
+      description="What was kept, in case the sentence you heard needs checking. The exact prompt is on the record page."
+      aside={
+        <Link
+          href="/record"
+          className="inline-flex min-h-11 items-center text-[0.85rem] font-bold text-accent underline underline-offset-4"
+        >
+          {stored === null ? 'Recording is off' : `${stored} kept`}
+        </Link>
+      }
+    >
       {stored === null ? (
-        <p className="mt-3 text-muted">
-          Recording is off.{' '}
-          <Link href="/settings" className="text-accent underline">
-            Turn it on
+        <p className="m-0 text-[0.85rem] text-muted">
+          Nothing is being written. Turn “Write every analysis” on under{' '}
+          <Link href="/record" className="text-accent underline">
+            Record
           </Link>{' '}
-          to keep every analysed frame in a local SQLite file.
+          to keep every picture, prompt and answer in a local SQLite file.
         </p>
       ) : error ? (
-        <p role="alert" className="mt-3 text-[1.05rem] text-error">
+        <p role="alert" className="m-0 text-[1.05rem] text-error">
           {error}
         </p>
       ) : !loaded && !newest ? (
-        <p className="mt-3 text-muted">Loading the record…</p>
+        <p className="m-0 text-[0.85rem] text-muted">Loading the record…</p>
       ) : !newest ? (
-        <p className="mt-3 text-muted">
+        <p className="m-0 text-[0.85rem] text-muted">
           Nothing recorded yet. Rows appear here as soon as a frame is analysed.
         </p>
       ) : (
         <>
           <NewestRow entry={newest} />
           {older.length > 0 ? <OlderRows entries={older} /> : null}
-          <p className="mt-4">
-            <Link
-              href="/history"
-              className="inline-block min-h-11 font-bold text-accent underline underline-offset-4"
-            >
-              Open the full record
-            </Link>
-          </p>
         </>
       )}
-    </details>
+    </Section>
   );
 }
 
 /** The last picture processed, shown at full size with its words. */
 function NewestRow({ entry }: { entry: HistoryEntryDto }) {
   return (
-    <div className="mt-3 flex flex-col gap-3 border-b border-line pb-4 sm:flex-row">
+    <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row">
       <HistoryImage entry={entry} />
       <div className="min-w-0 flex-1">
         <RowMeta entry={entry} />
-        <p aria-live="polite" className="mt-2 text-[1.15rem] leading-[1.4] break-words">
+        {/* Not a live region: this row is the sentence the caption just
+            announced, and a second region would have the screen reader say it
+            twice. */}
+        <p className="mt-2 text-[1.15rem] leading-[1.4] break-words">
           {entry.text || entry.error || outcomeLabel(entry.outcome)}
         </p>
       </div>
@@ -110,7 +109,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
   if (!entry.hasImage) {
     return (
       <div
-        className="grid shrink-0 self-start place-items-center rounded-control border border-line bg-raised text-[0.8rem] text-muted"
+        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-[0.8rem] text-muted"
         style={THUMB_STYLE}
       >
         no picture
@@ -124,7 +123,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
       height={THUMB_STYLE.height}
       alt=""
       loading="lazy"
-      className="shrink-0 self-start rounded-control border border-line bg-raised object-cover"
+      className="shrink-0 self-start rounded-card border border-line bg-raised object-cover"
       style={THUMB_STYLE}
     />
   );

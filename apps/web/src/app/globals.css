@@ -67,14 +67,19 @@
     outline-offset: 2px;
   }
 
-  /* Key hints are <kbd> wherever they appear, including inside buttons. */
+  /*
+   * Key hints are <kbd> wherever they appear, including inside buttons. The size
+   * is relative so a hint scales with the button it sits in, with a pixel floor:
+   * a hint in a line of small print would otherwise fall under the 14px the rest
+   * of the app holds to, and the key help is the least optional text on the page.
+   */
   kbd {
     border: 1px solid var(--color-line);
     border-radius: 4px;
     padding: 0 0.35em;
     background: var(--color-raised);
     font-family: var(--font-mono);
-    font-size: 0.75em;
+    font-size: max(0.75em, 14px);
   }
 
   /*
@@ -107,7 +112,18 @@
     cursor: not-allowed;
   }
 
+  /*
+   * Every type that takes text, not only `type="text"`: the type attribute
+   * chooses the keyboard and the validation, not the size, and an unstyled
+   * number or token field would be a 29px target in a 44px app.
+   */
   input[type='text'],
+  input[type='number'],
+  input[type='password'],
+  input[type='search'],
+  input[type='url'],
+  input[type='tel'],
+  input[type='email'],
   select {
     background: var(--color-panel);
     border: 1px solid var(--color-line);
@@ -116,11 +132,287 @@
     min-height: 44px;
   }
 
+  /*
+   * The box is what a low-vision finger aims at, and the browser draws it 13px
+   * wide. A label that also activates it does not make the box bigger, so the
+   * box is sized here: every checkbox and radio in the app is at least 26px.
+   */
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.35rem;
+    height: 1.35rem;
+    /* A checkbox in a row with text is a flex item: without this a narrow card
+       squeezes the box instead of the words. */
+    flex: none;
+    accent-color: var(--color-accent);
+  }
+
+  /*
+   * A rate or volume slider is dragged, not clicked, and the default 16px box
+   * gives a 12px thumb. The track and thumb are drawn so the draggable part is
+   * 28px inside a 44px row.
+   */
+  input[type='range'] {
+    appearance: none;
+    min-height: 44px;
+    background: transparent;
+  }
+
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--color-line);
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 28px;
+    margin-top: -10px;
+    border-radius: 999px;
+    background: var(--color-accent);
+  }
+
+  input[type='range']::-moz-range-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--color-line);
+  }
+
+  input[type='range']::-moz-range-thumb {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-accent);
+  }
+
   /* Respect users who ask for less motion. */
   @media (prefers-reduced-motion: reduce) {
     * {
       animation-duration: 0.001ms !important;
       transition-duration: 0.001ms !important;
+    }
+  }
+}
+
+/*
+ * The app shell: brand, status, sections, page.
+ *
+ * These are the only rules here that describe a region rather than an element,
+ * because the shell is shared by every page and its grid areas have no
+ * single-component home. Everything inside a page is still utility classes.
+ *
+ * Stacking order is deliberate: the header sits above the rail so a long page
+ * scrolls a section list under it, and nothing in the shell is sticky below the
+ * shell breakpoint, where vertical space belongs to the content.
+ */
+@layer components {
+  .app-shell {
+    display: flex;
+    /* `dvh`, not `vh`: on a phone browser `vh` is the tall viewport with the
+     * toolbar hidden, so the last section would sit under the toolbar. */
+    min-height: 100dvh;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 0.75rem;
+  }
+
+  .app-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1.25rem;
+    border-bottom: 1px solid var(--color-line);
+    padding-bottom: 0.7rem;
+  }
+
+  .app-brand {
+    min-width: 0;
+  }
+
+  .app-wordmark {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    font-size: 1.4rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    color: var(--color-fg);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .app-wordmark em {
+    font-style: normal;
+    color: var(--color-accent);
+  }
+
+  /* The brand promise is read, not scanned, so it is set at the 18px floor. */
+  .app-tagline {
+    margin: 0.15em 0 0;
+    font-size: 1rem;
+    color: var(--color-muted);
+  }
+
+  /*
+   * The live values get a line of their own and the whole width with it: ten of
+   * them in a box beside the name wrapped to four lines, and the line that is
+   * true the whole time should not cost a third of the screen.
+   */
+  .app-status-items {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.75rem;
+    order: 3;
+  }
+
+  /*
+   * The word that says what a value is stays small; the value itself keeps the
+   * body size, because the status line is the one thing on screen the whole time
+   * and it carries the state a person cannot hear.
+   */
+  .app-status-label {
+    color: var(--color-muted);
+    font-size: 0.8em;
+    font-weight: 600;
+  }
+
+  .app-status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+    order: 2;
+  }
+
+  .app-body {
+    display: grid;
+    flex: 1;
+    align-content: start;
+    gap: 0.9rem;
+  }
+
+  .app-rail ul {
+    display: flex;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    /* One row of section names on a phone: reachable by thumb, no drawer. */
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .app-rail a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    border: 1px solid var(--color-line);
+    border-radius: 999px;
+    background: var(--color-panel);
+    padding: 0 0.9rem;
+    color: var(--color-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .app-rail a:hover {
+    border-color: var(--color-accent);
+    color: var(--color-fg);
+  }
+
+  /* A feature this server closed: listed like any other section, marked the way a
+     disabled control is. The section you are in is shown as current regardless. */
+  .app-rail a[data-closed]:not([aria-current='page']) {
+    opacity: 0.45;
+  }
+
+  .app-rail a[aria-current='page'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: #06121f;
+  }
+
+  .app-main {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .app-title {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .app-subtitle {
+    margin: -0.6rem 0 0;
+    font-size: 0.85rem;
+    color: var(--color-muted);
+  }
+
+  /* Cards the same height as each other, e.g. one per mode. */
+  .card-grid {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  }
+
+  @media (min-width: 900px) {
+    .app-shell {
+      gap: 1.1rem;
+      padding: 1rem 1.5rem;
+    }
+
+    .app-top {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--color-bg);
+      padding: 0.2rem 0 0.8rem;
+    }
+
+    .app-wordmark {
+      font-size: 1.6rem;
+    }
+
+    .app-body {
+      grid-template-columns: 14rem minmax(0, 1fr);
+      align-items: start;
+      column-gap: 1.5rem;
+    }
+
+    .app-rail {
+      position: sticky;
+
+      /*
+       * Just below the sticky header. The header is the brand line plus the lines
+       * the values wrap to, and at this breakpoint two lines is the usual case:
+       * 188px. A value that is a little low only leaves a gap; a value that is too
+       * high slides the first section name under the header.
+       */
+      top: 10rem;
+    }
+
+    .app-rail ul {
+      flex-direction: column;
+      overflow: visible;
+    }
+
+    .app-rail a {
+      border-radius: var(--radius-card);
+      padding: 0 1rem;
     }
   }
 }

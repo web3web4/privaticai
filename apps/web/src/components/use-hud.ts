@@ -10,10 +10,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
-import type { AssistMode, SpokenLanguage, TashkeelEngine } from '@web3web4/privatic-core/types';
+import type {
+  AssistMode,
+  ConversationTurn,
+  SpokenLanguage,
+  TashkeelEngine,
+} from '@web3web4/privatic-core/types';
 import type {
   CaptionDto,
   ClientCommand,
+  DiscardedDto,
   HealthDto,
   ModeDto,
   ServerEvent,
@@ -33,13 +39,22 @@ import {
   listVoices,
   loadSpeechSettings,
   onVoicesChanged,
+  pauseSpeech,
+  resumeSpeech,
   saveSpeechSettings,
   speak,
   speakableLanguages,
   speechSupported,
   stopSpeaking,
+  turnSpeech,
   type SpeechSettings,
+  voiceState,
 } from './speech';
+import { belongsToControl, keyFacts } from './remote-keys';
+import { spokenRetiresDiscarded } from './status';
+import { useRemote } from './use-remote';
+import { useTalk } from './use-talk';
+import type { RemoteRunCommand } from '@web3web4/privatic-remote';
 
 const MAX_NOTICES = 5;
 
@@ -51,9 +66,19 @@ export function useHud() {
   const [frameSeq, setFrameSeq] = useState<number | null>(null);
   /** Latest "nothing worth saying" result, so the HUD is not mysteriously quiet. */
   const [silent, setSilent] = useState<string | null>(null);
+  /**
+   * The last answer the model wrote in two scripts. Kept after the repair so the
+   * leak can be read next to the sentence that replaced it; never spoken.
+   */
+  const [discarded, setDiscarded] = useState<DiscardedDto | null>(null);
   const [stats, setStats] = useState<StatsDto | null>(null);
   const [modes, setModes] = useState<ModeDto[]>([]);
   const [health, setHealth] = useState<HealthDto | null>(null);
+  /**
+   * The last exchange. Held here rather than on the conversation page so Live can
+   * show what was last said, and so a tab opened after the press is not empty.
+   */
+  const [lastTurn, setLastTurn] = useState<ConversationTurn | null>(null);
   /** Errors and warnings worth showing, newest last. */
   const [notices, setNotices] = useState<string[]>([]);
   const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH);
@@ -88,10 +113,19 @@ export function useHud() {
   // through a ref instead of being rebuilt on every change.
   const speechRef = useRef(speech);
   speechRef.current = speech;
-  // Same reason for the spoken language: it lives in `state`, which arrives
-  // over SSE, but `speak()` is called from the handler's closure.
+  // Same reason for the frame switch and the spoken language: `running` arrives
+  // over SSE and the language lives in `state`, but both are read from closures
+  // that are installed once.
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
   const languageRef = useRef<SpokenLanguage>(state?.language ?? 'en');
   languageRef.current = state?.language ?? 'en';
+  // Whether the other person's sentence is spoken too. It is a server setting, but
+  // the voice lives here, so the switch is read from a ref the same way.
+  const speakTheirsRef = useRef(true);
+  speakTheirsRef.current = stats?.runtime.talk.speakTheirs ?? true;
+  /** The last sentence handed to the voice, for "say that again". */
+  const lastSpokenRef = useRef('');
 
   useEffect(() => {
     setSpeech(loadSpeechSettings());
@@ -99,6 +133,11 @@ export function useHud() {
     setBrowserSpeech(speechSupported());
     return onVoicesChanged(() => setVoices(listVoices()));
   }, []);
+
+  // A sentence still being read when this page goes away has no caption left to
+  // go with it, and the page that arrives starts a voice of its own on top.
+  useEffect(() => () => stopSpeaking(), []);
+
   const notice = useCallback((text: string) => {
     setNotices((prev) => [...prev.filter((p) => p !== text), text].slice(-MAX_NOTICES));
   }, []);
@@ -120,6 +159,9 @@ export function useHud() {
           setModes(event.state.modes);
           setFrameSeq(event.state.frameSeq);
           setConnected(true);
+          // A page opened after the press still shows what was last said. A turn
+          // this tab has already heard is the newer of the two.
+          setLastTurn((prev) => prev ?? event.state.lastTurn);
           // `PRIVATIC_SPEAK` is the default for a browser that has never
           // chosen. After that, the toggle in this page owns the setting.
           if (!serverVoiceApplied.current) {
@@ -136,6 +178,12 @@ export function useHud() {
         case 'caption':
           setCaption(event.caption);
           setSilent(null);
+          // A sentence from a later frame is the last word on the refused one; the
+          // replacement the repair spoke for that same frame is not.
+          setDiscarded((current) =>
+            spokenRetiresDiscarded(current, event.caption.frameSeq) ? null : current,
+          );
+          lastSpokenRef.current = event.caption.text;
           speak(event.caption.text, event.caption.priority, speechRef.current, languageRef.current);
           break;
         case 'frame':
@@ -147,6 +195,9 @@ export function useHud() {
               ? 'Looked, found nothing worth saying.'
               : 'The model returned nothing usable.',
           );
+          break;
+        case 'discarded':
+          setDiscarded(event.discarded);
           break;
         case 'stats':
           setStats(event.stats);
@@ -164,6 +215,17 @@ export function useHud() {
           break;
         case 'log':
           if (event.level === 'error' || event.level === 'warn') notice(event.text);
+          break;
+        case 'turn':
+          // The sentences of an exchange arrive here and nowhere else, so a second
+          // tab hears them at the same moment as the page that pressed. A turn the
+          // engine refused carries nothing to speak.
+          setLastTurn(event.turn);
+          for (const line of turnSpeech(event.turn, speakTheirsRef.current)) {
+            // The saved voice was chosen for one language; an exchange has two, so
+            // the voice for these lines is picked per line instead.
+            speak(line.text, 'normal', { ...speechRef.current, voice: '' }, line.language);
+          }
           break;
       }
     };
@@ -298,6 +360,26 @@ export function useHud() {
     (rows: number) => void send({ type: 'historyLimit', rows }),
     [send],
   );
+  const setTalk = useCallback((on: boolean) => void send({ type: 'talk', on }), [send]);
+  const setTalkPair = useCallback(
+    (my: SpokenLanguage, their: SpokenLanguage) => void send({ type: 'talkPair', my, their }),
+    [send],
+  );
+  const setTalkModels = useCallback(
+    (speechModel: string, textModel: string) =>
+      void send({ type: 'talkModels', speechModel, textModel }),
+    [send],
+  );
+  const setTalkSpeakTheirs = useCallback(
+    (on: boolean) => void send({ type: 'talkSpeakTheirs', on }),
+    [send],
+  );
+  // The page has already dropped its own list; the last exchange leaves with it,
+  // because what was erased is not something to keep showing underneath.
+  const clearTurns = useCallback(() => {
+    setLastTurn(null);
+    void send({ type: 'clearTurns' });
+  }, [send]);
   const resetStoredSettings = useCallback(() => void send({ type: 'resetSettings' }), [send]);
 
   // The server starts from its own env; a connection saved in this tab is the
@@ -375,21 +457,155 @@ export function useHud() {
   const languageRtl =
     state?.languages.some((option) => option.code === language && option.rtl) ?? false;
 
+  /**
+   * The microphone, held here rather than on the conversation page: the ring's
+   * microphone button is bound on every page, and a press that only worked on one
+   * screen would be a dead button on the others. What was said is a page's
+   * business — the transcript is on `/talk`, the last exchange on Live — but the
+   * recording itself belongs with the rest of what a press can ask for.
+   */
+  const mic = useTalk({
+    on: Boolean(stats?.runtime.talk.allowed && stats?.runtime.talk.on),
+  });
+  /** A microphone this page may open now: the browser can record, and a conversation is on. */
+  const canListen = mic.phase !== 'off' && mic.canRecord;
+  /** Read by the ring's rules, which are installed once and must see the live phase. */
+  const micRef = useRef(mic);
+  micRef.current = mic;
+
   const cycleMode = useCallback(() => {
     const i = state?.mode ? MODE_ORDER.indexOf(state.mode) : -1;
     setMode(MODE_ORDER[(i + 1) % MODE_ORDER.length] ?? 'guide');
   }, [state?.mode, setMode]);
 
+  const stepModeBack = useCallback(() => {
+    const i = state?.mode ? MODE_ORDER.indexOf(state.mode) : -1;
+    const n = MODE_ORDER.length;
+    setMode(MODE_ORDER[(i + n - 1) % n] ?? 'guide');
+  }, [state?.mode, setMode]);
+
+  const repeatLast = useCallback(() => {
+    const text = lastSpokenRef.current;
+    if (!text) return;
+    speak(text, 'normal', speechRef.current, languageRef.current);
+  }, []);
+
+  /**
+   * One accepted ring press, carried out with the page's own actions.
+   *
+   * Nothing here is a second way to do something: each command calls the same
+   * callback a click or a keyboard key calls, so the ring cannot leave the HUD
+   * showing something the page does not know about. `quit` never arrives — a page
+   * cannot close its own tab, so the shared rules refuse that button here.
+   */
+  const runRemote = useCallback(
+    (command: RemoteRunCommand): void => {
+      switch (command.action) {
+        case 'describe':
+          describeNow();
+          break;
+        case 'stop':
+          // The stop button means "be quiet", and a recording left open is the
+          // loudest thing the page is doing: it is thrown away rather than left
+          // running with nobody holding it.
+          micRef.current.cancel();
+          stopSpeaking();
+          break;
+        case 'repeat-last':
+          repeatLast();
+          break;
+        case 'speech-pause':
+          pauseSpeech();
+          break;
+        case 'speech-resume':
+          resumeSpeech();
+          break;
+        case 'listen':
+          micRef.current.start();
+          break;
+        case 'send':
+          micRef.current.stop();
+          break;
+        case 'mute':
+          toggleMute();
+          break;
+        case 'run':
+          setRunning(true);
+          break;
+        case 'pause':
+          setRunning(false);
+          break;
+        case 'mode-next':
+          cycleMode();
+          break;
+        case 'mode-previous':
+          stepModeBack();
+          break;
+        case 'mode': {
+          // A map names a mode as text, and the map a browser remembers may be
+          // older than the modes this build has. One that no longer exists does
+          // nothing rather than putting the HUD in a mode it cannot render.
+          const wanted = MODE_ORDER.find((mode) => mode === command.mode);
+          if (wanted) setMode(wanted);
+          break;
+        }
+        case 'quit':
+          break;
+      }
+    },
+    [describeNow, repeatLast, toggleMute, setRunning, cycleMode, stepModeBack, setMode],
+  );
+
+  /**
+   * One press of the microphone: open it, or end the sentence that is running and
+   * send what was heard. The same branch the Talk button uses, so a ring press, a
+   * click, and the button in the picture of the ring all mean one thing.
+   */
+  const toggleMic = useCallback((): void => {
+    if (micRef.current.phase === 'listening') micRef.current.stop();
+    else micRef.current.start();
+  }, []);
+
+  const remote = useRemote({
+    // Read live rather than captured: the same button means "be quiet" while a
+    // sentence is still being said, "give it back" while one is held, and "tell me
+    // now" in the quiet after it. `running` is the engine's answer over SSE, not what
+    // the page last asked for, so a press cannot be fooled by a start that failed.
+    appState: () => ({
+      speech: voiceState(),
+      running: statsRef.current?.running ?? false,
+      recording: micRef.current.phase === 'listening',
+    }),
+    isMuted: () => !speechRef.current.speak,
+    mic: canListen,
+    run: runRemote,
+  });
+  // The page's shortcuts ask the ring's rules whether a key is theirs, so one
+  // press is never counted twice. Kept in a ref because the listener is
+  // installed once and the bridge is a new object on every render.
+  const remoteOwnsRef = useRef(remote.owns);
+  remoteOwnsRef.current = remote.owns;
+
   /**
    * Keyboard shortcuts mirroring the CLI's live keys, so muscle memory
-   * transfers. Suppressed while typing so the question box accepts letters.
+   * transfers. Suppressed while typing so the question box accepts letters, and
+   * below the focused control so `Tab` and `Space` keep working there. `Tab` is
+   * never a page shortcut here the way it is in the terminal: a browser needs it
+   * to move focus, and the mode picker is reachable without it.
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable))
-        return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // A button on the ring acts first: the same letter typed on a keyboard is
+      // the page's, but a ring press that maps to this key must not run the page's
+      // shortcut on top of the command the remote layer is already carrying out.
+      if (remoteOwnsRef.current(e)) return;
+      const facts = keyFacts(e);
+      if (facts.meta || facts.ctrl || facts.alt) return;
+      // A field the user types in keeps every letter, and on a focused control
+      // `Tab` moves focus and `Space` presses the button. The page's shortcuts
+      // start below both — the same rule the ring follows, or a keyboard user
+      // could not leave the control they are on.
+      if (facts.inTextField || belongsToControl(facts)) return;
 
       const mapped = modes.find((m) => m.keyHint === e.key.toLowerCase());
       if (mapped) {
@@ -398,10 +614,6 @@ export function useHud() {
         return;
       }
       switch (e.key) {
-        case 'Tab':
-          e.preventDefault();
-          cycleMode();
-          break;
         case ' ':
           e.preventDefault();
           describeNow();
@@ -414,13 +626,14 @@ export function useHud() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modes, setMode, cycleMode, describeNow, toggleMute]);
+  }, [modes, setMode, describeNow, toggleMute]);
 
   return {
     connected,
     state,
     caption,
     silent,
+    discarded,
     stats,
     // Live settings. `state.settings` is the startup snapshot and never changes.
     runtime: stats?.runtime ?? null,
@@ -461,9 +674,22 @@ export function useHud() {
     clearRecord,
     setTashkeel,
     setHistoryLimit,
+    /** The conversation: the last exchange, and everything the page can change. */
+    lastTurn,
+    /** The microphone, and whether this page may open one now. See `use-talk.ts`. */
+    mic,
+    canListen,
+    toggleMic,
+    setTalk,
+    setTalkPair,
+    setTalkModels,
+    setTalkSpeakTheirs,
+    clearTurns,
     resetStoredSettings,
     setSpeakDefault,
     clearBrowserSettings,
+    /** The ring: its mapping, its notices, its key log. See `use-remote.ts`. */
+    remote,
   };
 }
 

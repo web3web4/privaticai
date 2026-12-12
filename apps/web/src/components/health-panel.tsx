@@ -60,7 +60,7 @@ export function HealthPanel({ health, onRecheck }: Props) {
               >
                 <span
                   className={
-                    'text-[0.72rem] font-bold uppercase tracking-[0.06em] ' +
+                    'text-[0.78rem] font-bold uppercase tracking-[0.06em] ' +
                     STATUS_CLASS[item.status]
                   }
                 >

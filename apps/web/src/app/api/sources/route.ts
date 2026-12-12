@@ -2,7 +2,7 @@
  * GET /api/sources — what the machine can offer right now, plus the values the
  * running engine is actually using.
  *
- * The settings page needs both halves in one request: the camera list and the
+ * the pages that pick a source or a model need both halves in one request: the camera list and the
  * model list come from the machine (ffmpeg and Ollama), while the current
  * source, interval, model and record state come from the live engine. Showing
  * only one of the two would let the page offer a camera it cannot name, or mark

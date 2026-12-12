@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dropForeignClauses,
   isBareNone,
   isNone,
+  isScriptContaminated,
   LANG_RULES,
   MODE_BY_KEY,
   MODE_ORDER,
@@ -25,6 +27,16 @@ describe('MODES table', () => {
 
   it('keeps exactly one high-priority mode (the hazard channel)', () => {
     expect(MODE_ORDER.filter((m) => MODES[m].priority === 'high')).toEqual(['hazard']);
+  });
+
+  it('allows pruning only where losing one fact is acceptable', () => {
+    // A description can survive the loss of a clause; the place a thing is, the
+    // text a page shows and a hazard warning are the one thing that was asked.
+    expect(MODE_ORDER.filter((m) => MODES[m].prunable).sort()).toEqual([
+      'guide',
+      'person',
+      'social',
+    ]);
   });
 
   it('gives every mode a unique keyboard key', () => {
@@ -231,6 +243,69 @@ describe('isNone', () => {
     // happens to contain it.
     expect(isNone('yok', 'en')).toBe(false);
     expect(isNone('nichts', 'en')).toBe(false);
+  });
+});
+
+describe('isScriptContaminated', () => {
+  it('rejects a mixed-script answer in the language it was asked for', () => {
+    expect(
+      isScriptContaminated(
+        'الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ، وَالنَّبَاتَاتُ عَلَى الْجِدَارِ الْأَيْسَرِ.',
+        'ar',
+        'guide',
+      ),
+    ).toBe(true);
+    expect(isScriptContaminated('A door auf dem Tisch', 'en', 'guide')).toBe(false);
+    expect(isScriptContaminated('الْكُرْسِيُّ عَلَى SOFA يَمِينُكَ', 'ar', 'guide')).toBe(false);
+  });
+
+  it('rejects non-target scripts in Latin answers', () => {
+    expect(isScriptContaminated('门在你右边', 'en', 'guide')).toBe(true);
+    expect(isScriptContaminated('Tür auf dem Tisch', 'de', 'find')).toBe(false);
+  });
+
+  it('leaves visible text alone in read mode', () => {
+    expect(isScriptContaminated('EXIT 出口', 'en', 'read')).toBe(false);
+  });
+});
+
+describe('dropForeignClauses', () => {
+  it('keeps the clean clauses and drops the one with foreign letters', () => {
+    expect(dropForeignClauses('الْكُرْسِيُّ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ', 'ar')).toBe('الْكُرْسِيُّ أَمَامَكَ.');
+    // The other clauses keep their own marks, including the one that ends it.
+    expect(dropForeignClauses(' الباب مفتوح، وَالنَّبَاتُ 植物، وَالْمِكْنَسَة يَسَارَكَ', 'ar')).toBe(
+      'الباب مفتوح، وَالْمِكْنَسَة يَسَارَكَ',
+    );
+  });
+
+  it('never leaves a clause that names nothing', () => {
+    // Cutting the mixed clause short would leave "and on its right": an
+    // instruction to reach for something the answer never named.
+    const out = dropForeignClauses('الْكُرْسِيُّ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ', 'ar');
+    expect(out).not.toContain('يَمِينُهُ');
+    expect(out).not.toContain('沙发');
+  });
+
+  it('returns null when no clause is clean', () => {
+    expect(dropForeignClauses('الْكُرْسِيُّ 椅子 وَالطَّاوِلَة 桌子', 'ar')).toBeNull();
+    expect(dropForeignClauses('椅子だけ', 'ar')).toBeNull();
+    expect(dropForeignClauses('', 'ar')).toBeNull();
+  });
+
+  it('keeps a Latin brand name inside an Arabic sentence', () => {
+    // Latin is one of the scripts an Arabic answer may use, so pruning must not
+    // mistake a brand name for contamination and delete a true fact.
+    expect(dropForeignClauses('الْكُرْسِيُّ أَمَامَكَ، وَالسَّيَّارَة TOYOTA وَرَاءَهُ', 'ar')).toBe(
+      'الْكُرْسِيُّ أَمَامَكَ، وَالسَّيَّارَة TOYOTA وَرَاءَهُ',
+    );
+  });
+
+  it('closes a surviving clause that ended with a comma', () => {
+    // Read aloud, "The chair is in front of you," is a sentence that stops
+    // mid-thought; the full stop is what makes it speakable on its own.
+    expect(dropForeignClauses('الْكُرْسِيُّ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ، وَالنَّبَاتُ 植物', 'ar')).toBe(
+      'الْكُرْسِيُّ أَمَامَكَ.',
+    );
   });
 });
 

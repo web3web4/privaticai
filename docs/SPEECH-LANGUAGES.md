@@ -134,6 +134,27 @@ Installing a voice while a page is open does not refresh the list on its own.
 Browsers fire a "voices changed" event and PrivaticEye re-reads the list when it
 arrives, but reloading the page is the sure option.
 
+### A conversation is read in two voices
+
+A spoken exchange has two lines, in two languages, and they are read one after
+the other — the second queued behind the first, so the change of language is
+audible rather than a single run-on sentence.
+
+- Each line is read in **its own** language, and a pinned voice is not used for
+  either. One voice cannot pronounce both languages, so the line decides its own
+  voice the way a caption with no pinned voice does: the best match for that
+  language on this machine. `/voice`'s pinned voice still governs the camera
+  sentences.
+- The mute switch applies to both lines, and so does the browser's own rule that
+  nothing may be spoken before the first interaction with the page.
+- A turn that was refused — nothing heard, the wrong language back, an answer too
+  long to be a translation — is not spoken at all. It is shown with its reason, so
+  a failure never arrives as a confident sentence in someone else's language.
+- Both people usually need a voice for their own language installed: the person
+  who pressed hears their sentence read back, and the other person hears theirs.
+  `speakTheirs` (off with `PRIVATIC_TALK_SPEAK_THEIRS=0`) decides whether the
+  second line is read aloud in the browser at all.
+
 ## 7. Which models answer in which language
 
 The voice is only half of it: a small local model may answer a German prompt in
@@ -155,8 +176,29 @@ caption shows what actually came back. Only a family the table lists as
 answering in one language greys the others out.
 
 The language list and the model are separate choices. A model that cannot take
-an image at all — the Ollama server says so, and the Settings page repeats it —
+an image at all — the Ollama server says so, and the Setup page repeats it —
 is still useful as the vowelling model of section 8, so it is listed there.
+
+### The two models of a conversation
+
+A spoken exchange uses two models and neither of them is the vision model. The
+table above is about pictures; hearing and writing a sentence is a different
+job, and on this machine the shipped vision model is measurably bad at it —
+`Eczane nerede?` came back as `أينarmacy؟`.
+
+| Setting (`/talk`) | Environment                  | Job                                       | Rule                                                           |
+| ----------------- | ---------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
+| speech model      | `PRIVATIC_TALK_SPEECH_MODEL` | reads the microphone into words           | it must accept audio, or every press fails                     |
+| text model        | `PRIVATIC_TALK_TEXT_MODEL`   | writes the sentence in the other language | a model that answers in one language gives one-sided exchanges |
+
+Both default to `gemma4:e4b`, which does both jobs on the four languages this
+build speaks. `/diagnostics` checks the speech model against the Ollama server's
+own list and names the models on that machine that can take audio, because the
+route that hears a recording answers `400 … does not support audio input` for one
+that cannot.
+
+An exchange is as wide as the two voices allow: each line is read in its own
+language, so a pair needs a voice for both (sections 3–6).
 
 Every non-English prompt states the positive case first ("is a person visible?
 then say where") and names the one-word silence answer only as the exception
@@ -185,6 +227,8 @@ question does not change that. So when the language is Arabic, PrivaticEye looks
 at the finished sentence word by word and adds the marks in a second step. A
 half-voweled sentence is therefore completed, not skipped, and the hazard mode
 never waits for the pass. `--no-tashkeel` / `PRIVATIC_TASHKEEL=off` turns it off.
+The second sentence of a spoken exchange goes through the same pass with the same
+settings, because it is the same voice reading both.
 
 Two things can do that second step, and `--tashkeel-engine` /
 `PRIVATIC_TASHKEEL_ENGINE` / **Settings → Arabic pronunciation** picks one.
@@ -276,6 +320,49 @@ route. The checkers, not the model, decide how far a sentence is taken. If your
 voice reads the marks badly, that is a reason to change the voice (sections 3–6),
 not the spelling.
 
+### A sentence written in two scripts
+
+A small vision model sometimes writes one word of an Arabic sentence in another
+script:
+
+```text
+الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ
+```
+
+No Arabic voice reads those letters, so that sentence is never spoken as
+written. Every answer is checked for letters outside the language's scripts
+(`isScriptContaminated()` in `packages/core/src/vision/prompts.ts`), and a hit is
+repaired before it reaches a voice. `read` is exempt: its content is the text on
+the sign, in whatever script the sign uses. Latin inside an Arabic answer is
+allowed, because a brand name or a `WIFI` label is what the scene says.
+
+The repair is a ladder. It stops at the first step that leaves a true sentence:
+
+1. **Ask again about the same frame.** A second answer is a fresh one and is
+   usually clean; it costs about 0.3–0.5 s on a warm model, and only on an answer
+   that was already rejected. `hazard` skips this step — it never waits for a
+   second call.
+2. **Drop the mixed clause.** Every clause that still holds a foreign letter is
+   removed whole and the rest is spoken. `guide`, `person` and `social` allow
+   this. `find`, `ask` and `hazard` do not: their answer is one statement that
+   answers a question, and deleting part of it can leave a sentence that answers
+   nothing.
+3. **Say nothing.** When no clause survives, the frame reports silence, the same
+   as a non-answer.
+
+A clause goes whole, never cut short. `وَالْ يَمِينُهُ` — "and on its right" with
+the object missing — tells a listener to reach for something that was never
+named.
+
+The rejected sentence stays visible, because a leak is only fixable while
+someone can still read it. The web page shows a **Not spoken** card with the
+answer as written and what was said instead; it is hidden from assistive
+technology on purpose, so those letters reach the eye and no ear. The terminal
+prints one summary line — `mixed-script answer (guide) — the mixed clause was
+dropped` — and keeps both answers on the debug log (`LOG_LEVEL=debug`). When the
+whole answer is rejected, the record's row for that frame is `empty` and holds
+the text as written.
+
 ## 9. When nothing matches
 
 What you see depends on which half failed.
@@ -288,6 +375,8 @@ What you see depends on which half failed.
 | `Arabic is untested with this model — it may answer in English.` (web)              | the model family is not in the table above: the language stays selectable, try it and read the caption      |
 | `no voice installed` in `--language list`                                           | nothing is installed for that language, or the OS cannot report voices (see Linux, section 5)               |
 | `<model> is a text-only model: it cannot take an image` (web)                       | the model answers text but has no vision; it is a vowelling model, not the one that reads the camera        |
+| `Both are the same language…` (web, `/talk`)                                        | the conversation pair is one language, so a sentence has nowhere to be answered into                        |
+| `speech model <model> cannot take audio` (web, `/diagnostics`)                      | the model named for the microphone has no audio input; the line lists the ones on that server that do       |
 
 Setting the language explicitly always takes effect for the caption, even when
 no voice can speak it — a caption you can read beats a wrong-sounding sentence.
@@ -302,3 +391,9 @@ no voice can speak it — a caption you can read beats a wrong-sounding sentence
 The web app keeps the language on the server, not in the browser: the model has
 to answer in it, so every tab must agree. Voice, rate and pitch stay local,
 because those are per-device preferences.
+
+A conversation's pair of languages lives on the server for the same reason — a
+turn has to be answered in the pair the server used, not the one a tab happens to
+be showing — and is changed on **/talk**. Which language a given sentence was
+spoken in is not a setting at all: the script decides it when the two are written
+differently, and one short model call decides it otherwise.

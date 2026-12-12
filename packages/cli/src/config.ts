@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
+import { REMOTE_PROFILE_IDS, type RemoteProfileId } from '@web3web4/privatic-remote';
 import {
   isReasoningModel,
   isSpokenLanguage,
@@ -119,7 +120,21 @@ export interface Config {
   clearSettings: boolean;
   /** Reduce logging for non-TTY / piped use. */
   plain: boolean;
+
+  /**
+   * Physical remote control: which button map to use, or 'off' to leave every
+   * key to the terminal keyboard.
+   */
+  remote: RemoteProfileId | 'off';
+  /** Mapping file for `--remote custom` ("" = none). */
+  remoteMap: string;
+  /** What the key logger prints: nothing, one line per press, or every event. */
+  remoteLog: RemoteLogLevel;
 }
+
+/** What `--remote-log` accepts, and what `PRIVATIC_REMOTE_LOG` may hold. */
+export type RemoteLogLevel = 'off' | 'press' | 'all';
+export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = ['off', 'press', 'all'];
 
 /**
  * Environment variables the CLI reads, validated in one place. Every key
@@ -158,6 +173,19 @@ const envSchema = z.object({
   PRIVATIC_RECORD: envText('').transform((v) => v === '1' || v.toLowerCase() === 'true'),
   PRIVATIC_HISTORY_DB: envText(''),
   PRIVATIC_HISTORY_LIMIT: envInt(DEFAULT_MAX_ROWS),
+  // A remote nobody named, or named wrong, reads as 'off': keys stay with the
+  // keyboard rather than being swallowed by a mapping nobody meant.
+  PRIVATIC_REMOTE: envText('off').transform((v) => {
+    const value = v.trim().toLowerCase();
+    return (REMOTE_PROFILE_IDS as readonly string[]).includes(value)
+      ? (value as RemoteProfileId)
+      : 'off';
+  }),
+  PRIVATIC_REMOTE_MAP: envText(''),
+  PRIVATIC_REMOTE_LOG: envText('off').transform((v) => {
+    const value = v.trim().toLowerCase();
+    return REMOTE_LOG_LEVELS.includes(value as RemoteLogLevel) ? (value as RemoteLogLevel) : 'off';
+  }),
 });
 
 /**
@@ -206,6 +234,9 @@ function baseDefaults(): Config {
     clearHistory: false,
     clearSettings: false,
     plain: false,
+    remote: env.PRIVATIC_REMOTE,
+    remoteMap: env.PRIVATIC_REMOTE_MAP,
+    remoteLog: env.PRIVATIC_REMOTE_LOG,
   };
 }
 
@@ -633,6 +664,43 @@ const FLAGS: FlagDef[] = [
     help: "don't repeat the same sentence for N seconds, default: 20",
   },
   { name: 'plain', field: 'plain', kind: 'bool', help: 'line output instead of the live HUD' },
+
+  // ── remote control ────────────────────────────────────────────────────────
+  {
+    name: 'remote',
+    field: 'remote',
+    kind: 'string',
+    arg: '<profile>',
+    map: (v) => v.trim().toLowerCase(),
+    validate: (v) => {
+      if (v === 'off' || (REMOTE_PROFILE_IDS as readonly string[]).includes(v)) return v;
+      throw new Error(
+        `Unknown --remote "${v}". Choose: ${[...REMOTE_PROFILE_IDS, 'off'].join(', ')}.`,
+      );
+    },
+    help: 'ring remote button map: r1-keys | r1-stick | custom | off, default: off',
+  },
+  {
+    name: 'remote-map',
+    field: 'remoteMap',
+    kind: 'string',
+    arg: '<file>',
+    help: 'file of "<code> <action> [mode] [hold]" lines for --remote custom',
+  },
+  {
+    name: 'remote-log',
+    field: 'remoteLog',
+    kind: 'string',
+    arg: '<level>',
+    fallback: 'press',
+    optionalValue: true,
+    map: (v) => v.trim().toLowerCase(),
+    validate: (v) => {
+      if (REMOTE_LOG_LEVELS.includes(v as RemoteLogLevel)) return v;
+      throw new Error(`Unknown --remote-log "${v}". Choose: ${REMOTE_LOG_LEVELS.join(', ')}.`);
+    },
+    help: 'print what the remote sends, to build a map: press | all | off, default: off',
+  },
   // --help is in the table only so the parser knows it; it is not listed in
   // the generated text (main() prints that text as soon as the flag is seen).
   { name: 'help', alias: ['h'], field: 'help', kind: 'bool', help: '' },
@@ -800,6 +868,14 @@ export function finishConfig(
   if (cfg.source === 'file' && !explicit.has('device') && !storedDevice) {
     throw new Error('--source file needs a folder of images: --device ./photos   (see --help)');
   }
+  // A custom profile is only a name until a map file gives it keys. Saying so
+  // here beats a run where every press answers "no binding".
+  if (cfg.remote === 'custom' && cfg.remoteMap === '') {
+    throw new Error(
+      '--remote custom needs the button map: --remote-map <file>   ' +
+        "(run with --remote-log press to learn your ring's key names)",
+    );
+  }
 
   // Auto-tune the chain-of-thought headroom. Reasoning variants burn output
   // tokens on thinking and need the reserve; instruct variants waste it (a
@@ -880,6 +956,11 @@ const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[]
     ],
   },
   {
+    title: 'REMOTE',
+    col: 32,
+    names: ['remote', 'remote-map', 'remote-log'],
+  },
+  {
     title: 'SELF-CHECK / MISC',
     names: [
       'doctor',
@@ -912,6 +993,8 @@ const EXAMPLES = [
   'pnpm start -- --language list          (what this machine can speak)',
   'pnpm start -- --record                 (keep every analysed frame in SQLite)',
   'pnpm start -- --history-list           (read back what was stored)',
+  'pnpm start -- --remote r1-keys           (drive it from a ring remote)',
+  'pnpm start -- --remote-log press       (print the key codes your ring sends)',
 ];
 
 /** The single source of truth for flags, env-equivalents and defaults. */

@@ -73,8 +73,10 @@ export default tseslint.config(
     files: ['packages/core/src/logger.ts'],
     rules: { 'no-console': 'off' },
   },
+  // The two emitters type their events by merging an interface with the class,
+  // which is the pattern Node's own typings prescribe.
   {
-    files: ['packages/core/src/pipeline/engine.ts'],
+    files: ['packages/core/src/pipeline/engine.ts', 'packages/core/src/conversation/index.ts'],
     rules: { '@typescript-eslint/no-unsafe-declaration-merging': 'off' },
   },
 

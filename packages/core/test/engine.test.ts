@@ -10,7 +10,14 @@ import { Engine } from '../src/pipeline/engine.js';
 import { MODES, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
 import { setLogSink } from '../src/logger.js';
 import type { SilentInfo } from '../src/pipeline/engine.js';
-import type { AnalysisRecord, AssistMode, Description, Frame, FrameSource } from '../src/types.js';
+import type {
+  AnalysisRecord,
+  AssistMode,
+  Description,
+  DiscardedInfo,
+  Frame,
+  FrameSource,
+} from '../src/types.js';
 import type { OllamaVision } from '../src/vision/ollama.js';
 
 /** One canned answer for the fake model: text, an error, or both effects. */
@@ -103,15 +110,17 @@ class FakeSource implements FrameSource {
 function listen(engine: Engine) {
   const descriptions: Description[] = [];
   const silents: SilentInfo[] = [];
+  const discarded: DiscardedInfo[] = [];
   const errors: { err: Error; frameSeq: number }[] = [];
   const unsupported: string[] = [];
   const records: AnalysisRecord[] = [];
   engine.on('description', (d) => descriptions.push(d));
   engine.on('silent', (info) => silents.push(info));
+  engine.on('discarded', (info) => discarded.push(info));
   engine.on('error', (err, frameSeq) => errors.push({ err, frameSeq }));
   engine.on('vision-unsupported', (model) => unsupported.push(model));
   engine.on('analysis', (r) => records.push(r));
-  return { descriptions, silents, errors, unsupported, records };
+  return { descriptions, silents, discarded, errors, unsupported, records };
 }
 
 type EngineOpts = Partial<ConstructorParameters<typeof Engine>[2]>;
@@ -1224,5 +1233,129 @@ describe('Engine Arabic tashkeel pass', () => {
     await engine.describeNow();
     expect(vision.textCalls).toEqual([]);
     expect(events.silents).toHaveLength(1);
+  });
+});
+
+describe('Engine mixed-script answers', () => {
+  /** One clean clause, then a clause whose noun came out in another script. */
+  const MIXED = 'الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ، وَالْ沙发上 يَمِينُهُ';
+  /** What pruning leaves: the clean clause, closed as a sentence. */
+  const PRUNED = 'الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ.';
+  const CLEAN = 'الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ وَالْبَابُ مَفْتُوحٌ';
+  /**
+   * Every clause carries a foreign noun, so nothing can be saved from it. The
+   * nouns are CJK: Latin is allowed inside an Arabic answer, so `red` would be
+   * a clean answer, not a contaminated one.
+   */
+  const ALL_FOREIGN = 'الْكُرْسِيُّ 椅子 وَالطَّاوِلَة 桌子';
+
+  function mixed(over: EngineOpts = {}) {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    vision.text = MIXED;
+    const { engine, events } = makeEngine(source, vision, {
+      language: 'ar',
+      // Both are off so a test says what the repair produced and nothing else.
+      tashkeel: false,
+      dedup: false,
+      ...over,
+    });
+    return { engine, events, vision, source };
+  }
+
+  it('speaks a second answer about the same frame instead of the mixed one', async () => {
+    const { engine, events, vision } = mixed();
+    vision.replies.push({ text: MIXED }, { text: CLEAN });
+    await engine.describeNow();
+    expect(vision.calls).toHaveLength(2);
+    expect(events.descriptions.map((d) => d.text)).toEqual([CLEAN]);
+    expect(events.discarded).toHaveLength(1);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'retried', spoken: CLEAN, raw: MIXED });
+    expect(events.silents).toEqual([]);
+  });
+
+  it('sends the retry the same frame and prompts, so it sees the same scene', async () => {
+    const { engine, vision } = mixed();
+    vision.replies.push({ text: MIXED }, { text: CLEAN });
+    await engine.describeNow();
+    expect(vision.calls[1]).toEqual(vision.calls[0]);
+  });
+
+  it('drops the mixed clause when the second answer is mixed too', async () => {
+    const { engine, events } = mixed();
+    await engine.describeNow();
+    expect(events.descriptions.map((d) => d.text)).toEqual([PRUNED]);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'pruned', spoken: PRUNED });
+  });
+
+  it('says nothing when no clause is clean', async () => {
+    const { engine, events, vision } = mixed();
+    vision.text = ALL_FOREIGN;
+    await engine.describeNow();
+    expect(events.descriptions).toEqual([]);
+    expect(events.silents.map((s) => s.reason)).toEqual(['empty']);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'rejected', spoken: null });
+    // The record is the only place the rejected answer survives.
+    expect(events.records[0]).toMatchObject({ outcome: 'empty', text: ALL_FOREIGN });
+  });
+
+  it('waits for the next frame in hazard mode, which neither retries nor trims', async () => {
+    const { engine, events, vision } = mixed({ mode: 'hazard' });
+    await engine.describeNow();
+    expect(vision.calls).toHaveLength(1);
+    expect(events.descriptions).toEqual([]);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'rejected', mode: 'hazard' });
+  });
+
+  it('will not trim an answer that is the one thing that was asked', async () => {
+    // `find` answers a location: half an answer can point at nothing.
+    const { engine, events } = mixed({ mode: 'find' });
+    await engine.describeNow();
+    expect(events.descriptions).toEqual([]);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'rejected' });
+  });
+
+  it('reports no repair for a slow model, whose second answer would be late too', async () => {
+    const { engine, events, vision } = mixed();
+    vision.replies.push({ text: MIXED, advanceMs: 9_000 });
+    await engine.describeNow();
+    expect(vision.calls).toHaveLength(1);
+    expect(events.descriptions.map((d) => d.text)).toEqual([PRUNED]);
+    expect(events.discarded[0]).toMatchObject({ outcome: 'pruned' });
+  });
+
+  it('treats a failed retry as a mixed answer, not as an engine error', async () => {
+    const { engine, events, vision } = mixed();
+    vision.replies.push({ text: MIXED }, { error: new Error('model went away') });
+    await engine.describeNow();
+    expect(events.errors).toEqual([]);
+    expect(events.descriptions.map((d) => d.text)).toEqual([PRUNED]);
+  });
+
+  it('reports one mixed answer once while the scene is unchanged', async () => {
+    const { engine, events, vision } = mixed();
+    await engine.describeNow();
+    await engine.describeNow();
+    expect(events.discarded).toHaveLength(1);
+    vision.text = ALL_FOREIGN;
+    await engine.describeNow();
+    expect(events.discarded.map((d) => d.outcome)).toEqual(['pruned', 'rejected']);
+  });
+
+  it('reads visible text in any script, because that is what was asked for', async () => {
+    const { engine, events, vision } = mixed({ mode: 'read' });
+    vision.text = 'MEXIT 出口 عَلَى الْبَابِ';
+    await engine.describeNow();
+    expect(events.descriptions.map((d) => d.text)).toEqual(['MEXIT 出口 عَلَى الْبَابِ']);
+    expect(events.discarded).toEqual([]);
+  });
+
+  it('counts the retry in the latency the host is shown', async () => {
+    const { engine, events, vision } = mixed();
+    vision.replies.push({ text: MIXED }, { text: CLEAN, advanceMs: 400 });
+    await engine.describeNow();
+    expect(events.descriptions[0]!.latencyMs).toBe(400);
+    expect(events.discarded[0]!.repairMs).toBe(400);
   });
 });

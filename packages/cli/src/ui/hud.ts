@@ -10,6 +10,7 @@ import type {
   AnalysisRecord,
   AssistMode,
   Description,
+  DiscardedInfo,
   SpokenLanguage,
 } from '@web3web4/privatic-core';
 
@@ -25,6 +26,8 @@ export interface HudStatus {
   descriptions: number;
   lastLatencyMs: number;
   muted: boolean;
+  /** Rows sent to the record, or null when nothing is being written. */
+  recorded: number | null;
 }
 
 export class Hud {
@@ -44,6 +47,7 @@ export class Hud {
       dim(`${s.descriptions}d`),
       s.lastLatencyMs ? dim(`${(s.lastLatencyMs / 1000).toFixed(1)}s`) : dim('--'),
       s.muted ? yellow('muted') : green('voice'),
+      typeof s.recorded === 'number' ? dim(`rec ${s.recorded}`) : dim('rec off'),
     ];
     return `⏺ ${parts.join(' ')} ${dim(s.model)}`;
   }
@@ -86,6 +90,30 @@ export class Hud {
     } else {
       log.info(msg + `  [${info.mode} ${(info.latencyMs / 1000).toFixed(1)}s]`);
     }
+  }
+
+  /**
+   * The model mixed another script into its sentence, so that sentence was not
+   * spoken; this says what happened instead. The summary is the transcript line
+   * and the two answers go to the debug log: VoiceOver reads a terminal, so raw
+   * foreign letters in the transcript would be spoken after all.
+   */
+  discarded(info: DiscardedInfo): void {
+    const outcome =
+      info.outcome === 'retried'
+        ? 'a second answer replaced it'
+        : info.outcome === 'pruned'
+          ? 'the mixed clause was dropped'
+          : 'nothing was spoken';
+    const msg = `mixed-script answer (${info.mode}) — ${outcome}`;
+    if (this.interactive) {
+      const time = new Date().toLocaleTimeString([], { hour12: false });
+      this.writeLine(`${dim(time)} ${yellow(`⚠ ${msg}`)}`);
+    } else {
+      log.warn(msg);
+    }
+    log.debug(`not spoken: ${info.raw}`);
+    if (info.spoken !== null) log.debug(`spoken:    ${info.spoken}`);
   }
 
   /**

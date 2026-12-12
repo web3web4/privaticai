@@ -27,7 +27,7 @@
 import { createLogger } from '../logger.js';
 import type { TashkeelEngine } from '../types.js';
 import { vowelLocally } from './ichkilTashkeel.js';
-import type { OllamaVision } from './ollama.js';
+import type { OllamaTextClient } from './ollama.js';
 import { writeArabic } from './prompts.js';
 import { isFaithful, needsTashkeel, vowelWords } from './tashkeelGuards.js';
 
@@ -77,13 +77,13 @@ const log = createLogger('tashkeel');
 /** Vowel with a text model; `null` when it is missing, slow, or rewrites. */
 async function vowelWithModel(
   text: string,
-  vision: OllamaVision,
+  textModel: OllamaTextClient,
   model: string,
   timeoutMs: number,
 ): Promise<string | null> {
   let answer: string;
   try {
-    answer = await vision.textPass({ system: PASS_SYSTEM, prompt: text, model, timeoutMs });
+    answer = await textModel.textPass({ system: PASS_SYSTEM, prompt: text, model, timeoutMs });
   } catch (err) {
     log.debug(`text model skipped: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -108,14 +108,14 @@ async function vowelWithModel(
  */
 export async function addTashkeel(
   caption: string,
-  vision: OllamaVision,
+  textModel: OllamaTextClient,
   model: string,
   timeoutMs: number = TASHKEEL_TIMEOUT_MS,
   engine: TashkeelEngine = TASHKEEL_ENGINE,
 ): Promise<string> {
   const text = caption.trim();
   if (!text || !needsTashkeel(text)) return caption;
-  const withModel = (): Promise<string | null> => vowelWithModel(text, vision, model, timeoutMs);
+  const withModel = (): Promise<string | null> => vowelWithModel(text, textModel, model, timeoutMs);
   const withLocal = (): Promise<string | null> => vowelLocally(text);
   const attempts = engine === 'ichkil' ? [withLocal, withModel] : [withModel, withLocal];
   for (const attempt of attempts) {

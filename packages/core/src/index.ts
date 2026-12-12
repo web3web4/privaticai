@@ -19,6 +19,7 @@ export type {
   AssistMode,
   Priority,
   Description,
+  DiscardedInfo,
   AnalysisRecord,
   AnalysisOutcome,
   SpokenLanguage,
@@ -44,6 +45,50 @@ export {
 export { explainError } from './errors.js';
 export { waitFor } from './events.js';
 
+/* ----- the inference endpoint -------------------------------------------- */
+export {
+  authHeaders,
+  httpError,
+  isPrivateNetworkAddress,
+  isReasoningModel,
+  isUnreachable,
+  REASONING_VARIANTS,
+  redactEndpoint,
+  redactSecrets,
+  tokenMayTravelTo,
+  unreachable,
+} from './llm/endpoint.js';
+export {
+  OllamaTranscriber,
+  PREFERRED_SPEECH_MODEL,
+  TranscribeError,
+  audioFailure,
+} from './llm/transcribe.js';
+
+/* ----- a spoken conversation --------------------------------------------- */
+export {
+  Conversation,
+  type ConversationOptions,
+  type ConversationSettings,
+  type ConversationEvents,
+  type LanguagePair,
+  type SilentTurn,
+  type TurnFailure,
+  type TurnInput,
+} from './conversation/index.js';
+export { checkTranslation, MAX_ANSWER_RATIO, translateSystem } from './conversation/translate.js';
+export { detectLanguage } from './conversation/language.js';
+
+/* ----- speech in --------------------------------------------------------- */
+export {
+  AudioFormatError,
+  SPEECH_SAMPLE_RATE,
+  decodeToWav16kMono,
+  speechDurationSeconds,
+  toWav16kMono,
+  type SpeechAudio,
+} from './audio/pcm.js';
+
 /* ----- pipeline ---------------------------------------------------------- */
 export {
   Engine,
@@ -63,19 +108,18 @@ export {
   systemPrompt,
   isBareNone,
   isNone,
+  isScriptContaminated,
   normalize,
   isAssistMode,
+  inputScript,
   type ModeSpec,
 } from './vision/prompts.js';
 export {
   OllamaVision,
-  redactEndpoint,
-  redactSecrets,
   ReasoningOverflowError,
-  isReasoningModel,
   PREFERRED_MODEL,
-  REASONING_VARIANTS,
   type OllamaConfig,
+  type OllamaTextClient,
 } from './vision/ollama.js';
 export {
   addTashkeel,
@@ -149,7 +193,10 @@ export {
   checkEnvironment,
   isVisionModel,
   modelSupportsVision,
+  isAudioModel,
+  modelSupportsAudio,
   KNOWN_VISION_MODELS,
+  KNOWN_AUDIO_MODELS,
   type CheckItem,
   type CheckStatus,
   type HealthOptions,

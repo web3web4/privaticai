@@ -2,7 +2,7 @@
  * Client-side access to the stored record.
  *
  * Two shapes are needed: the newest handful for the HUD panel, and a
- * filterable, pageable list for `/history`. Both reload when `stored` moves —
+ * filterable, pageable list for `/record`. Both reload when `stored` moves —
  * the server re-sends the row count after every write, which is the one signal
  * that a row is readable (the id is assigned inside the store's write queue, so
  * no per-frame event could name it in time).

@@ -8,6 +8,8 @@
 import type {
   AnalysisOutcome,
   AssistMode,
+  ConversationTurn,
+  DiscardedInfo,
   LanguageOption,
   ModelInfo,
   Priority,
@@ -52,6 +54,15 @@ export interface SilentDto {
   reason: 'no-result' | 'empty';
   latencyMs: number;
 }
+
+/**
+ * An answer the model wrote in two scripts, so it was not spoken as written.
+ *
+ * `raw` keeps the foreign letters because a leak is only fixable while it is
+ * visible. It goes in a box the screen reader skips and is never passed to
+ * `speechSynthesis`, so it stays out of every voice.
+ */
+export type DiscardedDto = DiscardedInfo;
 
 /** Engine counters, mirrored for the HUD. */
 export interface StatsDto {
@@ -135,6 +146,8 @@ export interface RuntimeDto {
    * settings of its own. A tab that already chose keeps its own choice.
    */
   speak: boolean;
+  /** The spoken conversation between two languages, as the pages show it. */
+  talk: TalkRuntimeDto;
   /**
    * Where remembered settings live, or null when they are switched off
    * (`PRIVATIC_SETTINGS=0` or `PRIVATIC_SETTINGS_DB=off`). With the file in
@@ -142,6 +155,31 @@ export interface RuntimeDto {
    * forget them.
    */
   settingsFile: string | null;
+}
+
+/**
+ * The two-language conversation, as every page shows it.
+ *
+ * Only the server's side is here: what the process was started to do, and the
+ * two languages and two models it answers with. Whether a microphone is open is
+ * never server state — a tab holds its own microphone, and the page that opened
+ * one knows about it.
+ */
+export interface TalkRuntimeDto {
+  /** Whether a conversation is offered at all (`PRIVATIC_TALK=0` closes it). */
+  allowed: boolean;
+  /** The page's switch: a conversation is off until someone turns it on. */
+  on: boolean;
+  /** The language of the person who opened the page. */
+  my: SpokenLanguage;
+  /** The language of the other person. */
+  their: SpokenLanguage;
+  /** Model that reads the microphone aloud into words. */
+  speechModel: string;
+  /** Model that writes the sentence in the other language. */
+  textModel: string;
+  /** Whether the other person's sentence is read aloud too. */
+  speakTheirs: boolean;
 }
 
 /** A capture device the server can open, as listed by ffmpeg. */
@@ -254,6 +292,12 @@ export interface StateDto {
     tashkeel: boolean;
   };
   /**
+   * The last exchange of the conversation, or null when nobody has spoken in this
+   * process yet. A snapshot, not the transcript: a page opened after the press
+   * still shows what was last said instead of an empty panel.
+   */
+  lastTurn: ConversationTurn | null;
+  /**
    * Pickable languages with the model's support. `voice` is always empty: the
    * server cannot know which voices this *browser* can speak, so the client
    * checks `speechSynthesis.getVoices()` itself.
@@ -282,6 +326,13 @@ export type ServerEvent =
   | { type: 'language'; language: SpokenLanguage }
   | { type: 'caption'; caption: CaptionDto }
   | { type: 'silent'; silent: SilentDto }
+  | { type: 'discarded'; discarded: DiscardedDto }
+  /**
+   * One thing someone said in a spoken conversation, checked and answered. A
+   * turn that was refused on purpose arrives here too, with `speak` false and
+   * the reason in `outcome`; a press that heard no words arrives as `silent`.
+   */
+  | { type: 'turn'; turn: ConversationTurn }
   | { type: 'stats'; stats: StatsDto }
   /** A new thumbnail is ready to fetch; sent even when the caption was deduped. */
   | { type: 'frame'; seq: number }
@@ -336,6 +387,28 @@ export type ClientCommand =
   | { type: 'historyLimit'; rows: number }
   /** Delete every stored frame. The page asks before sending this. */
   | { type: 'clearRecord' }
+  /**
+   * The switch on the conversation page. Off means no microphone: a tab cannot
+   * open one and a turn is refused. Switched off on the server
+   * (`PRIVATIC_TALK=0`) this has nothing to switch on.
+   */
+  | { type: 'talk'; on: boolean }
+  /**
+   * The two languages of a spoken conversation, chosen together: they are only
+   * a pair when they differ, and one press cannot put the page in a state where
+   * someone's sentence is handed back to them.
+   */
+  | { type: 'talkPair'; my: SpokenLanguage; their: SpokenLanguage }
+  /**
+   * The two models of a conversation: the one that reads the microphone and the
+   * one that writes the answer. Chosen from the same model list, and never the
+   * vision model, which cannot take audio.
+   */
+  | { type: 'talkModels'; speechModel: string; textModel: string }
+  /** Whether the other person's sentence is read aloud as well as shown. */
+  | { type: 'talkSpeakTheirs'; on: boolean }
+  /** Delete every stored turn of the conversation. The page asks first. */
+  | { type: 'clearTurns' }
   /**
    * Forget every remembered setting and hand this run back to the environment
    * variables. The page asks before sending this; it does not touch what this

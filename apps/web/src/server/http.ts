@@ -20,9 +20,10 @@ import type {
   AssistMode,
   SpokenLanguage,
   TashkeelEngine,
+  TurnOutcome,
 } from '@web3web4/privatic-core/types';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
-import type { HistoryQuery } from '@web3web4/privatic-history';
+import type { HistoryQuery, TurnQuery } from '@web3web4/privatic-history';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import type { ClientCommand } from '../shared/protocol';
 
@@ -122,6 +123,12 @@ const commandSchemas = {
   speak: z.object({ on: z.boolean() }),
   // Same ceiling as `PRIVATIC_HISTORY_LIMIT`.
   historyLimit: z.object({ rows: z.number().int().min(1).max(HISTORY_LIMIT_MAX) }),
+  talk: z.object({ on: z.boolean() }),
+  // One command for both languages: they are a pair, and a pair of one language
+  // is a sentence handed back to the person who said it.
+  talkPair: z.object({ my: languageField, their: languageField }).refine((v) => v.my !== v.their),
+  talkModels: z.object({ speechModel: nonBlankField, textModel: nonBlankField }),
+  talkSpeakTheirs: z.object({ on: z.boolean() }),
 };
 
 /** Error a caller can act on, per command, matching the HUD's wording. */
@@ -143,6 +150,10 @@ const commandErrors = {
   tashkeel: '"on" must be true or false.',
   speak: '"on" must be true or false.',
   historyLimit: `"rows" must be a whole number between 1 and ${HISTORY_LIMIT_MAX}.`,
+  talk: '"on" must be true or false.',
+  talkPair: `"my" and "their" must be two different languages from: ${SUPPORTED_LANGUAGES.join(', ')}.`,
+  talkModels: 'Non-empty "speechModel" and "textModel" strings are required.',
+  talkSpeakTheirs: '"on" must be true or false.',
 };
 
 /**
@@ -247,8 +258,34 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
       const p = commandSchemas.historyLimit.safeParse(body);
       return p.success ? { type: 'historyLimit', rows: p.data.rows } : commandErrors.historyLimit;
     }
+    case 'talk': {
+      const p = commandSchemas.talk.safeParse(body);
+      return p.success ? { type: 'talk', on: p.data.on } : commandErrors.talk;
+    }
+    case 'talkPair': {
+      const p = commandSchemas.talkPair.safeParse(body);
+      return p.success
+        ? { type: 'talkPair', my: p.data.my, their: p.data.their }
+        : commandErrors.talkPair;
+    }
+    case 'talkModels': {
+      const p = commandSchemas.talkModels.safeParse(body);
+      return p.success
+        ? {
+            type: 'talkModels',
+            speechModel: p.data.speechModel.trim(),
+            textModel: p.data.textModel.trim(),
+          }
+        : commandErrors.talkModels;
+    }
+    case 'talkSpeakTheirs': {
+      const p = commandSchemas.talkSpeakTheirs.safeParse(body);
+      return p.success ? { type: 'talkSpeakTheirs', on: p.data.on } : commandErrors.talkSpeakTheirs;
+    }
     case 'clearRecord':
       return { type: 'clearRecord' };
+    case 'clearTurns':
+      return { type: 'clearTurns' };
     case 'resetSettings':
       return { type: 'resetSettings' };
     default:
@@ -300,6 +337,74 @@ export function parseId(raw: string): number | null {
   if (!/^[1-9]\d*$/.test(raw)) return null;
   const id = Number(raw);
   return Number.isSafeInteger(id) ? id : null;
+}
+
+/** Query for one page of the conversation. The conversation has no mode. */
+const turnOutcomeField = z.enum([
+  'ok',
+  'silent',
+  'none',
+  'language-mismatch',
+  'too-much',
+  'timeout',
+  'error',
+]) satisfies z.ZodType<TurnOutcome>;
+
+const turnQuerySchema = z.object({
+  // A page of a conversation, like a page of the record: the ceiling is a page
+  // size, not how many exchanges the file keeps.
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  outcome: turnOutcomeField.optional(),
+  since: z.coerce.number().int().min(0).optional(),
+});
+
+const TURN_QUERY_ERROR =
+  '"limit" must be 1-500, "offset" and "since" whole numbers, "outcome" one of the turn results.';
+
+/**
+ * Parse the `/api/turns` query. Returns `{ error }` instead of throwing so the
+ * route can answer 400 with an actionable message.
+ */
+export function parseTurnQuery(params: URLSearchParams): { query: TurnQuery } | { error: string } {
+  const pick = (key: string): string | undefined => {
+    const value = params.get(key);
+    return value === null || value === '' ? undefined : value;
+  };
+  const p = turnQuerySchema.safeParse({
+    limit: pick('limit'),
+    offset: pick('offset'),
+    outcome: pick('outcome'),
+    since: pick('since'),
+  });
+  if (!p.success) return { error: TURN_QUERY_ERROR };
+  const { limit, offset, outcome, since } = p.data;
+  return {
+    query: {
+      ...(limit !== undefined ? { limit } : {}),
+      ...(offset !== undefined ? { offset } : {}),
+      ...(outcome !== undefined ? { outcome } : {}),
+      ...(since !== undefined ? { sinceMs: since } : {}),
+    },
+  };
+}
+
+/**
+ * Whether the request came from the page on this same server.
+ *
+ * A browser sends `Origin` on every cross-origin POST, so this is what stops
+ * another site a user happens to have open from spending this machine's models
+ * or opening its microphone path. A client with no browser at all sends no
+ * header, which is allowed: those are the CLI and the local health probes.
+ */
+export function sameOrigin(req: Request): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === new URL(req.url).host;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -369,6 +474,21 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
       return;
     case 'clearRecord':
       await session.clearRecord();
+      return;
+    case 'talk':
+      await session.setTalk(command.on);
+      return;
+    case 'talkPair':
+      await session.setTalkPair(command.my, command.their);
+      return;
+    case 'talkModels':
+      await session.setTalkModels(command.speechModel, command.textModel);
+      return;
+    case 'talkSpeakTheirs':
+      await session.setTalkSpeakTheirs(command.on);
+      return;
+    case 'clearTurns':
+      await session.clearTurns();
       return;
     case 'resetSettings':
       await session.resetSettings();

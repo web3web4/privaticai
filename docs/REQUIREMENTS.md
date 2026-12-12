@@ -139,22 +139,53 @@ any future source. The original bullets:
   the CLI does.
 - Reasoning and consequences: `DESIGN-DECISIONS.md` D34.
 
+### X4 — Two people, two languages, one device (2026-12-11)
+
+> The ask, paraphrased: two people who do not share a language stand in front of
+> one PrivaticEye. One speaks; the other hears and sees the same sentence in
+> their own language. A page must hold the whole conversation.
+
+- Speech goes in and the **same sentence** comes out in the other language — not
+  a summary, not an answer. Both directions work, and the pair is two settings,
+  never a fixed pair.
+- The path stays on the machine: a local speech-to-text model hears the
+  microphone, a local text model writes the sentence, and both calls go to the
+  Ollama endpoint the setup already names. No cloud API, no account, no
+  telemetry, and nothing new to install.
+- It is **not** an assist mode. A conversation has no frame, no timer and no
+  repeat to mute, so it is a module beside the engine with its own settings keys
+  and its own event (`packages/core/src/conversation/`). Reasoning: D42.
+- A page holds the whole conversation newest-first, and **Live** holds the last
+  exchange, because a person who pressed a button needs to know it worked.
+- A turn is one exchange at a time, spoken in each line's own language. Nothing
+  the model "thinks" may be spoken or shown: the text path uses the same strip
+  floor as a vision answer (D3/D4), and an answer that fails the check is shown
+  with the reason instead of being read aloud.
+- A recording is not kept. The record stores both sentences of an exchange, in
+  text, in the same opt-in file as the analysed frames — and a broken
+  conversation never breaks an analysis.
+- Reasoning and consequences: `DESIGN-DECISIONS.md` D42–D46.
+
 ### Acceptance criteria (original)
 
-| #   | Check                                                                                                     | Status                                                                  |
-| --- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                   | ✅                                                                      |
-| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                         | ✅                                                                      |
-| A3  | `pnpm run doctor` reports the whole environment in one screen                                             | ✅                                                                      |
-| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                 | ✅                                                                      |
-| A5  | Modes switch live; hazard interrupts                                                                      | ✅ (interrupt ladder unit-tested)                                       |
-| A6  | Nothing the model "thinks" can be spoken                                                                  | ✅ (D3/D4, `ollama.test.ts`)                                            |
-| A7  | Repeated identical frames produce one sentence, not a loop                                                | ✅                                                                      |
-| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                                             | ✅                                                                      |
-| A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output     | ✅ (`--record` + `--history-list`; web **Record** panel and `/history`) |
-| A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list        | ✅ (both hosts)                                                         |
-| A11 | The web app switches to the real camera while running, and a camera that will not open still demos        | ✅ (D34, `VERIFICATION.md`)                                             |
-| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only | ✅ (`/settings`, `VERIFICATION.md`)                                     |
+| #   | Check                                                                                                         | Status                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                       | ✅                                                                               |
+| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                             | ✅                                                                               |
+| A3  | `pnpm run doctor` reports the whole environment in one screen                                                 | ✅                                                                               |
+| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                     | ✅                                                                               |
+| A5  | Modes switch live; hazard interrupts                                                                          | ✅ (interrupt ladder unit-tested)                                                |
+| A6  | Nothing the model "thinks" can be spoken                                                                      | ✅ (D3/D4, `ollama.test.ts`)                                                     |
+| A7  | Repeated identical frames produce one sentence, not a loop                                                    | ✅                                                                               |
+| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                                                 | ✅                                                                               |
+| A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output         | ✅ (`--record` + `--history-list`; newest rows on `/`, the browser on `/record`) |
+| A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list            | ✅ (both hosts)                                                                  |
+| A11 | The web app switches to the real camera while running, and a camera that will not open still demos            | ✅ (D34, `VERIFICATION.md`)                                                      |
+| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only     | ✅ (the pages in `README.md`, `VERIFICATION.md`)                                 |
+| A13 | One person speaks and the **same sentence** arrives in the other language, in both directions                 | ✅ (D42–D46, `conversation/*.test.ts`, `VERIFICATION.md`)                        |
+| A14 | The whole conversation is on one page newest-first and the last exchange is on Live                           | ✅ (`/talk`, `state.lastTurn`, `VERIFICATION.md`)                                |
+| A15 | Nothing of a turn leaves the machine: the browser records, a local model hears, a local model answers         | ✅ (`getUserMedia`, `POST /v1/audio/transcriptions`, no new dependency)          |
+| A16 | An answer that was not really produced — nothing heard, wrong script, not a translation — is never read aloud | ✅ (`speak: false` + the reason, `translate.test.ts`)                            |
 
 ---
 
@@ -198,7 +229,7 @@ any future source. The original bullets:
   would talk at whoever sits at the machine, and a tab is what the user has open.
 - Configured by `PRIVATIC_*` environment variables: a `next start` process has
   no flag parser. X3 moved everything except the record file's path and cap onto
-  `/settings`, so the environment now sets the starting point, not the limits.
+  the page can change, so the environment now sets the starting point, not the limits.
 
 ### M4 — pnpm + Turborepo
 
@@ -219,7 +250,7 @@ any future source. The original bullets:
 - New host = implement `FrameSource` + a speech adapter + a render loop; nothing
   in core changes. The web app is the proof of that claim.
 - New assist mode = **2 edits** in core (the `AssistMode` union + one `MODES`
-  row), 0 in either host: CLI help, key bindings, tab-cycle and the web mode bar
+  row), 0 in either host: CLI help, key bindings, tab-cycle and the web mode picker
   are all derived from `MODES`/`MODE_ORDER` (D15/D16).
 
 ### M6 — No user authentication

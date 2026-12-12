@@ -30,6 +30,9 @@ const ENV_KEYS = [
   'PRIVATIC_RECORD',
   'PRIVATIC_HISTORY_DB',
   'PRIVATIC_HISTORY_LIMIT',
+  'PRIVATIC_REMOTE',
+  'PRIVATIC_REMOTE_MAP',
+  'PRIVATIC_REMOTE_LOG',
   'LOG_LEVEL',
 ];
 /** Names the config must never look at: OLLAMA_HOST is widely set for Ollama
@@ -248,6 +251,9 @@ describe('helpText', () => {
       '--tashkeel-model',
       '--tashkeel-engine',
       '--no-tashkeel',
+      '--remote',
+      '--remote-map',
+      '--remote-log',
     ]) {
       expect(text).toContain(name);
     }
@@ -473,5 +479,69 @@ describe('history flags', () => {
   it('ignores an env value that is not a number of records', () => {
     process.env.PRIVATIC_HISTORY_LIMIT = 'lots';
     expect(bare().historyLimit).toBe(2000);
+  });
+});
+
+describe('remote flags', () => {
+  it('drives nothing until a ring is named', () => {
+    expect(bare().remote).toBe('off');
+    expect(bare().remoteMap).toBe('');
+    expect(bare().remoteLog).toBe('off');
+  });
+
+  it('names one of the two modes of the ring', () => {
+    expect(loadConfig(['--remote', 'r1-keys']).remote).toBe('r1-keys');
+    expect(loadConfig(['--remote', 'R1-STICK']).remote).toBe('r1-stick');
+    expect(loadConfig(['--remote', 'off']).remote).toBe('off');
+  });
+
+  it('refuses a profile that has no buttons written down', () => {
+    expect(() => loadConfig(['--remote', 'ring3'])).toThrowError(/--remote/);
+    // A name from an older list is refused, not quietly mapped to a new one.
+    expect(() => loadConfig(['--remote', 'r1'])).toThrowError(/r1-keys/);
+  });
+
+  it('will not start a custom map it has no file for', () => {
+    expect(() => loadConfig(['--remote', 'custom'])).toThrowError(/--remote-map/);
+    expect(loadConfig(['--remote', 'custom', '--remote-map', '/tmp/ring.map']).remoteMap).toBe(
+      '/tmp/ring.map',
+    );
+  });
+
+  it('turns the key logger on without making anyone type a level', () => {
+    expect(loadConfig(['--remote-log']).remoteLog).toBe('press');
+    expect(loadConfig(['--remote-log', 'all']).remoteLog).toBe('all');
+    expect(loadConfig(['--demo', '--remote-log=press']).remoteLog).toBe('press');
+    // logging works with no map at all: that is how a map gets written
+    expect(loadConfig(['--remote-log', 'all']).remote).toBe('off');
+  });
+
+  it('refuses a log level that prints nothing new', () => {
+    expect(() => loadConfig(['--remote-log', 'everything'])).toThrowError(/--remote-log/);
+  });
+
+  it('reads the remote settings from the environment', () => {
+    process.env.PRIVATIC_REMOTE = 'r1-stick';
+    process.env.PRIVATIC_REMOTE_LOG = 'all';
+    process.env.PRIVATIC_REMOTE_MAP = '/tmp/env-ring.map';
+    const cfg = bare();
+    expect([cfg.remote, cfg.remoteLog, cfg.remoteMap]).toEqual([
+      'r1-stick',
+      'all',
+      '/tmp/env-ring.map',
+    ]);
+  });
+
+  it('lets the command line win over the environment', () => {
+    process.env.PRIVATIC_REMOTE = 'r1-stick';
+    expect(loadConfig(['--remote', 'r1-keys']).remote).toBe('r1-keys');
+    process.env.PRIVATIC_REMOTE_LOG = 'all';
+    expect(bare().remoteLog).toBe('all');
+  });
+
+  it('ignores an env value that names no profile and no level', () => {
+    process.env.PRIVATIC_REMOTE = 'maybe';
+    process.env.PRIVATIC_REMOTE_LOG = 'loud';
+    expect([bare().remote, bare().remoteLog]).toEqual(['off', 'off']);
   });
 });

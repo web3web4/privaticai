@@ -8,7 +8,10 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'PrivaticEye — assistive vision',
+  title: {
+    default: 'PrivaticEye — assistive vision',
+    template: '%s · PrivaticEye',
+  },
   description:
     'One sentence describing what the camera sees, spoken out loud. Runs entirely on your own machine.',
 };

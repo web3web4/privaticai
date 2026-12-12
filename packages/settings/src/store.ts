@@ -66,6 +66,18 @@ export interface Settings {
   recording: string;
   /** rows the record keeps */
   historyLimit: string;
+  /** '1' / '0' — a spoken conversation between two languages */
+  talkEnabled: string;
+  /** BCP-47 tag: the language of the person who opened the page */
+  talkMyLanguage: string;
+  /** BCP-47 tag: the language of the other person */
+  talkTheirLanguage: string;
+  /** model that turns the microphone into words */
+  talkSpeechModel: string;
+  /** model that writes the sentence in the other language */
+  talkTextModel: string;
+  /** '1' / '0' — read the other person's sentence aloud */
+  talkSpeakTheirs: string;
 }
 
 export type SettingsKey = keyof Settings;
@@ -87,6 +99,12 @@ export const SETTINGS_KEYS = [
   'speak',
   'recording',
   'historyLimit',
+  'talkEnabled',
+  'talkMyLanguage',
+  'talkTheirLanguage',
+  'talkSpeechModel',
+  'talkTextModel',
+  'talkSpeakTheirs',
 ] as const satisfies readonly SettingsKey[];
 
 export type StoredSettings = Partial<Settings>;
@@ -227,6 +245,12 @@ const settingsSchema: Record<SettingsKey, Parser> = {
   speak: bool,
   recording: bool,
   historyLimit: int(1, HISTORY_LIMIT_MAX),
+  talkEnabled: bool,
+  talkMyLanguage: tag,
+  talkTheirLanguage: tag,
+  talkSpeechModel: text(MAX_TOKEN),
+  talkTextModel: text(MAX_TOKEN),
+  talkSpeakTheirs: bool,
 };
 
 /** Stored booleans are '1' / '0'; hosts want a real boolean or nothing. */

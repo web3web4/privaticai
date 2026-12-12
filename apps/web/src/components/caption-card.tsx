@@ -17,11 +17,12 @@ interface Props {
   mode: ModeDto | undefined;
   running: boolean;
   model: string;
-  /** Text direction of the caption's language. */
+  /** Language of the caption: its code, for `lang`, and its direction, for `dir`. */
+  language: string;
   rtl: boolean;
 }
 
-export function CaptionCard({ caption, silent, mode, running, model, rtl }: Props) {
+export function CaptionCard({ caption, silent, mode, running, model, language, rtl }: Props) {
   const text = caption
     ? caption.text
     : (silent ?? (running ? 'Analysing the first frame…' : 'Paused.'));
@@ -45,13 +46,14 @@ export function CaptionCard({ caption, silent, mode, running, model, rtl }: Prop
             : 'm-0 text-[1.15rem] text-muted'
         }
         aria-live="polite"
+        lang={language}
         dir={rtl ? 'rtl' : 'ltr'}
       >
         {text}
       </p>
 
       {caption ? (
-        <p className="mt-[0.7rem] mb-0 font-mono text-[0.75rem] text-muted">
+        <p className="mt-[0.7rem] mb-0 font-mono text-[0.8rem] text-muted">
           {model} · {Math.round(caption.latencyMs)} ms · frame #{caption.frameSeq} ·{' '}
           {caption.priority === 'high' ? 'high priority' : `${caption.priority} priority`}
         </p>

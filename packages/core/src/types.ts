@@ -89,8 +89,83 @@ export interface LanguageOption extends SpeechLanguage {
  */
 export interface ModelInfo {
   name: string;
+  /**
+   * Whether the server says this model accepts an image. `null` when the server
+   * reported no capability list for it, so the caller can fall back to a name
+   * table instead of assuming the model is text-only.
+   */
   vision: boolean | null;
+  /**
+   * Whether the server says this model accepts audio. `null` follows the same
+   * rule as `vision`. A model without it answers a transcription request with
+   * 400, so a picker that offers only audio models never offers one that fails.
+   */
+  audio?: boolean | null;
 }
+
+/**
+ * One thing one person said, and the same thing in the other language.
+ *
+ * A spoken conversation is the one output of this system with no camera frame in
+ * it, so it is not an `AnalysisRecord`: there is no image, no prompt table entry,
+ * no mode and no dedup state. What it does carry is a pair of speakers, because
+ * the point of the exchange is that two people who share no language can follow
+ * it — the answer is for the person who did not speak.
+ *
+ * `text` and `answer` are what the models actually said. `heard` and `spoken`
+ * name the languages, and the two are never the same on a turn that worked.
+ */
+export interface ConversationTurn {
+  /** Monotonic sequence number for this conversation, so a host can sort and de-duplicate. */
+  seq: number;
+  /** When the input was finished (ms since epoch). */
+  saidAt: number;
+  /** Who spoke, as the host named them. */
+  speaker: string;
+  /** What was understood, in `heard`. Empty when nothing was recognised. */
+  text: string;
+  /** The same words in `answer`, or `null` when the exchange did not get this far. */
+  translation: string | null;
+  /** The language the input arrived in. */
+  heard: SpokenLanguage;
+  /** The language the answer is in. */
+  answer: SpokenLanguage;
+  /** Milliseconds from the end of the input to the finished answer. */
+  latencyMs: number;
+  /** The model that read the audio, and the one that rewrote the sentence. */
+  transcribeModel: string;
+  translateModel: string;
+  /** Whether this turn may be spoken. False when it is noise or the answer is not safe. */
+  speak: boolean;
+  /** Why this turn produced nothing spoken. */
+  outcome: TurnOutcome;
+  /** How the input arrived: the microphone or the keyboard. */
+  via: 'voice' | 'text';
+}
+
+/**
+ * Why a turn ended the way it did. Mirrors {@link SilentReason} in shape, not in meaning.
+ *
+ * A finished turn carries `ok`, `none`, `language-mismatch` or `too-much`. The other
+ * three are what a host records for a press that produced no turn at all — a room
+ * that stayed quiet, a call that ran out of time, a call that failed — so the record
+ * can hold one row per press, including the presses that said nothing.
+ */
+export type TurnOutcome =
+  /** Both sides are present and may be spoken. */
+  | 'ok'
+  /** Nothing was recognised: a cough, a tap, a room that stayed quiet. */
+  | 'silent'
+  /** The model answered with something that is not a sentence. */
+  | 'none'
+  /** The answer mixed scripts, so it would have been read as broken words. */
+  | 'language-mismatch'
+  /** The answer was far longer than the sentence, so it was not only a translation. */
+  | 'too-much'
+  /** A model call was cut short by its deadline. */
+  | 'timeout'
+  /** A model call failed: the server was gone, or the model is not installed. */
+  | 'error';
 
 /** A description produced by the vision model for one frame. */
 export interface Description {
@@ -131,6 +206,32 @@ export function isAnalysisOutcome(value: unknown): value is AnalysisOutcome {
     value === 'deduped' ||
     value === 'error'
   );
+}
+
+/**
+ * A model answer that was not spoken as the model wrote it, because the sentence
+ * carried letters from another script.
+ *
+ * Speech never sees `raw`: a voice reading a half-Arabic sentence out loud
+ * teaches the listener to distrust it. The text is still worth showing, because a
+ * leak is only fixable if someone can see it, and the answer it became is worth
+ * showing next to it.
+ */
+export interface DiscardedInfo {
+  mode: AssistMode;
+  frameSeq: number;
+  /** The normalised answer as the model wrote it, foreign letters included. */
+  raw: string;
+  /**
+   * `retried`  = a second answer about the same frame replaced it,
+   * `pruned`   = the clauses that held the foreign letters were dropped,
+   * `rejected` = nothing was spoken for this frame.
+   */
+  outcome: 'retried' | 'pruned' | 'rejected';
+  /** What was spoken instead, `null` when nothing was. */
+  spoken: string | null;
+  /** Milliseconds the repair attempt took, on top of the first model call. */
+  repairMs: number;
 }
 
 /**

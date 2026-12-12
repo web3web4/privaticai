@@ -48,7 +48,7 @@ interface ModeText {
 export const LANG_RULES: Record<SpokenLanguage, string> = {
   en: 'Answer in English. If the answer to the question is that nothing relevant is visible, reply with the single word: none',
   de: 'Antworte immer auf Deutsch, niemals auf Englisch. Wenn die Antwort lautet, dass nichts Relevantes zu sehen ist, antworte mit dem einzelnen Wort: nichts',
-  ar: 'أجب دائماً باللغة العربية فقط، مشكّلةً بالتشكيل الكامل والصحيح على الحروف، واكتب الشدّة (ّ) على كل حرف مضعّف دون استثناء، واكتب الهمزة في كرسيّها (أ وإ وآ)، والتاء المربوطة (ة) لا الهاء، والألف المقصورة (ى) لا الياء، حتى يُنطق الكلام صحيحاً. إذا كانت الإجابة أنه لا يظهر شيء مهم، فأجب بكلمة واحدة: لا شيء',
+  ar: 'أجب دائماً باللغة العربية فقط، مشكّلةً بالتشكيل الكامل والصحيح على الحروف، واكتب الشدّة (ّ) على كل حرف مضعّف دون استثناء، واكتب الهمزة في كرسيّها (أ وإ وآ)، والتاء المربوطة (ة) لا الهاء، والألف المقصورة (ى) لا الياء، ولا تكتب أي حرف صيني أو ياباني أو كوري أو سيريلي في الوصف، حتى يُنطق الكلام صحيحاً. إذا كانت الإجابة أنه لا يظهر شيء مهم، فأجب بكلمة واحدة: لا شيء',
   tr: 'Her zaman Türkçe yanıt ver, asla İngilizce değil. Eğer cevabı görünür bir şey olmadığıysa, tek kelimeyle yanıt ver: yok',
 };
 
@@ -203,6 +203,13 @@ const ASK_FALLBACK: Record<SpokenLanguage, string> = {
 export interface ModeSpec {
   /** If true, the returned text is checked against the "nothing to report" words and may be silent. */
   canBeSilent: boolean;
+  /**
+   * If true, one clause of the answer may be deleted when the model mixes
+   * another script into the sentence: each clause of this answer is a statement
+   * that stands on its own. False where the whole answer is the one thing that
+   * was asked, because deleting a clause can delete the answer itself.
+   */
+  prunable: boolean;
   /** Short label for the UI. */
   label: string;
   /** Speech urgency for this mode. */
@@ -223,6 +230,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'describe the whole scene',
     label: 'Describe scene',
     canBeSilent: false,
+    prunable: true,
     priority: 'normal',
   },
   read: {
@@ -230,6 +238,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'read signs / labels / screens aloud',
     label: 'Read text',
     canBeSilent: true,
+    prunable: false,
     priority: 'normal',
   },
   find: {
@@ -237,6 +246,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'locate the nearest doorway',
     label: 'Find door',
     canBeSilent: true,
+    prunable: false,
     priority: 'normal',
   },
   person: {
@@ -244,6 +254,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'report people and where they are',
     label: 'Find person',
     canBeSilent: true,
+    prunable: true,
     priority: 'normal',
   },
   social: {
@@ -251,6 +262,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'who is here, what they are doing, their expression / mood',
     label: 'Read people',
     canBeSilent: true,
+    prunable: true,
     priority: 'normal',
     // Social context a blind user cannot get from sound: who is there, what
     // they are doing, and the facial expression / mood that carries tone.
@@ -260,6 +272,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'urgent obstacle warnings only',
     label: 'Hazards',
     canBeSilent: true,
+    prunable: false,
     priority: 'high',
   },
   ask: {
@@ -267,6 +280,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
     hint: 'answer YOUR question about each frame (see --question)',
     label: 'Answer a question',
     canBeSilent: true,
+    prunable: false,
     priority: 'normal',
     // The one mode whose prompt the user supplies (--question). The fixed
     // frame below teaches the "not in view -> none" contract so a question
@@ -566,31 +580,145 @@ export function isNone(text: string, lang: SpokenLanguage): boolean {
   return !framed || isRefusal(framed, lang);
 }
 
+const LATIN_SCRIPT = /\p{Script=Latin}/u;
+const ARABIC_SCRIPT = /\p{Script=Arabic}/u;
+const LETTER = /\p{L}/gu;
+
 /**
- * Clean model output for speech: strip markdown, quotes and the framing a
- * model adds around the answer ("I see", "The image shows", first-person
- * verbs), collapse whitespace, and capitalise the first letter where the
- * language uses case.
+ * Scripts an answer may use. Arabic also admits Latin brand names and acronyms;
+ * the other supported languages have no comparable reason to mix scripts.
  */
-export function normalize(raw: string, lang: SpokenLanguage): string {
-  // Trim *before* removing the quotes: models pad their answer with newlines,
-  // and a quote after that whitespace is still framing, not part of the scene.
-  let t = raw
+const ANSWER_SCRIPTS: Record<SpokenLanguage, readonly RegExp[]> = {
+  en: [LATIN_SCRIPT],
+  de: [LATIN_SCRIPT],
+  ar: [ARABIC_SCRIPT, LATIN_SCRIPT],
+  tr: [LATIN_SCRIPT],
+};
+
+/**
+ * Which way a sentence was written: Arabic letters, or something else. `null`
+ * when there is no letter in it at all.
+ *
+ * A conversation reads this before it asks a model anything. The one microphone
+ * picks up either person, so the script an answer arrived in is evidence, while a
+ * model's opinion about a sentence is only an opinion.
+ */
+export function inputScript(text: string): 'arabic' | 'other' | null {
+  let arabic = 0;
+  let other = 0;
+  for (const [letter] of text.matchAll(LETTER)) {
+    if (ARABIC_SCRIPT.test(letter)) arabic++;
+    else other++;
+  }
+  if (arabic === 0 && other === 0) return null;
+  return arabic > other ? 'arabic' : 'other';
+}
+
+function hasForeignLetter(text: string, lang: SpokenLanguage): boolean {
+  const allowed = ANSWER_SCRIPTS[lang];
+  for (const [letter] of text.matchAll(LETTER)) {
+    if (!allowed.some((script) => script.test(letter))) return true;
+  }
+  return false;
+}
+
+/**
+ * True when a spoken answer mixes letters from outside the selected language.
+ *
+ * `read` is exempt because its content is the visible text, not a description. A
+ * translation is held to a stricter rule than this one — see
+ * `conversation/translate.ts`.
+ */
+export function isScriptContaminated(
+  text: string,
+  lang: SpokenLanguage,
+  mode: AssistMode,
+): boolean {
+  if (mode === 'read') return false;
+  return hasForeignLetter(text, lang);
+}
+
+/** Punctuation one clause of a spoken answer ends with. */
+const CLAUSE_MARK = /[،؛,;.!?。؟]/u;
+/** The same class, captured so a split keeps every mark beside its own clause. */
+const CLAUSE_MARKS = /([،؛,;.!?。؟])/u;
+/** The clause marks that already end a sentence. */
+const SENTENCE_END = /[.!?。؟]/u;
+
+/**
+ * Keeps the clauses of a contaminated answer that are clean, and drops the ones
+ * that are not. Returns `null` when no clause survives, which is the caller's
+ * signal to treat the answer as unusable.
+ *
+ * A clause is dropped whole and never cut short: `وَالْ يَمِينُهُ` ("and on its
+ * right", with the thing itself gone) reads as an instruction to reach for
+ * something the answer never named. These answers state one fact per clause, so
+ * what is left after a drop is still true on its own.
+ */
+export function dropForeignClauses(text: string, lang: SpokenLanguage): string | null {
+  // The separator is captured so the surviving clauses keep their own marks.
+  const parts = text.split(CLAUSE_MARKS);
+  const kept: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const clause = (parts[i] ?? '').trim();
+    if (!clause || hasForeignLetter(clause, lang)) continue;
+    kept.push(clause + (parts[i + 1] ?? ''));
+  }
+  if (kept.length === 0) return null;
+  let out = kept.join(' ').replace(/\s+/gu, ' ').trim();
+  // A clause that ended with a comma was not the end of the sentence; read
+  // aloud it trails off mid-thought, so close it instead.
+  const last = out.at(-1);
+  if (last && CLAUSE_MARK.test(last) && !SENTENCE_END.test(last)) {
+    out = `${out.slice(0, -1)}.`;
+  }
+  return out || null;
+}
+
+/**
+ * Clean text for a voice: markdown, quotes and stray whitespace removed, Arabic in
+ * the form the voice expects, and the first letter capitalised where the language has
+ * case.
+ *
+ * A transcription and a translation arrive through this rather than through
+ * `normalize()`: their first words are already the content. Stripping a caption
+ * opener from a person's sentence would translate «Ich sehe einen Hund» as
+ * «einen Hund».
+ */
+export function normalizeForSpeech(raw: string, lang: SpokenLanguage): string {
+  let t = unframed(raw);
+  // The vowel marks survive into the answer: the voice needs them to pronounce the
+  // sentence. Only the things that stand for no sound are dropped.
+  if (lang === 'ar') t = writeArabic(t);
+  // Capitalising helps Latin-script TTS mark the start of a sentence. Arabic has no
+  // case, and Turkish maps i -> İ, so other languages are left alone.
+  if (t && (lang === 'en' || lang === 'de')) t = t.charAt(0).toUpperCase() + t.slice(1);
+  return t;
+}
+
+/** Markdown, quotes and whitespace, and nothing else. */
+function unframed(raw: string): string {
+  // Trim *before* removing the quotes: models pad their answer with newlines, and a
+  // quote after that whitespace is still framing, not part of the scene.
+  return raw
     .replace(/[\r\n]+/gu, ' ')
     .replace(/[*_#`>]/gu, '')
     .trim()
     .replace(/^["'“”]+|["’“”]+$/gu, '')
+    .trim()
+    .replace(/\s+/gu, ' ')
     .trim();
-  // The vowel marks survive into the answer: the voice needs them to pronounce
-  // the sentence. Only the things that stand for no sound are dropped, and
-  // that happens after the openers are stripped, which match through the marks.
+}
+
+/**
+ * Clean model output for speech: strip markdown, quotes and the framing a model adds
+ * around the answer ("I see", "The image shows", first-person verbs), then hand the
+ * sentence to `normalizeForSpeech()`.
+ */
+export function normalize(raw: string, lang: SpokenLanguage): string {
+  let t = unframed(raw);
   for (const re of FRAME_PREFIXES[lang]) {
     t = t.replace(re, '');
   }
-  t = t.replace(/\s+/gu, ' ').trim();
-  if (lang === 'ar') t = writeArabic(t);
-  // Capitalising helps Latin-script TTS mark the start of a sentence. Arabic
-  // has no case, and Turkish maps i -> İ, so other languages are left alone.
-  if (t && (lang === 'en' || lang === 'de')) t = t.charAt(0).toUpperCase() + t.slice(1);
-  return t;
+  return normalizeForSpeech(t, lang);
 }

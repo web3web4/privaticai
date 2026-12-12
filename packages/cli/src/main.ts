@@ -43,6 +43,8 @@ import { clearHistoryDb, openHistoryStore, printHistoryList } from './history.js
 import { clearSettingsDb, withStoredSettings } from './settings.js';
 import { Hud } from './ui/hud.js';
 import { installKeyboard } from './ui/keyboard.js';
+import { createCuePlayer } from './cue.js';
+import { createRemoteLayer, prepareRemote } from './remote.js';
 import { paint, stripAnsi } from './terminal.js';
 import { runDoctor } from './doctor.js';
 
@@ -89,10 +91,17 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  // A mapping file that cannot be read is a bad flag, not a run: check it here
+  // so every path (`--doctor`, `--once`, a live run) answers the same way.
+  const remoteSetup = prepareRemote(cfg);
+  if (remoteSetup.problems.length > 0) {
+    process.stderr.write(`${remoteSetup.problems.join('\n')}\n`);
+    process.exit(2);
+  }
+
   if (cfg.doctor) {
     process.exit(await runDoctor(cfg));
   }
-
   if (cfg.listDevices) {
     const bin = await findFfmpeg();
     const devices = await listVideoDevices(bin);
@@ -151,9 +160,24 @@ async function main(): Promise<void> {
   });
   const engine = new Engine(source, vision, engineOptions(cfg, language));
 
+  // --- physical remote -------------------------------------------------------
+  // Cues first: a press has to answer the wearer before the engine does
+  // anything, and "muted" means no sound at all, confirmation included.
+  const cue = createCuePlayer({ isMuted: () => speech.isMuted });
+  const remote = createRemoteLayer({
+    profile: remoteSetup.profile,
+    logLevel: cfg.remoteLog,
+    engine,
+    speech,
+    cue,
+    print: (msg) => hud.info(msg),
+    quit: () => void shutdown(),
+  });
+
   // --- record of analysed frames -------------------------------------------
   let history: HistoryStore | null = null;
   let forwardAll: (() => Promise<void>) | null = null;
+  let kept = 0;
   if (cfg.record) {
     const opened = await openHistoryStore(cfg);
     if (opened.ok) {
@@ -161,6 +185,9 @@ async function main(): Promise<void> {
       const forward = forwardAnalyses(history, (msg) => hud.fail(msg));
       forwardAll = forward.flush;
       engine.on('analysis', (record) => {
+        // The forwarder writes asynchronously and says so when a write fails, so
+        // this is what was sent to the record rather than what was confirmed.
+        kept += 1;
         hud.recorded(record);
         forward(record);
       });
@@ -181,14 +208,17 @@ async function main(): Promise<void> {
       descriptions: engine.stats.descriptions,
       lastLatencyMs: lastLatency,
       muted: speech.isMuted,
+      recorded: history ? kept : null,
     });
   engine.on('description', (d) => {
     lastLatency = d.latencyMs;
     speech.say(d.text, d.priority);
     hud.said(d);
+    remote.remember(d);
   });
   engine.on('error', (err, frameSeq) => hud.fail(`frame ${frameSeq}: ${err.message}`));
   engine.on('silent', (info) => hud.silent(info));
+  engine.on('discarded', (info) => hud.discarded(info));
   engine.on('vision-unsupported', (model) => {
     hud.fail(`Model "${model}" cannot read images.`);
     hud.info(`  Fix:  ollama pull ${PREFERRED_MODEL}`);
@@ -196,17 +226,31 @@ async function main(): Promise<void> {
   });
 
   // --- start ---------------------------------------------------------------
+  const remoteBanner: string[] = [];
+  if (remoteSetup.profile || cfg.remoteLog !== 'off') {
+    remoteBanner.push('');
+    if (remoteSetup.profile) {
+      remoteBanner.push(`  remote  ${remoteSetup.notes[0] ?? cfg.remote}`);
+      for (const note of remoteSetup.notes.slice(1)) remoteBanner.push(note);
+      remoteBanner.push(`  cues    ${cue.description}`);
+    }
+    if (cfg.remoteLog !== 'off') {
+      remoteBanner.push(`  keys    logging (${cfg.remoteLog}) — press a button to read its code`);
+    }
+  }
   hud.banner([
     '',
-    `  ${paint('bold', 'PrivaticEye')}  private assistive vision`,
+    `  ${paint('bold', 'PrivaticEye')}  ${paint('dim', 'one sentence about what the camera sees')}`,
     `  source  ${source.id}`,
     `  model   ${cfg.model} @ ${redactEndpoint(cfg.ollamaUrl) || cfg.ollamaUrl}`,
     `  speech  ${languageInfo(language).name} (${language})`,
     `  voice   ${speech.available ? `${speech.engineName}${speech.resolvedVoice ? ` · ${speech.resolvedVoice}` : ''}` : 'none'}`,
-    `  mode    ${cfg.mode} — keys: ${MODE_KEYS} switch · tab next · m mute · space analyse now · q quit`,
+    `  mode    ${cfg.mode}`,
+    `  keys    ${MODE_KEYS} mode · tab next · space now · m mute · q quit`,
     ...(history
       ? ['', `  record  ${paint('green', 'on')} — ${history.path} (camera images are stored)`]
-      : []),
+      : ['', `  record  ${paint('dim', 'off')} — --record keeps every picture, prompt and answer`]),
+    ...remoteBanner,
     ...(notice ? ['', `  ${paint('yellow', notice)}`] : []),
     '',
   ]);
@@ -250,11 +294,19 @@ async function main(): Promise<void> {
   }
 
   // --- keyboard (raw mode; ignored when piped) ------------------------------
-  installKeyboard({ engine, speech, mode: cfg.mode, quit: () => void shutdown() });
+  installKeyboard({
+    engine,
+    speech,
+    mode: cfg.mode,
+    quit: () => void shutdown(),
+    remote,
+  });
 
   async function shutdown(code = 0): Promise<void> {
     if (statusTimer) clearInterval(statusTimer);
     statusTimer = null;
+    remote.close();
+    cue.close();
     engine.stop();
     speech.stop();
     await source.stop();

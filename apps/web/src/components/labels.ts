@@ -7,6 +7,7 @@
  * source, so the placeholder is normal on first paint and must be replaced by
  * the live label the moment the engine reports one.
  */
+import type { ConversationTurn, SpokenLanguage } from '@web3web4/privatic-core/types';
 import { SOURCE_PENDING, type StatsDto } from '../shared/protocol';
 
 /**
@@ -48,6 +49,76 @@ export function outcomeLabel(outcome: string): string {
 export const OUTCOME_OPTIONS: string[] = Object.keys(OUTCOME_LABEL);
 
 /**
+ * How each turn reads on a page.
+ *
+ * A turn is for the two people who spoke, so the words say what happened to
+ * their sentence rather than what the engine counted: `language-mismatch` is
+ * "wrong language" to the person whose exchange it was. Unknown values are shown
+ * as-is, so a turn written by an older build is still readable.
+ */
+const TURN_OUTCOME_LABEL: Record<string, string> = {
+  ok: 'answered',
+  silent: 'nothing said',
+  none: 'no sentence',
+  'language-mismatch': 'wrong language',
+  'too-much': 'more than a translation',
+  timeout: 'ran out of time',
+  error: 'model failed',
+};
+
+export function turnOutcomeLabel(outcome: string): string {
+  return TURN_OUTCOME_LABEL[outcome] ?? outcome;
+}
+
+/**
+ * The two lines of one exchange, in the order they happened: what was said, then
+ * what it came back as. The language each is in travels with it, because two
+ * people read this page and only one of them reads each line.
+ *
+ * The second line is missing when nothing came back, and then nothing is claimed:
+ * no line is invented for the language the answer did not arrive in.
+ */
+export function turnLines(turn: ConversationTurn, rightToLeft: RtlSet): TurnLine[] {
+  const lines: TurnLine[] = [];
+  if (turn.text.trim()) {
+    lines.push({
+      language: turn.heard,
+      text: turn.text,
+      role: 'said',
+      dir: rightToLeft.has(turn.heard) ? 'rtl' : 'ltr',
+    });
+  }
+  if (turn.translation?.trim()) {
+    lines.push({
+      language: turn.answer,
+      text: turn.translation,
+      role: 'means',
+      dir: rightToLeft.has(turn.answer) ? 'rtl' : 'ltr',
+    });
+  }
+  return lines;
+}
+
+export type RtlSet = ReadonlySet<SpokenLanguage>;
+
+/**
+ * Which of the server's languages read right to left. The table is the server's
+ * because it is the same one the caption card uses; a second list here would be a
+ * second answer to the same question.
+ */
+export function rtlLanguages(choices: readonly { code: SpokenLanguage; rtl: boolean }[]): RtlSet {
+  return new Set(choices.filter((option) => option.rtl).map((option) => option.code));
+}
+
+export interface TurnLine {
+  language: SpokenLanguage;
+  text: string;
+  role: 'said' | 'means';
+  /** Which way this line is written, so a mixed exchange is legible both ways. */
+  dir: 'rtl' | 'ltr';
+}
+
+/**
  * Wall-clock time of an event, 24-hour with seconds.
  *
  * A stored row is matched against what really happened in the room, so seconds
@@ -82,9 +153,4 @@ export function fullTime(ms: number): string {
 /** When a row reached speech, or an explicit note that it never did. */
 export function spokenTime(ms: number): string {
   return ms ? fullTime(ms) : 'Not spoken';
-}
-
-/** "one thing → another thing → a third thing" for the header tagline. */
-export function tagline(parts: (string | null | undefined)[]): string {
-  return parts.filter((p): p is string => Boolean(p && p.trim())).join(' → ');
 }

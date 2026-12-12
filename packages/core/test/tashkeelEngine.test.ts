@@ -93,7 +93,7 @@ describe('the local voweller', () => {
     const before = mod.localTashkeelStatus();
     expect(before.ready).toBe(false);
     expect(before.loading).toBe(false);
-    // Reading the status is what a settings page does on every load.
+    // Reading the status is what a host does when it reads the status.
     expect(ichkil.create).not.toHaveBeenCalled();
     expect(await mod.vowelLocally(PLAIN)).toBeNull();
     expect(ichkil.create).not.toHaveBeenCalled();

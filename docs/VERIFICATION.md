@@ -7,10 +7,1194 @@ block carry the 2026-11-26 monorepo-split captures. Section 11 is the recipe to
 re-run the whole matrix. The per-pass delta sections near the top are partial
 passes: each re-ran only what its change touched and reports the totals it saw
 that day, so their test counts differ from each other and from section 1.
-The project now has a real test suite (`pnpm test`, 669 tests) — this document is
+The project now has a real test suite (`pnpm test`, 1155 tests) — this document is
 no longer the test suite. It covers what unit tests cannot: real ffmpeg, a real
 camera, a real model, real HTTP, a real browser, and the process table. If you
 change behaviour, re-run the sections that cover it.
+
+## The picker stacks the ring's groups: front, gear, top surface (2026-12-12)
+
+Requested by the user: the ring's groups on screen in the order **Front, Gear, Top surface**, one
+under the other. `RING_GROUPS` in `apps/web/src/components/ring-layout.ts` is that array and the
+pad lays the groups out in a column, so both pages moved with one change; the positions _inside_
+a group are the ring's and are untouched, and `docs/RING-MAP.md` keeps the device's own order,
+gear first. `apps/web/test/ring-layout.test.ts` locks the order (web: 401 tests passed).
+
+Production build (`next start`), in-app browser at 1104 × 831, no console error on either page:
+
+| Page     | Measured                                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/Live`  | Front (140 × 211), then Gear (440 × 305), then Top surface (290 × 211), all three at x 340; every cell 140 × 84; the gear's cells at local x 150, then 0 and 300, then 150 — the diamond |
+| `/modes` | the same three groups at x 366 (224 × 358, 650 × 500, 430 × 358), each with its note; every cell 210 × 132, the gear's at local x 220, then 0 and 440, then 220                          |
+
+One x for all three is the point: the front's single column and the gear's diamond no longer sit at
+different heights, so the roomy page and the compact page read the same way, top to bottom.
+
+The cost is height, and it is worth knowing: the picker is now 766 px tall on `/Live` and 1318 px on
+`/modes`, so at this viewport the top surface is below the fold on both. Nothing is cut off, the page
+scrolls, and on a narrow window this was already the shape.
+
+Pressed a cell afterwards: `Hazards` moved `mode` in `/api/state` and its own `aria-pressed`, and
+`Read people` put it back.
+
+## Turbopack dev reload loop (2026-12-12)
+
+Requested by the user: "Still flikering" — the report that followed the rail fix below,
+which turned out not to cause it. The page reloaded itself dozens of times a second on
+the dev server. Full record:
+`task-plans/done/fixes/2026-12-11-1225-web-flicker-recurrence.md` → "Correction".
+
+`pnpm dev` was restarted while browser tabs were open, and from then on every tab on
+the origin reloaded itself continuously. A 125 000-line capture of one such server
+holds 33 151 `✓ Compiled in 1ms` lines and one repeating cycle:
+
+```text
+GET /api/events 200        the document's SSE hook opens
+GET / 200                  the same tab asks for the document again
+✓ Compiled in 1ms          the server answers
+```
+
+- **~22 reloads a second per tab, and 0 with no tab attached.** A loop only runs while
+  something is subscribed, so measuring it means attaching exactly one tab and counting
+  `GET / 200` lines. The capture is from 2026-12-11, the day the loop was reported; the
+  diagnosis and the config change are 2026-12-12.
+- **The reload comes over the HMR socket, not from the page.** A script that records
+  what the dev WebSocket pushes, in the first milliseconds of a fresh document:
+
+  ```json
+  {
+    "type": "turbopack-message",
+    "data": [
+      { "resource": { "path": "static/chunks/apps_web_1anvha4rlo79g._.js" }, "type": "restart" }
+    ]
+  }
+  ```
+
+  `restart` is the message whose client handler calls `window.location.reload()`, and the
+  `hmrVersion` it carried was the same on every reload and older than the running server —
+  a restored value, replayed to each fresh session. The first HMR event of one client is
+  broadcast to every client, so a fresh session is reloaded before its first render
+  settles and asks again: the loop feeds itself.
+
+- **Proof that this is the source**: suppressing `window.location.reload` in the same
+  probe stops the storm completely, and while it runs the console holds **0 errors** —
+  no React warning, no failed request, nothing from the app. `updatedModules: []` in
+  `.next/trace`, so no module actually changed: the restart reports a difference
+  between the chunk list the restored dev cache answers with and the one the running
+  server would serve.
+- **It is sticky**: it survived deleting every `.next/dev/types` file, replacing
+  `tsconfig.json`, `next.config.ts` and `.env.local`, and booting over the same warm
+  cache. Clearing `apps/web/.next` stops it, which is the manual version of the fix.
+- **The fix**: `experimental.turbopackFileSystemCacheForDev: false` in
+  `apps/web/next.config.ts` — the workaround upstream reports in
+  [vercel/next.js#100251](https://github.com/vercel/next.js/issues/100251) and
+  [#100267](https://github.com/vercel/next.js/issues/100267), both open against 16.4.x.
+  The reported payload is the same message with the same chunk-list id, in their case for
+  an app at the repository root:
+
+  ```json
+  {
+    "type": "turbopack-message",
+    "data": [
+      {
+        "resource": { "path": "static/chunks/_1anvha4rlo79g._.js" },
+        "type": "restart",
+        "issues": [],
+        "diagnostics": []
+      }
+    ],
+    "hmrVersion": "N"
+  }
+  ```
+
+  Ours is `apps_web_1anvha4rlo79g._.js`: the same `1anvha4rlo79g` chunk list, named for
+  its directory. The flag turns off only the persisted **dev** cache; `pnpm build` still
+  uses its own. After it: `apps/web/.next/dev/cache` holds no chunk data (0 `.sst`
+  files), all eight routes answer 200, and three dev-server restarts with a route handler
+  hit first each served **1** document with **0** `Compiled` lines.
+
+- **And an attached tab stays put.** One tab that clicked through `/modes`, `/voice` and
+  `/talk` with the SSE stream open kept the same document for 24 s — no further `GET /`
+  lines on the server, and no `Compiled` lines.
+
+- **Reproduction is probabilistic, upstream and here.** Upstream's controls say the loop
+  needs client-side navigations in the tab before the restart **and** a route handler
+  compiled by the restarted server before the tab reconnects, and it lands on about the
+  third or fourth attempt. Five restart attempts here with the cache enabled and a tab
+  that had clicked through `/modes`, `/voice` and `/record` produced 0 loops, as did two
+  dev servers on one project and six boots over a warm cache. So the config change is the
+  documented mitigation for a known upstream defect, not a fix proven by a local
+  before/after: what is measured locally is that turning the cache off costs nothing
+  (below) and the app is unaffected.
+- **Upstream's own control**: with `experimental.turbopackFileSystemCacheForDev: false`
+  the loop did not start in 8 attempts, and their larger app's chunk files were
+  byte-identical across the restart — so the `restart` is the restored cache's version
+  number not matching the running server's, not a real content change.
+- **Turning the cache off costs nothing on this project.** `✓ Ready` prints in ~170 ms
+  either way, and the first `GET /` after it measured 0.8–1.0 s with the flag `false` and
+  1.0–1.2 s with it `true` (two cold and two warm boots each, 2026-12-12) — the persisted
+  cache buys no measurable start-up time here.
+
+## Rail hydration pass deltas (2026-12-11)
+
+Requested by the user: "after some changes, it is flickering again" — the whole page,
+on the dev server. Plan: `task-plans/done/fixes/2026-12-11-1225-web-flicker-recurrence.md`.
+
+- **Not the picture box again.** The 2026-12-09 fix is still in force: built host,
+  frames every 1 s, all eight pages, 30 s each — 0 shifts after the first 500 ms,
+  0 new `<img>` nodes, one document for the whole window.
+- **The rail was removing a row that the served HTML contained.** `app-shell.tsx` built
+  it with `navSections({ talk })`, which drops the section whose feature this server
+  closed. Every web page is prerendered — `.next/prerender-manifest.json` lists all
+  eight — so with `PRIVATIC_TALK=0` the document arrives with eight rows and the
+  browser's first render has seven. React answers that disagreement by throwing the
+  document away and drawing the page again: a full redraw on every load, plus the console
+  error below. The fix is `railSections({ talk })`: all eight rows always, the closed one
+  muted and carrying its reason in `title`.
+
+| Rail                            | Host         | DOM rows (HTML has 8) | Rows kept after hydration | Dev console     |
+| ------------------------------- | ------------ | --------------------- | ------------------------- | --------------- |
+| dropped the closed row (before) | `next dev`   | 7, `/talk` gone       | 7 — tree regenerated      | error #418 line |
+| lists it, muted (after)         | `next dev`   | 8                     | 8                         | none            |
+| dropped the closed row (before) | `next start` | 7, `/talk` gone       | 7                         | silent          |
+| lists it, muted (after)         | `next start` | 8                     | 8                         | none            |
+
+The reload counts taken during that pass (**+263 documents in 12 s** for the before
+state) were measured while the loop in the section above was running, and are not a
+reading of the rail: the after-state run happened to have no SSE subscriber, and a loop
+needs one. The rows column and the console line are the rail's own measurements. A reload
+loop is only measurable with a tab attached — the same server with zero tabs serves 0
+documents in 12 s — and restoring a fix in a running dev server does not stop a loop that
+is already running, so an after-measurement needs a fresh server and a fresh tab.
+
+- **The dev console line, verbatim**: `Hydration failed because the server rendered
+text didn't match the client. As a result this tree will be regenerated on the
+client`. The production build keeps no message for the same mismatch — the only
+  trace there is the row that is not in the DOM.
+- **After, both hosts, all eight routes, `PRIVATIC_TALK=0`**: 8 rows on every route;
+  `/talk` carries `data-closed`, `aria-disabled="true"` and
+  `This server was started without a conversation. PRIVATIC_TALK=0 closes it.`, at
+  the computed `opacity: 0.45` a disabled control gets. Standing on `/talk` it is
+  still marked as the current section — the CSS mutes `a[data-closed]` only when it
+  is not `aria-current="page"` (`apps/web/src/app/globals.css`). With the
+  conversation open no row carries `data-closed`, `aria-disabled` or `title` and
+  every row is at `opacity: 1`, so an open server renders the rail it rendered
+  before this change.
+- **What is still there, and is not this bug**: one shift per page load at ~35 ms,
+  0.31–0.34 CLS, 0.56 on `/diagnostics`. Its sources are the status line and what
+  hangs below it — the served header contains two chips (`Engine`, `Link`), the
+  hydrated one nine, so the header grows from one row to four and `div.app-body`
+  drops 43 px. This is the "one-time load jump" the 2026-12-09 section left
+  untouched. Reserving the status line's height is its own change; the finding is in
+  `task-plans/todo/scratch.md`.
+- **Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6,
+  `pnpm test` 1155 passed, `pnpm lint`, `pnpm format:check`, `pnpm lint:md` 0
+  issues, `pnpm run once -- --demo --plain --mute` exit 0.
+
+### Re-running this section
+
+```sh
+# dev, conversation closed on the server
+(cd apps/web && PRIVATIC_TALK=0 npx dotenv -e ../../.env.local -- \
+  next dev -H 127.0.0.1 -p 3001) > /tmp/dev-rail.log 2>&1 &
+# attach ONE tab to http://127.0.0.1:3001/ , then:
+grep -c 'GET / 200' /tmp/dev-rail.log      # twice, 12 s apart: must not grow
+grep -c 'Hydration' /tmp/dev-rail.log      # 0
+```
+
+In the page, the rail is `document.querySelectorAll('.app-rail a')` — eight
+`href`s, `/talk` with `data-closed` and `aria-disabled="true"`. Compare with the
+document the server sent: `curl -s localhost:3001/ | grep -c 'href="/talk"'` must
+agree with the DOM, because a difference there is this bug.
+
+## Two-language conversation pass deltas (2026-12-11)
+
+Someone presses a button and speaks; the same sentence comes back in the other language.
+**/talk** holds the whole exchange, the last one also shows on **/Live**, and the front
+button (`O` `G`) opens the microphone. Plan:
+`task-plans/done/features/2026-12-11-0047-two-language-conversation.md`.
+
+### Every gate, on the current tree
+
+```text
+pnpm typecheck     10/10 tasks
+pnpm build         6/6 tasks
+pnpm lint          clean
+pnpm format        clean
+pnpm lint:md       0 issues
+pnpm test          1155 passed — core 419 · cli 173 · web 401 · remote 112 ·
+                   history 36 · settings 14
+pnpm run once -- --demo --plain --mute     exit 0
+```
+
+### A spoken turn, end to end
+
+Production build, `qwen3-vl:4b-instruct` for the camera and `gemma4:e4b` for both halves
+of an exchange, the pair `en ↔ ar`. A 22 050 Hz WAV of one spoken sentence stands in for
+the browser microphone; everything else is the same request a page makes.
+
+```text
+{"type":"record","on":true}                 -> 200 {"ok":true}
+{"type":"talk","on":true}                   -> 200 {"ok":true}
+{"type":"talkPair","my":"en","their":"ar"}  -> 200 {"ok":true}
+stats.runtime.talk = {"allowed":true,"on":true,"my":"en","their":"ar",
+                      "speechModel":"gemma4:e4b","textModel":"gemma4:e4b","speakTheirs":true}
+state.lastTurn = null          # before the first turn, so Live shows nothing invented
+```
+
+One spoken turn: `POST /api/talk`, `multipart/form-data`, one `audio` file. The response
+is the turn's **state**; the two sentences arrive as a `turn` event on the stream, so a
+second tab hears the same exchange exactly once.
+
+```text
+turn #6: heard=en answer=ar via=voice outcome=ok speak=true in 660ms
+  said:     Where is the nearest pharmacy?
+  answered: أَيْنَ أَقْرَبُ صَيْدَلِيَّةٍ؟
+  models:   gemma4:e4b / gemma4:e4b
+audio      : 200 in 702ms {"state":"turn"}
+```
+
+The vowel marks on the Arabic line come from the tashkeel pass the captions already use.
+
+What the first press of a session costs was measured with no model loaded
+(`ollama ps` empty before the first request):
+
+```text
+first spoken turn after a cold model : 200 in 6490ms {"state":"turn"}
+second turn, model resident          : 200 in  878ms {"state":"turn"}
+third turn, model resident           : 200 in  667ms {"state":"turn"}
+```
+
+Ollama keeps a loaded model for a few minutes, so the ~9× gap is paid once per session, not
+per press. Nothing warms the speech model when the page is armed: a slow first press is
+explained by the page naming the model that hears, not hidden.
+
+A typed turn takes the same route with a `text` field instead of a file:
+
+```text
+turn #7 via=text en->ar outcome=ok in 565ms
+  said: Where is the nearest pharmacy?   answered: أَيْنَ أَقْرَبُ صَيْدَلِيَّةٍ؟
+turn #8 via=text ar->en outcome=ok in 110ms
+  said: أين أقرب صيدلية؟                  answered: Where is the nearest pharmacy?
+```
+
+The direction is decided per turn, not per setting: #8 arrived in Arabic script, so it
+was read as the other person's sentence and answered in English.
+
+### Guards on the route
+
+| Request                                                                            | HTTP | Response                                                                                        |
+| ---------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------- |
+| an `audio` file within the cap                                                     | 200  | `{"state":"turn"}`                                                                              |
+| a body that is neither an `audio` file nor a non-empty `text` field, JSON included | 400  | `Send an "audio" file, or a non-empty "text" field, as multipart/form-data.`                    |
+| a typed sentence over 2000 characters                                              | 200  | cut, then answered as itself: `outcome=language-mismatch`, `translation:null`, `speak:false`    |
+| a 3 MB `audio` file                                                                | 413  | `{"error":"The recording is too long."}`                                                        |
+| bytes that are not audio                                                           | 409  | `{"state":"refused","error":"that recording could not be read (Could not read the recording)"}` |
+| `Origin: https://example.com`                                                      | 403  | `{"error":"This request did not come from this page."}`                                         |
+| the page switch off                                                                | 409  | `{"state":"refused","error":"the conversation is switched off on this page"}`                   |
+| started with `PRIVATIC_TALK=0`                                                     | 409  | `{"state":"refused","error":"the conversation is switched off on this server"}`                 |
+
+`PRIVATIC_TALK=0` also reports `allowed:false` in `stats.runtime.talk`, makes
+`{"type":"talk","on":true}` fail with `the conversation is switched off on this server
+(PRIVATIC_TALK=0)` (a refusal the host answers 500, the same way every other refused command
+is), and marks Talk in the rail. `railSections({talk})` (`app-shell.tsx`) reads live runtime,
+and every section stays listed whatever the server closed: the closed row keeps its place, is
+muted to the same opacity as a disabled control, and carries the reason in its `title`. A row
+that vanished with a runtime answer made the browser throw the prerendered document away and
+draw the page again — see the rail pass below. `apps/web/test/shell.test.ts` locks that the
+eight rows are always listed and that only the closed one is marked, and locks that every board
+renders the shell, which is where `/talk` gets its rail, its status line and its one live
+region. The route stays mounted and answers 200, so an old bookmark is not a 404; the sentence
+that explains why (`This server was started without a conversation…`, `components/boards/talk.tsx`)
+is board copy behind that client component, so a `curl` of `/talk` returns 200 with no such
+line in the HTML. The rail `title` says the same thing in fewer words
+(`This server was started without a conversation. PRIVATIC_TALK=0 closes it.`,
+`components/nav.ts`), and it is in the browser's DOM only, not in that HTML. Reading either
+needs a browser.
+
+A pair of one language cannot be stored, so it never reaches a model:
+
+```text
+{"type":"talkPair","my":"tr","their":"tr"}
+  -> 400 {"error":"\"my\" and \"their\" must be two different languages from: en, de, ar, tr."}
+```
+
+### The record of turns
+
+Its page size, and the fact that its erase button touches only turns: `/api/history`
+still had every entry after `clearTurns`, and the Record page's own button is
+`clearRecord`.
+
+```text
+/api/turns?limit=5          -> 5 of 5: #10/language-mismatch/text #9/ok/text #8/ok/text
+                                       #7/ok/text #6/ok/voice
+/api/turns?limit=1&offset=1 -> 1 of 5: #9/ok/text
+/api/turns?outcome=ok       -> 4 of 4
+/api/turns?outcome=none     -> 0 of 0
+/api/turns?limit=0|abc|9999 -> 400 {"error":"\"limit\" must be 1-500, \"offset\" and \"since\" whole numbers, …"}
+{"type":"clearTurns"}       -> 200 {"ok":true}; the turns page is empty, the record is not
+```
+
+### The model that hears is named, not only the one that sees
+
+`/api/health?refresh=1`:
+
+```text
+health ok=true problems=0
+health ok [conversation] speech model gemma4:e4b can take audio
+health ok [conversation] models on this server that can take audio: gemma4:e4b
+```
+
+### Not covered by this pass
+
+The browser side of a turn — `getUserMedia`, the level meter, the ring's `O` `G` button
+starting a recording, and `speechSynthesis` reading both lines — needs a real tab, a real
+microphone and a real voice, and it has no automated test either: `apps/web`'s Vitest runs in
+a node environment with no DOM, so `use-talk.ts` and `speech.ts` are outside its reach. What
+is covered is the server's half — the route, the guards and the session's turn state machine
+(`apps/web/test/talk-routes.test.ts`, `talk-session.test.ts`), and the ring's `listen`/`send`
+split in `packages/remote/test`. The leaf an `O` `G` press
+resolves to is decided in the tab (`webRemoteCapabilities(canListen)` in `use-remote.ts`),
+so nothing about the microphone crosses the wire until a recording does.
+
+## Ring-shaped mode picker pass deltas (2026-12-10)
+
+The web host's mode picker is drawn where the ring's buttons are: the gear's four
+directions, the four buttons of its two-by-two top surface, and the two on the front —
+all ten, seven of them modes — on both **/Live** and **/modes**. Plan:
+`task-plans/done/features/2026-12-10-2309-ring-layout-mode-picker.md`.
+
+### Every gate, on the current tree
+
+```text
+pnpm typecheck     10/10 tasks
+pnpm build         6/6 tasks
+pnpm lint          clean
+pnpm format        clean
+pnpm lint:md       0 issues
+pnpm test          1010 passed — core 339 · cli 173 · web 352 · remote 110 ·
+                   history 22 · settings 14
+pnpm run once -- --demo --plain --mute     exit 0
+```
+
+### The picker, measured in a real browser
+
+A production build (`next build`, `next start`) opened in Chrome at 1104 × 832. Boxes are
+read from the page rather than looked at: `apps/web` tests run in Node, so a browser is the
+only place a drawn layout can be checked at all.
+
+The bar under the picture: ten cells of 140 × 84, no prose, nothing but the labels. The
+gear's group is 440 px wide and its cells sit at x 150, then 0 and 300, then 150 — a
+diamond, one column narrower at the top and the bottom than in the middle. The top
+surface's group starts under it at x 0, a two-by-two block at x 0 and 150, 290 px wide.
+The front's group is one column 140 px wide at x 310, beside the top surface rather than
+under it, and its two cells are one above the other.
+
+**/modes** draws the same ten positions 210 × 132 with a line of prose under each group,
+so the page that explains the modes also says how each group feels under a finger. Every
+cell measured the same size as every other cell on the page. The two front cells needed a
+height floor to get there: a grid row grows only to the tallest cell of its own group, so
+before it they rendered 140 × 55 beside a top surface whose cells were 140 × 84, and the
+front of the ring looked like a smaller button than the rest of it.
+
+A cell shows its label. The letters and the keyboard key are in the accessible name and in
+the tooltip, read here out of the DOM with the shipped `r1-keys` map in force:
+
+| Cell              | Name                                            | Tooltip                                                    |
+| ----------------- | ----------------------------------------------- | ---------------------------------------------------------- |
+| Find door         | `Find door, ring W then E, key f`               | `Ring W then E · key f`                                    |
+| Find person       | `Find person, ring A then Q, key p`             | `Ring A then Q · key p`                                    |
+| Read people       | `Read people, ring D then C, key s`             | `Ring D then C · key s`                                    |
+| Describe scene    | `Describe scene, ring X then Y, key g`          | `Ring X then Y · key g`                                    |
+| Read text         | `Read text, ring U then F, key r`               | `Ring U then F · key r`                                    |
+| Hazards           | `Hazards, ring H then R, key h`                 | `Ring H then R · key h`                                    |
+| Answer a question | `Answer a question, ring Z then T, key a`       | `Ring Z then T · key a`                                    |
+| Start / Stop      | `Start the app, or pause it, ring J then N`     | `Ring J then N · Start the app, or pause it`               |
+| Reserved          | `Reserved for a spoken question, ring O then G` | `Ring O then G · Nothing can record a spoken question yet` |
+| Voice on / off    | `This tab's voice on or off, ring L then V`     | `Ring L then V · This tab's voice on or off · …`           |
+
+### What a click does
+
+- A mode cell moves `aria-pressed` and `GET /api/state` answers `mode: hazard`. The `now`
+  badge follows it on `/modes`.
+- The `J` `N` cell flips `stats.running` and its own label: `Stop` → `Start` → `Stop`.
+- The `L` `V` cell flips this tab's stored `speak`, and its label follows: `Voice off` →
+  `Voice on`.
+- `O` `G` is `disabled` and takes no focus, so a press there cannot fall through to a
+  page shortcut.
+
+### The letters follow the map in force; the positions do not
+
+With this browser's `privatic.remote` set to a custom map that pairs `Q` `B` and binds `Q
+mode find`, the Find door tooltip reads `Ring Q then B · key f`, and a mode that map leaves
+unbound reads `key p` with no letters at all — the page invents nothing. Set the profile
+back to `r1-keys` and the shipped pairs come back in the same positions.
+
+**0 console errors** on either page.
+
+## Two letters per press pass deltas (2026-12-10)
+
+Reading the Magicsee R1 as the device it is: one press of a button sends **two** letters,
+so a control is a pair of letters and not a key. Verified here are the shipped `r1-keys`
+map (`docs/RING-MAP.md`), the pair rules in `packages/remote`, and the composite commands
+that let one button follow the voice. Plans:
+`task-plans/done/features/2026-12-10-1430-ring-keyboard-mapping.md` and the reason the
+media-key profile is not part of the product,
+`task-plans/done/analysis/2026-12-10-1313-s22-is-a-consumer-remote.md`.
+
+No ring was in hand for the presses below. To a host a typed letter and a ring letter are
+the same event — the codes themselves were read off the ring with the key logger, which is
+what makes `r1-keys` **confirmed** rather than assumed.
+
+### Every gate, on the current tree
+
+```text
+pnpm typecheck     10 tasks, exit 0
+pnpm build         6 tasks, exit 0
+pnpm test          997 passed — core 339 · cli 173 · web 339 · remote 110 ·
+                   history 22 · settings 14
+pnpm lint          exit 0
+pnpm format:check  All matched files use Prettier code style
+pnpm lint:md       46 files, 0 issues
+pnpm run once -- --demo --plain --mute   one sentence, exit 0
+```
+
+### The ten buttons, in a browser
+
+Production build (`next start`), `/ring`, profile **Ring R1 — keyboard mode**. The status
+line reads `Ring R1-KEYS` and _Wearing it now_ reads `listening`. The page's own registry
+drew every pair, unbound `O` `G` left out:
+
+```text
+W + E — mode find
+A + Q — mode person
+D + C — mode social
+X + Y — mode guide
+U + F — mode read
+H + R — mode hazard
+Z + T — mode ask
+L + V — hold the voice, or describe now, held: stop the voice, or say the last one again
+J + N — start the camera, or pause it
+```
+
+One button is two `keydown`s a few tens of milliseconds apart. Each press answered in the
+ring log with its **second** letter — the one that closes the pair — and named the action
+the first letter's line is written against:
+
+| Pressed | The page said               |
+| ------- | --------------------------- |
+| `W` `E` | `E → mode find`             |
+| `A` `Q` | `Q → mode person`           |
+| `D` `C` | `C → mode social`           |
+| `X` `Y` | `Y → mode guide`            |
+| `U` `F` | `F → mode read`             |
+| `H` `R` | `R → mode hazard`           |
+| `Z` `T` | `T → mode ask`              |
+| `O` `G` | `O ignored: nothing bound…` |
+|         | `G ignored: nothing bound…` |
+
+The standing mode followed: after `U` `F` the status line read _Read text_, and after
+`Z` `T` it read _Answer a question_, and that is what `/api/state` reported — so the mode
+event reached the page and the server agreed with it.
+
+### One button follows the voice
+
+`L` `V` is one control with three answers, and the state decides which one fires. The
+browser's voice was replaced with a counter that also reports `speaking` and `paused`, so
+the calls behind the words are counted:
+
+| Voice state | Press          | The page said                     | The voice received   |
+| ----------- | -------------- | --------------------------------- | -------------------- |
+| speaking    | `L` `V`        | `V → hold the voice where it is`  | `pause()` once       |
+| paused      | `L` `V`        | `V → continue the held voice`     | `resume()` once      |
+| speaking    | `L`—900 ms—`V` | `V → stop the voice`              | `cancel()` once      |
+| idle        | `L` `V`        | `V → describe now`                | nothing, one request |
+| idle        | `L`—900 ms—`V` | `V → say the last sentence again` | nothing              |
+
+`J` `N` is the same shape on the camera: `N → pause` with the _Engine_ chip going
+`running` → `paused`, `N → start` bringing it back to `running`. The engine really
+stopped: mode presses kept working while it was paused and no new frame was analysed.
+
+### The letters the ring takes
+
+A pair claims **both** of its letters, because the partner of one button is another
+button's page shortcut (`a`, `h`, `r`, `g`, `f`, `q`). Measured on `/`, profile
+`r1-keys`:
+
+| Situation                                 | Observed                              |
+| ----------------------------------------- | ------------------------------------- |
+| Letters typed into the **Ask** box        | the box read `hazard`, mode unchanged |
+| `h` with nothing focused                  | ignored — no mode change, no page key |
+| `s` (`KeyS`, in no pair)                  | `Read people` — page keys still work  |
+| profile switched to **No ring**, same tab | `h` → `Hazards` again                 |
+
+Switching to **No ring** was done in the same tab without a reload, and the page gave its
+keys back immediately: the choice and the claim are written together.
+
+### The terminal, with the pairs piped in
+
+The ring is bytes on stdin, so the same device was reproduced by a shell script writing
+each button's two letters ~20 ms apart, one button per second, into a raw-mode run:
+
+```sh
+PRIVATIC_SETTINGS=0 sh feed.sh | script -q /dev/null \
+  node packages/cli/dist/main.js --demo --plain --mute --interval 4 \
+  --duration 13 --remote r1-keys --remote-log press
+```
+
+```text
+  remote  Ring R1 — keyboard mode — The ten buttons with the stick switched off (M+D).
+          A press is one letter, its release another.
+  the ring takes Q, G, R, F, H, A — this terminal no longer answers them (Ctrl+C ends the run)
+  cues    afplay (Tink · Basso · Pop)
+  keys    logging (press) — press a button to read its code
+
+[hud] remote  W ignored: half a press: its other half never came, so nothing was meant
+[hud] remote  E → mode find
+[engine] mode -> find (Find door)
+[hud] remote  V → say the last sentence again
+[hud] remote  N → pause
+[hud] remote  N → start
+[hud] remote  O ignored: nothing bound to this key
+[hud] remote  G ignored: nothing bound to this key
+[hud] remote  Y → mode guide
+[hud] remote  F → mode read
+[hud] remote  R → mode hazard
+[hud] remote  C → mode social
+[hud] remote  M (KeyM) press raw m
+```
+
+A pair that stays open through an auto-repeat still answers once. With the logger on
+everything, the repeats are visible before the command:
+
+```text
+[hud] remote  W (KeyW) press raw w
+[hud] remote  W (KeyW) press raw w
+[hud] remote  W ignored: an auto-repeat of a press already taken
+[hud] remote  W (KeyW) press raw w
+[hud] remote  W ignored: an auto-repeat of a press already taken
+[hud] remote  E (KeyE) press raw e
+[hud] remote  E → mode find
+[engine] mode -> find (Find door)
+```
+
+Both halves of a pair arrived whether the device put them in one stdin chunk (`we`) or in
+two (`a`, 20 ms, `q`): the burst window is the chunk boundary, not a letter gap. A held
+`L`—900 ms—`V` was read as the held intent in the terminal too, which is the point of the
+pair rule: the hold is measured between the two letters, so it needs no key-up event that a
+terminal never sees. That 900 ms was written by the script, not measured on the ring: whether
+the device really holds its second letter until the finger comes up is the one timing still
+open (`docs/RING-MAP.md` → **How long a press may take**). A letter the ring does not own is
+the app's, not the wearer's mistake:
+`M` is in no pair of the map, so that keystroke fell through to the terminal's own key for
+the letter, and its mute answered — the status chip moved on that very press:
+
+```text
+[hud] remote  M (KeyM) press raw m
+⏺ read ar demo:synthetic 1f 0d -- muted rec off qwen3-vl:4b-instruct
+⏺ read ar demo:synthetic 1f 0d -- voice  rec off qwen3-vl:4b-instruct
+```
+
+Which key sent that `M` was not identified during the run. It was not the ring's mode
+button: that button is a mode modifier and sends no character at all, so no press of it can
+reach a host (`docs/RING-MAP.md`, **Set the ring to keyboard mode**).
+
+`--plain` stamps each line with `toISOString()`, so in a `+01:00` shell a 21:17 run prints
+`20:17`. The run time is the machine's; the stamp is UTC.
+
+### What the unit tests could not see
+
+**A half press was named by the wrong letter.** Pressing `W` alone — half of `W` `E` —
+logged `E ignored: half a press`. The pending press is opened by the first code and closed
+by its partner, and the message read the partner. Fixed by naming the press after the code
+that _opened_ it (`pressedCode()` in `packages/remote/src/controller.ts`); the same fix
+names an abandoned pair. Locked by `packages/remote/test/shipped-map.test.ts` (a lone
+`KeyW` reports `KeyW`) and `packages/remote/test/controller.test.ts`.
+
+The web tests run in `environment: 'node'`, so the browser bridge — the claim on the page's
+keys, the state read from `speechSynthesis`, the logger list, the registry — is only
+provable the way it is above.
+
+The two sections below this one name `s22`, which those runs chose: it is not one of the
+profiles this app ships (`r1-keys` · `r1-stick` · `custom`), and a saved choice naming a
+profile the app does not have starts on **No ring**.
+
+## Guided ring setup pass deltas (2026-12-10)
+
+Naming a ring button by pressing it, on the page, after the ring rules were made to agree
+between the two hosts. Plans: `task-plans/done/features/2026-12-08-2136-bluetooth-ring-remote.md`
+(the rules) and `task-plans/done/features/2026-12-09-1347-guided-ring-setup.md` (the setup).
+
+### Every gate, on the current tree
+
+```text
+pnpm typecheck     10 tasks, exit 0
+pnpm build         6 tasks, exit 0
+pnpm test          937 passed — core 334 · cli 166 · web 333 · remote 68 ·
+                   history 22 · settings 14
+pnpm lint          exit 0
+pnpm format:check  All matched files use Prettier code style
+pnpm lint:md       0 issues
+pnpm run once -- --demo --plain --mute   one sentence, exit 0
+```
+
+### Naming a button in a real browser
+
+Production build (`next start`), Chrome at `1104 × 832`, `/ring`. No ring is needed for
+this evidence: to the page a press on a keyboard and a press on a ring are the same event.
+
+| Step                      | What the page said                                           |
+| ------------------------- | ------------------------------------------------------------ |
+| `T`, with no session open | the log: `T (KeyT) press raw t — the page's key`             |
+| **Name a button**         | status line: `the setup is asking`; a note beside the log    |
+|                           | `Press the button you want to name. Press Escape to stop.`   |
+| `M`                       | `You pressed M. What should it do?`                          |
+| **voice on or off**       | `Short press or held?`                                       |
+| **A short press**         | `Done — M now voice on or off. Name another button, or say`  |
+|                           | `you are finished.`                                          |
+| the map afterwards        | profile `custom`, `KeyM mute` as the 13th line, the 12 lines |
+|                           | before it unchanged, the box under Advanced openable         |
+
+`Escape` during a capture returns the page to rest — the status line back to `listening`,
+the map untouched, the page's own keys working again. A modifier is refused in words
+(`That is a modifier key — Shift, Control, Alt or Command. … Press another button, or
+Escape to stop.`) and the session stays open for the next press.
+
+### The media button, claimed once and routed
+
+A page receives play, pause and stop only after it claims `navigator.mediaSession`, and
+only one owner can hold that claim, so the wizard does not take it — the page keeps it and
+says who a press belongs to. Measured by recording what the page registers and calling
+that handler the way the browser would:
+
+```text
+ring = s22, no question waiting    registered: play, pause, stop
+media button while the setup asks  "You pressed Play/pause. What should it do?"
+                                   and no command was run
+the same button, no question       the log: Play/pause → stop the voice
+switch the ring to r1              the claim is given back
+switch back to s22                 play, pause, stop are claimed again
+```
+
+The button is named **Play/pause** — the same words the parser uses for that code — so the
+button answers to the press that named it.
+
+That measures the page's side only. No real media key was pressed: the handler was called the
+way a browser calls it. Whether a browser hands the button to this tab is the browser's
+decision — media buttons go to the one active media session, normally a tab that is playing
+something, and this page plays only short cues. A volume or mute button is neither a key nor a
+media-session action, so it reaches neither host, on any browser.
+`task-plans/done/analysis/2026-12-10-1313-s22-is-a-consumer-remote.md` reads a real
+consumer-control ring off the machine and records what follows from that.
+
+### What the unit tests could not see
+
+`onRemoteSettingsChanged` followed the stored ring only through the `storage` event, which
+by design never reaches the tab that wrote it. `/ring` is exactly that tab: choosing a
+ring, turning the logger on, or naming a button left the page driving with the choice it
+loaded at mount, until a reload. Writing the choice now also tells the tab that wrote it.
+In the same tab, without a reload: with **No ring**, `V` logs `V (KeyV) press raw v — the
+page's key`; switching back to `s22`, `V` logs `V → voice on or off` and the voice flips.
+
+## App-shell UI review pass deltas (2026-12-10)
+
+Re-check of the pass above, in a real browser and in the paths the web unit tests do
+not cover: what a cold page looks like before the engine starts, what the keyboard
+does on every route, and what the mixed-script "Not spoken" card looks like in the
+live DOM for each outcome. Plan and verdict:
+`task-plans/done/features/2026-12-09-2210-web-app-shell-ui.md` and
+`task-plans/done/analysis/2026-12-10-1124-app-shell-ui-review.md`.
+
+### Every gate, on the current tree
+
+```text
+pnpm typecheck     10 tasks, exit 0
+pnpm build         6 tasks (next build lists /, /modes, /record, /ring, /setup,
+                   /voice, /diagnostics + the 9 api routes), exit 0
+pnpm test          880 passed — core 334 · cli 166 · web 291 · remote 53 ·
+                   history 22 · settings 14
+pnpm lint          exit 0
+pnpm format:check  All matched files use Prettier code style
+pnpm lint:md       0 issues (42 files)
+pnpm run once -- --demo --plain --mute
+                   10:27:43 [hud] أَمَامَكَ جَدَارٌ أَزْرَقُ فَارَغٌ، وَتَحْتَهُ
+                   سَطْحٌ بَنِيٌّ…  [guide 5.5s]
+                   stopped — 1 analyses, 1 descriptions                    exit 0
+                   (the stored setup answers in Arabic; the CLI smoke is the
+                   same one sentence either way)
+```
+
+### A cold page, before anything runs
+
+`next build` from scratch, no browser storage, the host started with
+`PRIVATIC_SETTINGS=0 PRIVATIC_SOURCE=demo`, recording and speech off, and **no
+command sent** — the engine is still paused and no frame has been analysed. Chrome,
+`1440 × 900`, measuring elements rather than the scrollbar (axe reports 0 violations,
+0 inapplicable and 37 passes per page).
+
+| Route          | sections | h1 px | min text px | buttons | inputs | status region | rail | scroll |
+| -------------- | -------: | ----: | ----------: | ------: | -----: | ------------- | ---: | ------ |
+| `/`            |       21 |  26.0 |        16.0 |   46–55 |     54 | `status`      |  280 | none   |
+| `/modes`       |       23 |  26.0 |        14.3 |   46–55 |     54 | `status`      |  280 | none   |
+| `/voice`       |       25 |  26.0 |        16.0 |   46–55 |     54 | `status`      |  280 | none   |
+| `/record`      |       14 |  26.0 |        16.0 |   46–55 |     54 | `status`      |  280 | none   |
+| `/ring`        |       24 |  26.0 |        14.0 |   46–55 |     54 | `status`      |  280 | none   |
+| `/setup`       |       25 |  26.0 |        16.0 |   46–55 |     54 | `status`      |  280 | none   |
+| `/diagnostics` |       15 |  26.0 |        14.0 |   46–55 |     54 | `status`      |  280 | none   |
+
+- **One `h1`, one announced region each.** The `<output class="app-status">` is the
+  only `role="status"` on the page; the page-level `aria-live="polite"` wrapper is
+  suppressed while it is present, so a caption is not announced twice.
+- **Smallest type is 14 px.** The three routes that reach 14.0 or 14.3 px do it with
+  `text-[0.875rem]` and `text-[0.88rem]`, not with a scaled-down `<kbd>` — the key
+  hint now has a floor: `max(0.75em, 14px)`, because a key name in 12 px small print
+  is unreadable even for a sighted guide.
+- **Hit areas.** Buttons 46–55 px tall, fields 54 px. Below 44 px only three things
+  remain, all accounted for: the visually-hidden "Skip to this section" link (1 px
+  until it takes focus), the checkbox and radio inputs themselves (27 px inside a
+  46–55 px label that is the real target), and the inline "Record" link in one Live
+  sentence (20 px, an inline link inside running text with a 55 px block-level
+  duplicate to the same page).
+- **The shell costs 233 px** of a 900 px viewport: the bar plus the header block ends
+  at y=191 and the page content starts at y=233. That is the price of the always-on
+  status line, and it leaves the caption and the frame above the fold.
+- `/settings` and `/history` answer **404**, so nothing is reachable under two names.
+
+### The keyboard, on the page
+
+Each probe sends the real key to the real browser and reads what happened. `tab_on_*`
+means "focus moved", the others mean "the engine acted".
+
+| Focus          | Tab   | Space  | `g`    | Arrow   |
+| -------------- | ----- | ------ | ------ | ------- |
+| page           | moves | acts   | acts   | ignored |
+| a text control | moves | silent | silent | silent  |
+| a button       | moves | acts   | silent | silent  |
+
+- **Tab is never swallowed**: the handler has no `Tab` branch, so focus keeps moving
+  through the page in DOM order — caption → Ask → mode bar, and up the rail.
+- `Space` and `Enter` are left to a focused button, so a button does not fire twice.
+- A shortcut typed in a text box is ignored: the page has 7 text controls (Ask, setup
+  fields, ring pairing) and typing `g` in one must not switch mode.
+- **Focus is visible**: `outline: 3px solid rgb(77, 163, 255)`, `outline-offset: 2px`,
+  on buttons, links, inputs and the mode bar. `:focus-visible` only answers real key
+  input, so a scripted `.focus()` shows no ring by design.
+- Focus lands on the heading of the page you navigated to, so a screen reader starts
+  the new page at its name instead of at the top of the document.
+
+### The mixed-script card, in the live DOM
+
+Reproduced with a stand-in Ollama (`/api/generate` returns fixed Arabic whose mixed
+clause is `沙发上`), `PRIVATIC_MODE=guide PRIVATIC_LANGUAGE=ar PRIVATIC_TASHKEEL=0`,
+the engine running on the demo source. The card is read from the DOM, verbatim.
+
+```text
+pruned    header  NOT SPOKEN — The clause with the foreign letters was dropped.
+          refused <p lang="ar" dir="rtl" aria-hidden="true" class="… line-through">
+                  الْكُرْسِيُّ沙发上 أَمَامَكَ، وَالْبَابُخَشَبٌ مَفْتُوحٌ…</p>
+          kept    <p lang="ar" dir="rtl">وَالْبَابُخَشَبٌ مَفْتُوحٌ.</p>
+          footer  Describe scene · frame #1 · repair 4 ms
+          status  Looked · said 1 · 1        caption  وَالْبَابُخَشَبٌ مَفْتُوحٌ.
+
+rejected  header  NOT SPOKEN — Nothing was spoken for this frame.
+          refused <p lang="ar" dir="rtl" aria-hidden="true" class="… line-through">
+                  الْكُرْسِيُّ沙发上 أَمَامَكَ.</p>
+          footer  Describe scene · frame #11 · repair 1 ms
+          status  Looked · said 15 · 3       caption  (none yet)
+
+retried   header  NOT SPOKEN — A second look at the same frame answered it.
+          refused the same struck, aria-hidden paragraph
+          fixed   <p lang="ar" dir="rtl">الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ،
+                  وَعَلَى يَمِينِهِ مَكْتَبٌ خَشَبِيٌّ.</p>
+          footer  Describe scene · frame #22 · repair 1 ms
+          status  Looked · said 22 · 5       caption  الْبَابُ مَفْتُوحٌ…
+```
+
+- **The refused text is the only thing `aria-hidden`.** The card's own words — which
+  outcome happened, which mode and frame, the repair time — stay announced, so a
+  screen-reader user learns that the frame was refused without being asked to read
+  Latin letters through an Arabic voice.
+- **The same sentence is never both.** A caption and a refusal always come from
+  different frames: while the `retried` card above was open, the caption beside it
+  already carried the next frame's sentence. The card closes when a **later** frame is
+  spoken: with the box open and the counter at `Looked · said 22 · 5`, the next clean
+  answer left the page with `boxStillOpen: false` and `Looked · said 7 · 2` (the host
+  had been restarted in between), and a silent frame or a mode change leaves the card
+  where it is.
+- **The counters move with the record off**, which is what makes "nothing was spoken"
+  verifiable at all: with `PRIVATIC_RECORD=0` the counters climbed `1 → 5 → 15 → 22`
+  while the engine ran. Each analysed frame pushes the stats whether or not it became
+  a sentence, and it pushes them whether or not a record store is open.
+
+### What a page change actually changes
+
+- `/modes` → timing: save `interval=2`, `hazard=10` → `/api/state` reports
+  `stats.runtime.intervalSec: 2`, `stats.runtime.hazardCheckEvery: 10`, and the status
+  line's `Every 2 s` + the `Every 10th look` pace chip follow it.
+- `/` → Start, Stop, Describe now, and the mode bar all change the run in the process:
+  the status line goes `Engine paused → Engine running`, `Looked · said` climbs, and
+  the mode name in the status line and the mode bar agree.
+
+## Web app-shell UI pass deltas (2026-12-09)
+
+Requested by the user: make the web host present as an app, with every setting next to
+the feature it controls. Plan:
+`task-plans/done/features/2026-12-09-2210-web-app-shell-ui.md`.
+
+**Seven pages, one shell.** Each route is a server `page.tsx` with `metadata` (title
+template `'%s · PrivaticEye'`) that renders a client board, and every board wraps its
+content in `<AppShell>`: the wordmark and tagline, the always-on status line, a nav rail
+that marks the current page, and one notices live region.
+
+| Route          | Name        | Settings that live here                                                         |
+| -------------- | ----------- | ------------------------------------------------------------------------------- |
+| `/`            | Live        | picture + caption + what was discarded, the mode bar, the ask box               |
+| `/modes`       | Modes       | one card per entry in `MODES`, the ask question, the interval, the dedup switch |
+| `/voice`       | Voice       | language, voice, rate / pitch / volume, caption, "Arabic pronunciation"         |
+| `/record`      | Record      | "Keep a record", and the browser of past analyses                               |
+| `/ring`        | Ring        | which remote this browser wears, its key map, its log, the ring caption         |
+| `/setup`       | Setup       | "Picture source", "Model", "Remembered settings" and where each value came from |
+| `/diagnostics` | Diagnostics | the environment check, the counters, the running configuration                  |
+
+`/settings` and `/history` are gone — replaced, not aliased:
+
+```console
+$ for p in / /modes /voice /record /ring /setup /diagnostics /settings /history; do \
+    printf '%s ' $p; curl -s -o /dev/null -w '%{http_code}\n' localhost:3101$p; done
+/ 200
+/modes 200
+/voice 200
+/record 200
+/ring 200
+/setup 200
+/diagnostics 200
+/settings 404
+/history 404
+```
+
+`pnpm --filter @web3web4/privatic-web exec next build`:
+
+```console
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/command
+├ ƒ /api/events
+├ ƒ /api/frame.jpg
+├ ƒ /api/health
+├ ƒ /api/history
+├ ƒ /api/history/[id]
+├ ƒ /api/history/[id]/image
+├ ƒ /api/sources
+├ ƒ /api/state
+├ ○ /diagnostics
+├ ○ /icon.svg
+├ ○ /modes
+├ ○ /record
+├ ○ /ring
+├ ○ /setup
+└ ○ /voice
+```
+
+**The shell measured, not assumed.** On a production bundle (`next start` on
+`127.0.0.1:3101`, engine on `demo`), read through a browser with `getComputedStyle` and
+`getBoundingClientRect` at a 1104 × 832 window:
+
+| Page           | `h1` | smallest text on the page | status lines | contrast failures | overflow-x | console errors |
+| -------------- | ---- | ------------------------- | ------------ | ----------------- | ---------- | -------------- |
+| `/`            | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+| `/modes`       | 26   | 14.3 (`<kbd>` hint)       | 2            | 0                 | 0          | 0              |
+| `/voice`       | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+| `/record`      | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+| `/ring`        | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+| `/setup`       | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+| `/diagnostics` | 26   | 14.4 (status-pill label)  | 2            | 0                 | 0          | 0              |
+
+- Root type is 18 px, 20 px from 900 px up, so body copy is 18–20 px, the caption is
+  23 px, a status value is 20 px and its label 16 px. The smallest text inside a page is
+  15.6 px (`<th>`, `<dt>`, a mode one-liner); the two things below that are the
+  status-pill labels at 16 px — they sit above a 20 px value — and `<kbd>` hints at
+  14.3 px inside a button whose own label is full size.
+- Contrast is checked against a real stack: the probe walks every ancestor
+  `background-color` and alpha-composites it. A naive read of the tinted mode cards
+  (`rgba(102, 182, 255, 0.14)`) reports WCAG failures that a browser does not render.
+- Every `a`, `button`, `input` and `select` is at least 44 px tall, or is the
+  visually-hidden skip link (1 px until it takes focus). A switch is a 27 px `input`
+  inside a 44 px `<label>`. Rail links are 44 px on all seven pages and exactly one
+  carries `aria-current="page"`.
+- One live region per page: the caption on `/` and `/ring`, the record status on
+  `/record`. The status line is deliberately not a live region — it would talk over the
+  sentence. The caption carries `lang` and `dir` from the chosen language (`en` / `ltr`
+  measured).
+- The shell costs the page 233 px at the top: a 191 px sticky header (brand line plus
+  two lines of the eleven live values) and the rail below it.
+
+**One walkthrough, clicking with page JavaScript:**
+
+| Page        | Action                                  | Observed                                                               |
+| ----------- | --------------------------------------- | ---------------------------------------------------------------------- |
+| Live        | Start, Describe now                     | the bar reads `Engine running`, one caption, the counters climb        |
+| Modes       | save 2 s / hazard 10                    | `stats.runtime.intervalSec: 2`, `stats.runtime.hazardCheckEvery: 10`   |
+| Modes       | pick `ask`, ask "is the door open"      | `mode: ask` and the question; the standing mode is unchanged           |
+| Voice       | 181-voice list, language, three sliders | the selection sticks and the table follows                             |
+| Record      | `Newer` / `Older`, open a row           | the row loads that row's exact system and user prompt                  |
+| Ring        | profile `r1`                            | `privatic.remote = {"profile":"r1",…}`, the map and the chip read `R1` |
+| Setup       | Use model, Reset to server defaults     | both disabled, with the reason, under `PRIVATIC_SETTINGS=0`            |
+| Diagnostics | Re-check                                | 9 rows re-checked, the timestamp moves, no console errors              |
+
+**Two deviations from the plan.** The plan listed a `Reconnect` button on
+`/diagnostics`: `useHud` has no reconnect and `EventSource` retries by itself, so the
+existing `Re-check` was exercised instead. Phone-width behaviour is read from the CSS,
+not measured — this browser tool has no viewport emulation: below 900 px the shell is one
+column, the rail becomes a horizontal strip, and the status values keep sharing the
+header width with `flex-wrap`.
+
+**What the tests do not cover:** `apps/web` has no DOM environment, so the shell and the
+boards are covered by pure derivations (`nav.ts`, `status.ts`) and source-text checks
+(`apps/web/test/shell.test.ts`). The numbers above are the DOM check that stands in for
+component tests.
+
+**Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6, `pnpm test` 871
+passed (core 334 · cli 166 · web 282 · remote 53 · history 22 · settings 14), `pnpm lint`,
+`pnpm format:check`, `pnpm lint:md` 0 issues in 42 files, `pnpm run once -- --demo
+--plain --mute` exit 0, `--demo --duration 12 --interval 1` 4 analyses.
+
+### Re-running this section
+
+Start a server that cannot touch the stored setup or the camera:
+
+```sh
+PRIVATIC_SETTINGS=0 PRIVATIC_SOURCE=demo PRIVATIC_MODEL=qwen3-vl:2b-instruct \
+PRIVATIC_LANGUAGE=en PRIVATIC_SPEAK=0 PRIVATIC_RECORD=1 PRIVATIC_INTERVAL=3 \
+PRIVATIC_HISTORY_DB=/tmp/privatic-verify.db \
+  pnpm --filter @web3web4/privatic-web exec next start -H 127.0.0.1 -p 3101
+```
+
+Then read the page: font sizes from `getComputedStyle`, target heights from
+`getBoundingClientRect`, colour ratio against composited backgrounds, `aria-current` and
+`aria-live` from the attributes. `apps/web/src/app/globals.css` holds the sizes and the
+900 px breakpoint; `apps/web/src/components/status.ts` decides what the status line says.
+
+## Web HUD frame flicker pass deltas (2026-12-09)
+
+Requested by the user: "the web app keeps flickering". Plan:
+`task-plans/done/fixes/2026-12-09-2056-hud-frame-flicker.md`. It is not the
+dev-server reload loop of the 2026-12-07 analysis: `grep -c 'Compiled in'
+apps/web/.next/dev/logs/next-development.log` stayed at 1 across 15 idle seconds
+and the tab kept one document for every measurement below. The page moves, it
+does not reload.
+
+- **The picture box had no height of its own.** `FrameView` keyed its `<img>` by
+  the frame sequence, so every analysed frame unmounted the old element and
+  mounted a new one, and the box height was the image's own height
+  (`h-auto`). `/api/frame.jpg?seq=N` is a new URL each time, so nothing hid the
+  gap: the picture vanished, the caption bar rose by the full height of the frame
+  and everything below it followed, then fell back. In `apps/web/src/components/frame-view.tsx`
+  the box now reserves its height with `aspect-ratio` (the ratio of the decoded
+  picture, 16:9 until one decodes) and the single `<img>` only changes `src`,
+  with `object-contain` so nothing of the picture is cut.
+
+- **Before**, dev, one tab, engine on the webcam at `intervalSec: 5`, 30 s,
+  `layout-shift` with `hadRecentInput` dropped: 23 shifts, 0.58 cumulative CLS.
+  Grouped, exactly one recurring element — the figure's `figcaption`, 12 records,
+  max displacement **532 px**, always a collapse-and-restore pair (0.0064 then
+  0.0089) — plus the stats `dl` moving with it (0.017). A `MutationObserver`
+  counted **9 new `<img>` nodes** in the same 30 s. Good is under 0.1 CLS per
+  page load; this accumulated 0.58 every 30 seconds.
+
+- **After**, same probe, same tab: **0 shifts and 0 new `<img>` nodes** over 28 s
+  and 17 analyses, box steady at 330 px with computed `aspect-ratio: 960 / 540`.
+  Production build and `next start`: 0 recurring shifts over 32 s and 7 analyses.
+  Splitting the buffered records at 500 ms separates the recurring jolt from the
+  one-time load jump, which this change did not touch:
+
+| Variant              | Shifts after 500 ms (28 s) | CLS after 500 ms | Shifts in the first 40 ms |
+| -------------------- | -------------------------- | ---------------- | ------------------------- |
+| `key={seq}` (before) | 14                         | 0.121, growing   | 2, CLS 0.319              |
+| reserved box (after) | **0**                      | **0.000**        | 2, CLS 0.395              |
+
+- **A different capture ratio costs one adjustment, not a flicker.** Switching
+  the live source from the webcam to `demo` in the same tab: box 330 → 439 px,
+  `aspect-ratio: 640 / 480`, **2 shifts totalling 0.0131, once**; back to
+  `webcam:0`: 0 further shifts, 0 `<img>` mounts. `/history` (1 shift, 0.0063)
+  and `/settings` (1 shift, 0.0015) were already calm and stayed as they were.
+
+- **Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6, `pnpm
+exec turbo run test --force` 847 passed with 0 cached, `pnpm lint`, `pnpm
+format:check`, `pnpm lint:md` 0 issues, `pnpm run once -- --demo --plain --mute`
+  exit 0.
+
+### Re-running this section
+
+Open the HUD, attach one browser tab to `http://127.0.0.1:3000/`, start the
+engine (`POST /api/command {"type":"run","run":true}`), and read what moves:
+
+```js
+const seen = [];
+new PerformanceObserver((l) => {
+  for (const e of l.getEntries()) {
+    if (e.hadRecentInput) continue;
+    seen.push({
+      t: Math.round(e.startTime),
+      v: e.value,
+      n: (e.sources ?? []).map((s) => s.node?.nodeName).join(','),
+    });
+  }
+}).observe({ type: 'layout-shift', buffered: true });
+// after ~30 s: seen.filter((e) => e.t > 500) must be empty while analyses climb
+```
+
+`buffered: true` is what makes the two groups comparable: without it the
+page-load jumps are missing and the recurring ones look like the whole story.
+Count element mounts the same way with a `MutationObserver` on `document.body`
+(`{ childList: true, subtree: true }`, count added `IMG` nodes) — one per
+analysed frame is the bug. Stop the engine and the server afterwards and check
+`ps -eo pid,etime,command | grep -E "next-server|ffmpeg|/usr/bin/say"`.
+
+## Ring remote pass deltas (2026-12-09)
+
+Requested by the user: the ring remote "does not work — some commands are not
+supported, media keys". Plan:
+`task-plans/done/features/2026-12-08-2136-bluetooth-ring-remote.md`. Decision:
+D39. The package, the terminal layer and the browser layer existed; the browser
+never received a press. What was run on 2026-12-09:
+
+- **The root cause was the mount, not the rules.** The server log held
+  `Module not found: Can't resolve '@web3web4/privatic-remote'` for
+  `apps/web/src/components/use-remote.ts`. `apps/web/package.json` did not declare
+  the workspace package, so the bundler found nothing while typecheck and the
+  tests passed anyway — pnpm's symlink farm resolves a dependency the manifest
+  never claims. It is declared now.
+
+- **Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6, `pnpm
+test` (847 tests: core 334 · cli 163 · web 261 · remote 53 · history 22 ·
+  settings 14), `pnpm lint`, `pnpm format:check`, `pnpm lint:md` 0 issues, `pnpm
+run once -- --demo --plain --mute` exit 0.
+
+- **Browser, the shipped `r1` map, `PRIVATIC_REMOTE=r1`, voice off.** The page's
+  own key log, one line per press, no release lines:
+
+```text
+Up → next mode
+V → voice on or off
+Play/pause → describe now
+Q ignored: this app cannot do that action here
+```
+
+`Up` moved the mode chip (person → social) and `V` moved the voice chip (voice
+off → voice on). With voice on, `V` became
+`V ignored: this app cannot do that action here`, because the page's mute is a
+toggle and one key cannot set one state. /settings named both dead buttons in
+words: `KeyQ: this app cannot be closed from a ring here, so this button does
+  nothing.` `Play/pause` reaching the page is `navigator.mediaSession`: the browser
+gives the system media button to one tab at a time. The only console error is
+Chrome's expected `Blocked call to navigator.vibrate because user hasn't tapped
+  on the frame`.
+
+- **Terminal, a real pty** with `ESC [ A` written to stdin, `--remote r1
+--remote-log all`:
+
+```text
+remote  Ring R1 (joystick ring) — Four stick steps and the stick press. The assumed codes are arrows plus Enter.
+this map has not been read off the device: press every button with --remote-log press and check the codes
+10:45:30.002 [hud] remote  Up (ArrowUp) press raw ESC[A
+10:45:30.124 [hud] remote  Up → next mode
+10:45:30.125 [engine] mode -> social (Read people)
+```
+
+One line for the press, one for the outcome — a terminal cannot see a release,
+and an unusable release is not reported as a dropped press.
+
+- **A bad setup fails at startup, exit 2, and says which line.** An unknown
+  profile: `Unknown --remote "bogus". Choose: r1, s22, custom, off.` A map with
+  one bad line, with the lines that parse kept:
+
+```text
+--remote-map: …/remote.map has 1 bad line:
+  line 3: unknown action "fly". Choose: stop-or-describe, describe, stop, repeat-last, mute, run, pause, mode-next, mode-previous, quit, mode <name>
+```
+
+- **Process table clean** after every run above: no leftover `dist/main`,
+  `next-server`, `ffmpeg`, `/usr/bin/say` or `afplay`.
+
+**Not verified:** no ring hardware was present, so both shipped maps are
+`status: 'assumed'` and the key logger is the way to turn one into a fact; the web
+ring was driven with real keyboard events, not Bluetooth. Windows and Linux were
+not run.
+
+## Mixed-script repair pass deltas (2026-12-09)
+
+Requested by the user: Arabic answers that mixed another script into one sentence,
+and the useful half thrown away with the broken half. Plan:
+`task-plans/done/fixes/2026-12-08-2147-repair-mixed-script-answers.md`. Decision:
+D38. What was run on 2026-12-09:
+
+- **Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6, `pnpm
+test` (847 tests: core 334 · cli 163 · web 261 · remote 53 · history 22 · settings
+  14), `pnpm lint`, `pnpm format:check`, `pnpm lint:md` 0 issues, `pnpm run once --
+--demo --plain --mute` exit 0. `--demo --mode guide --language ar --plain --mute`
+  printed a fully voweled sentence.
+
+- **The ladder, rung by rung, in a real terminal run.** The leak does not reproduce
+  on demand, so a stand-in Ollama on a second port was asked for the exact sentence
+  that leaked in the field, one run per outcome:
+
+  ```sh
+  node packages/cli/dist/main.js --source file --device tools/prompt-lab/data \
+    --ollama http://127.0.0.1:11455 --language ar --mode guide --once --plain --mute
+  ```
+
+  Second answer came back clean, so the whole sentence is kept:
+
+  ```text
+  [hud] mixed-script answer (guide) — a second answer replaced it
+  [hud] الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ، وَعَلَى يَمِينِهِ مَكْتَبٌ خَشَبِيٌّ.  [guide 0.0s]
+  ```
+
+  Second answer mixed as well, one clause clean, so that clause is what is said:
+
+  ```text
+  [hud] mixed-script answer (guide) — the mixed clause was dropped
+  [hud] الْكُرْسِيُّ الْأَحْمَرُ أَمَامَكَ.  [guide 0.0s]
+  ```
+
+  Every clause mixed, so nothing is said and the record keeps the raw text:
+
+  ```text
+  [hud] mixed-script answer (guide) — nothing was spoken
+  [hud] no usable answer (guide)  [guide 0.0s]
+    stopped — 1 analyses, 0 descriptions, 1 empty
+  ```
+
+  `hazard` given the same answer took **one** request, not two: the high-priority
+  channel never waits for a retry, and `mixed-script answer (hazard) — nothing was
+spoken` is the whole user-visible effect.
+
+- **The refused sentence reaches the log, not the transcript.** At the default level
+  the transcript holds only the summary lines above, which is what a screen reader
+  reads back. `LOG_LEVEL=debug` adds the pair:
+
+  ```text
+  [hud] not spoken: الْكُرْسِيُّ沙发上 أَمَامَكَ، وَالْبَابُخَشَبٌ مَفْتُوحٌ.
+  [hud] spoken:    وَالْبَابُخَشَبٌ مَفْتُوحٌ.
+  ```
+
+- **Latin letters are not contamination in Arabic.** An answer with `red` in its
+  second clause kept that clause: `ANSWER_SCRIPTS.ar` allows Latin, because a brand
+  name or an English sign has to survive. A leak has to be a third script, which is
+  why the fixtures above use Chinese.
+
+- **Exit codes unchanged.** `--once` on a discarded frame exits 1 with
+  `0 descriptions, 1 empty`, the same as any frame with no usable answer; a
+  legitimate `لا شيء` still prints `nothing to report (guide)` and exits 0.
+
+- **The leak rate is measurable** — `MODEL=<name> node tools/prompt-lab/run.mjs
+<label> 1` reports a mixed-script percentage per language from core's own
+  detector — and the first pass, 112 answers including Arabic on
+  `qwen3-vl:2b-instruct`, measured 0%. No real model produced a leak during this
+  pass, so the page's **Not spoken** card was wired but not yet observed; the
+  2026-12-10 review pass drove one from a stand-in Ollama and records what the
+  card shows.
 
 ## Local Arabic voweller pass deltas (2026-12-08)
 
@@ -871,46 +2055,53 @@ applies.
 ## 1. Build, typecheck, tests
 
 ```text
-pnpm typecheck      # turbo: 8 tasks  -> "8 successful, 8 total", exit 0
-pnpm build          # turbo: 5 tasks  -> "5 successful, 5 total", exit 0
-pnpm test           # turbo: 8 tasks  -> 669 tests, exit 0
+pnpm typecheck      # turbo: 10 tasks -> "10 successful, 10 total", exit 0
+pnpm build          # turbo: 6 tasks  -> "6 successful, 6 total", exit 0
+pnpm test           # turbo: 10 tasks -> 880 tests, exit 0
 pnpm lint           # eslint over the workspace -> clean, exit 0
-pnpm format:check   # prettier --check .        -> exit 0
-pnpm lint:md        # markdownlint-cli2         -> "33 files, 0 issues"
+pnpm format:check   # prettier --check .        -> "All matched files use Prettier code style!"
+pnpm lint:md        # markdownlint-cli2         -> "42 files, 0 issues"
 ```
 
 Observed test roll-up (captured with
 `pnpm exec vitest run --reporter=json --outputFile=…` per package, because turbo
-hides the per-file lines):
+hides the per-file lines) — the run of 2026-12-10:
 
 ```text
-@web3web4/privatic-core:test   languages.test.ts 58  engine.test.ts 55
-                       prompts.test.ts 50  ollama.test.ts 44  health.test.ts 34
+@web3web4/privatic-core:test   engine.test.ts 66  prompts.test.ts 59
+                       languages.test.ts 58  ollama.test.ts 44  health.test.ts 34
                        tashkeel.test.ts 25  dedup.test.ts 17
                        tashkeelEngine.test.ts 13  jpegParser.test.ts 9
-                       logger.test.ts 5
-                       Test Files 10 passed (10)  Tests 310 passed (310)
+                       logger.test.ts 5  speech.test.ts 4
+                       Test Files 11 passed (11)  Tests 334 passed (334)
 
-privaticai:test                config.test.ts 63  settings.test.ts 15
-                       history.test.ts 10
-                       Test Files 3 passed (3)   Tests 88 passed (88)
+privaticai:test                config.test.ts 72  remote.test.ts 29
+                       settings.test.ts 15  terminal-keys.test.ts 13
+                       history.test.ts 10  keyboard.test.ts 10  hud.test.ts 9
+                       cue.test.ts 8
+                       Test Files 8 passed (8)    Tests 166 passed (166)
+
+@web3web4/privatic-remote:test controller.test.ts 25  profiles.test.ts 20
+                       codes.test.ts 8
+                       Test Files 3 passed (3)     Tests 53 passed (53)
 
 @web3web4/privatic-history:test recorder.test.ts 17 forwarder.test.ts 5
-                       Test Files 2 passed (2)   Tests 22 passed (22)
+                       Test Files 2 passed (2)     Tests 22 passed (22)
 
 @web3web4/privatic-settings:test store.test.ts 14
-                       Test Files 1 passed (1)   Tests 14 passed (14)
+                       Test Files 1 passed (1)     Tests 14 passed (14)
 
-@web3web4/privatic-web:test    config.test.ts 40  session.test.ts 36
-                       http.test.ts 35  speech.test.ts 33  health.test.ts 19
-                       connection.test.ts 16  history-routes.test.ts 14
-                       labels.test.ts 14  stored-settings.test.ts 11
-                       history-api.test.ts 11  shutdown.test.ts 3
-                       sources-route.test.ts 3
-                       Test Files 12 passed (12)  Tests 235 passed (235)
+@web3web4/privatic-web:test    config.test.ts 40  session.test.ts 42
+                       http.test.ts 35  speech.test.ts 33  remote.test.ts 28
+                       shell.test.ts 25  health.test.ts 19  connection.test.ts 16
+                       history-routes.test.ts 14  history-api.test.ts 11
+                       labels.test.ts 11  stored-settings.test.ts 11
+                       shutdown.test.ts 3  sources-route.test.ts 3
+                       Test Files 14 passed (14)   Tests 291 passed (291)
 ```
 
-Roll-up: **669 tests** — core 310 · cli 88 · history 22 · settings 14 · web 235.
+Roll-up: **880 tests** — core 334 · cli 166 · web 291 · remote 53 · history 22 ·
+settings 14.
 
 These files cover the behaviour the unit tests cannot be replaced by: the
 network-camera removal deleted `credentials.test.ts` and three source-credential
@@ -954,17 +2145,22 @@ Route (app)
 ├ ƒ /api/history/[id]/image
 ├ ƒ /api/sources
 ├ ƒ /api/state
-├ ○ /history
+├ ○ /diagnostics
 ├ ○ /icon.svg
-└ ○ /settings
+├ ○ /modes
+├ ○ /record
+├ ○ /ring
+├ ○ /setup
+└ ○ /voice
 ```
 
 The build prints no warnings. `apps/web/src/instrumentation.ts` loads
 `./server/shutdown` with a dynamic `import()` after its Node-runtime guard, and
 `apps/web/next.config.ts` lists `@web3web4/privatic-core`,
-`@web3web4/privatic-history` and `sharp` in `serverExternalPackages`, so the
-Edge compile of the hook never reaches the engine. The graceful shutdown hook
-itself is shown in section 10g.
+`@web3web4/privatic-history`, `sharp`, `ichkil` and `onnxruntime-node` in
+`serverExternalPackages`, so the Edge compile of the hook never reaches the
+engine and the optional Arabic voweller is required from disk instead of
+bundled. The graceful shutdown hook itself is shown in section 10g.
 
 `pnpm web` (the dev server) is held to the same standard. After a clean `.next`,
 with a tab open and nothing edited:
@@ -1234,11 +2430,27 @@ one `run` command, so the "cold" rows really are cold.
     "source": "demo",
     "model": "qwen3-vl:2b-instruct",
     "ollamaUrl": "http://127.0.0.1:11434",
-    "intervalSec": 2,
-    "question": "What is directly in front of me?"
+    "intervalSec": 3,
+    "question": "What is directly in front of me?",
+    "language": "en",
+    "tashkeel": true
   },
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "nativeName": "English",
+      "tag": "en-US",
+      "rtl": false,
+      "voice": "",
+      "supports": true,
+      "known": true
+    },
+    "… 8 languages total"
+  ],
   "mode": "guide",
   "question": "What is directly in front of me?",
+  "language": "en",
   "speak": false,
   "stats": {
     "running": false,
@@ -1248,7 +2460,31 @@ one `run` command, so the "cold" rows really are cold.
     "descriptions": 0,
     "noResult": 0,
     "empty": 0,
-    "lastLatencyMs": null
+    "lastLatencyMs": null,
+    "stored": 0,
+    "runtime": {
+      "sourceKind": "demo",
+      "device": "",
+      "intervalSec": 3,
+      "model": "qwen3-vl:2b-instruct",
+      "tashkeelModel": "qwen3-vl:4b-instruct",
+      "tashkeelEngine": "ichkil",
+      "tashkeelLocal": {
+        "installed": true,
+        "ready": false,
+        "failed": false,
+        "loading": false,
+        "detail": ""
+      },
+      "ollamaUrl": "http://127.0.0.1:11434",
+      "hazardCheckEvery": 0,
+      "dedup": true,
+      "recording": true,
+      "tashkeel": true,
+      "historyLimit": 2000,
+      "speak": false,
+      "settingsFile": null
+    }
   },
   "caption": null,
   "frameSeq": null,
@@ -1259,12 +2495,12 @@ one `run` command, so the "cold" rows really are cold.
       "hint": "describe the whole scene",
       "keyHint": "g"
     },
-    "... 7 modes total"
+    "… 8 modes total"
   ]
 }
 ```
 
-Three rules worth re-checking:
+Four rules worth re-checking:
 
 - `settings.source` is the _configured kind_ (`demo`) while `stats.source` is the
   _live id_ — before start it is `demo starting…` (`SOURCE_PENDING`), after start
@@ -1277,6 +2513,11 @@ Three rules worth re-checking:
   stale servers already started by an earlier curl.
 - `speak:false` proves `PRIVATIC_SPEAK=0` reaches the browser (it was dead config
   before the pass that found it).
+- Every value the pages show at runtime is in `stats.runtime`, pushed with each
+  event: the status line, the pitch strip and the seven pages read `stats`, never
+  `settings`, because `settings` is what the process started with and `runtime` is
+  what it is doing now. `settingsFile:null` here is `PRIVATIC_SETTINGS=0`: no file
+  is read, so the setup page says so instead of pretending to edit one.
 
 ### 10b. `GET /api/health?refresh=1`
 

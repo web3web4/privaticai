@@ -77,15 +77,15 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 `ar`, `tr`); bare `--language` lists the ones this machine can speak.
 [docs/SPEECH-LANGUAGES.md](docs/SPEECH-LANGUAGES.md) explains what to install
 for each OS. For Arabic, the vowel marks come from a local model that is not
-part of the install: `pnpm --filter @web3web4/privatic-core add ichkil` (the
-Settings page and `--doctor` say whether it is there).
+part of the install: `pnpm --filter @web3web4/privatic-core add ichkil` (**/voice**
+and `--doctor` say whether it is there).
 
 **Keyboard during a live run:**
 
 | Key                         | Action                                                            |
 | --------------------------- | ----------------------------------------------------------------- |
 | `g` `r` `f` `p` `s` `h` `a` | switch mode: guide · read · find · person · social · hazard · ask |
-| `tab`                       | next mode                                                         |
+| `tab`                       | next mode (the web app leaves `tab` to the browser)               |
 | `space`                     | analyse the current frame now (interrupts the voice)              |
 | `m`                         | mute / unmute                                                     |
 | `q`                         | quit                                                              |
@@ -111,6 +111,9 @@ are read (the web app has its own table below).
 | `PRIVATIC_TASHKEEL_MODEL`   | `--tashkeel-model`   | `qwen3-vl:4b-instruct`                          |
 | `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0`            |
 | `PRIVATIC_THINKING_BUDGET`  | `--thinking-budget`  | `0`                                             |
+| `PRIVATIC_REMOTE`           | `--remote`           | `off` (`r1-keys` \| `r1-stick` \| `custom`)     |
+| `PRIVATIC_REMOTE_MAP`       | `--remote-map`       | none — required with `custom`                   |
+| `PRIVATIC_REMOTE_LOG`       | `--remote-log`       | `off` (`press` \| `all`)                        |
 | `PRIVATIC_RECORD`           | `--record`           | off                                             |
 | `PRIVATIC_HISTORY_DB`       | `--history-db`       | `~/.privatic/history.db`                        |
 | `PRIVATIC_HISTORY_LIMIT`    | `--history-limit`    | `2000`                                          |
@@ -129,8 +132,8 @@ The web app is configured _only_ by environment variables, because a
 Its defaults differ from the CLI's and are listed under
 [The web app](#the-web-app).
 
-A flag always beats the environment, and the environment beats the values you
-chose in **/settings** (see [The settings file](#the-settings-file)). Env
+A flag always beats the values you chose in the browser, and those beat the
+environment (see [The settings file](#the-settings-file)). Env
 values are parsed with Zod in each host: an unparseable value falls back to the
 documented default instead of stopping the app, and numbers are not
 range-checked. Numbers from argv are range-checked and exit 2. Any name not in
@@ -172,44 +175,63 @@ pnpm web                     # dev server on http://localhost:3000
 pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start
 ```
 
-Open the page: the caption card, live mode, camera thumbnail, stats and an
-Environment panel all stream in over one SSE connection. Click **Voice on** to
-let the browser speak (browsers only allow speech after a user gesture); tab
-clicks, `space` and the mode buttons drive the same engine the CLI drives; the
-**Spoken language** select changes the language the answer is written and spoken
-in, for every tab.
+Open the page: a status line that always shows the mode, the source, the model,
+how often it looks, how long the last answer took, whether the record is open,
+which remote this tab wears and whether this tab speaks — all over one SSE
+connection. The **Start** / **Stop**, **Describe now** and **Voice** buttons sit
+beside the name at the top of every page and drive the same engine the CLI drives.
+Loading a page never opens a camera: press **Start** and the loop begins, and each
+picture lands in the page with the sentence it produced. Click **Voice** to let the browser speak
+(browsers only allow speech after a user gesture); the **Language** switch on
+**/voice** changes the language the answer is written and spoken in, for every
+tab.
+
+The mode letters from the table above work anywhere on the page, and `m` mutes.
+`space` analyses the current frame while nothing is focused. `Tab` is left to the
+browser, so a keyboard can reach the buttons, the mode picker and every field — the
+ring still carries "next mode" for a worn remote.
 
 The web server starts from environment variables, because a `next start`
 process has no flag parser:
 
-| Variable                   | Default                            | Meaning                                                   |
-| -------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| `PRIVATIC_SOURCE`          | `demo`                             | `demo` \| `webcam` \| `file`                              |
-| `PRIVATIC_DEVICE`          | per source                         | webcam index for `webcam`, folder of images for `file`    |
-| `PRIVATIC_MODE`            | `guide`                            | starting assist mode                                      |
-| `PRIVATIC_QUESTION`        | "What is directly in front of me?" | question for `ask` mode                                   |
-| `PRIVATIC_LANGUAGE`        | `en`                               | `en` \| `de` \| `ar` \| `tr`, the opening spoken language |
-| `PRIVATIC_INTERVAL`        | `5`                                | seconds between analyses                                  |
-| `PRIVATIC_HAZARD_EVERY`    | `0`                                | also run a hazard check every Nth analysis (0 = off)      |
-| `PRIVATIC_SPEAK`           | on                                 | `0`/`false`/`no`/`off` starts with browser speech off     |
-| `PRIVATIC_TASHKEEL`        | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass        |
-| `PRIVATIC_TASHKEEL_ENGINE` | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)  |
-| `PRIVATIC_TASHKEEL_MODEL`  | `qwen3-vl:4b-instruct`             | text model that adds the Arabic short vowels              |
-| `OLLAMA_URL`               | `http://127.0.0.1:11434`           | vision server                                             |
-| `OLLAMA_MODEL`             | `qwen3-vl:2b-instruct`             | vision model                                              |
-| `PRIVATIC_RECORD`          | off                                | keep a SQLite record of every analysed frame              |
-| `PRIVATIC_HISTORY_DB`      | `~/.privatic/history.db`           | record file (implies `PRIVATIC_RECORD=1`)                 |
-| `PRIVATIC_HISTORY_LIMIT`   | `2000`                             | newest records kept, older ones deleted                   |
-| `PRIVATIC_SETTINGS_DB`     | `~/.privatic/settings.db`          | settings file (`off` disables it)                         |
-| `PRIVATIC_SETTINGS`        | on                                 | `0` starts from the environment and ignores the file      |
+| Variable                     | Default                            | Meaning                                                   |
+| ---------------------------- | ---------------------------------- | --------------------------------------------------------- |
+| `PRIVATIC_SOURCE`            | `demo`                             | `demo` \| `webcam` \| `file`                              |
+| `PRIVATIC_DEVICE`            | per source                         | webcam index for `webcam`, folder of images for `file`    |
+| `PRIVATIC_MODE`              | `guide`                            | starting assist mode                                      |
+| `PRIVATIC_QUESTION`          | "What is directly in front of me?" | question for `ask` mode                                   |
+| `PRIVATIC_LANGUAGE`          | `en`                               | `en` \| `de` \| `ar` \| `tr`, the opening spoken language |
+| `PRIVATIC_INTERVAL`          | `5`                                | seconds between analyses                                  |
+| `PRIVATIC_HAZARD_EVERY`      | `0`                                | also run a hazard check every Nth analysis (0 = off)      |
+| `PRIVATIC_SPEAK`             | on                                 | `0`/`false`/`no`/`off` starts with browser speech off     |
+| `PRIVATIC_TASHKEEL`          | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass        |
+| `PRIVATIC_TASHKEEL_ENGINE`   | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)  |
+| `PRIVATIC_TASHKEEL_MODEL`    | `qwen3-vl:4b-instruct`             | text model that adds the Arabic short vowels              |
+| `PRIVATIC_TALK`              | on                                 | `0`/`false`/`no`/`off` closes the spoken conversation     |
+| `PRIVATIC_TALK_MY`           | this machine's language            | your side of the exchange (`en` \| `de` \| `ar` \| `tr`)  |
+| `PRIVATIC_TALK_THEIR`        | this machine's language            | the other person's side; the two must differ              |
+| `PRIVATIC_TALK_SPEECH_MODEL` | `gemma4:e4b`                       | model that hears the microphone; it must take audio       |
+| `PRIVATIC_TALK_TEXT_MODEL`   | `gemma4:e4b`                       | model that writes the answer in the other language        |
+| `PRIVATIC_TALK_SPEAK_THEIRS` | on                                 | `0` answers the other person in writing only              |
+| `OLLAMA_URL`                 | `http://127.0.0.1:11434`           | vision server                                             |
+| `OLLAMA_MODEL`               | `qwen3-vl:2b-instruct`             | vision model                                              |
+| `PRIVATIC_TOKEN`             | none                               | Bearer token for a vision server off this machine         |
+| `PRIVATIC_RECORD`            | off                                | keep a SQLite record of every analysed frame              |
+| `PRIVATIC_HISTORY_DB`        | `~/.privatic/history.db`           | record file (`PRIVATIC_RECORD` is what turns it on)       |
+| `PRIVATIC_HISTORY_LIMIT`     | `2000`                             | newest records kept, older ones deleted                   |
+| `PRIVATIC_SETTINGS_DB`       | `~/.privatic/settings.db`          | settings file (`off` disables it)                         |
+| `PRIVATIC_SETTINGS`          | on                                 | `0` starts from the environment and ignores the file      |
 
 ```bash
 PRIVATIC_SOURCE=webcam PRIVATIC_INTERVAL=3 pnpm web
 ```
 
-Those are the startup values. Every one of them except `PRIVATIC_HISTORY_DB`
-and `PRIVATIC_HISTORY_LIMIT` can also be changed while the server runs, on
-**/settings** — see below, and is remembered for the next start.
+Those are the startup values. Every one of them except the two file paths —
+`PRIVATIC_HISTORY_DB` and `PRIVATIC_SETTINGS_DB` — can also be changed while the
+server runs, from the page that owns it (see [The pages](#the-pages)). The cap on
+the record is one of them: **/record** changes how many rows are kept without a
+restart. A change applies to the running server and is remembered for the next
+start.
 
 One engine per server process, shared by every tab — the camera and the local
 model are both single-tenant, so a second engine would fight itself. Two
@@ -218,24 +240,162 @@ Ollama, but only one may hold the camera.
 
 ### The pages
 
-| Page        | What you get                                                        |
-| ----------- | ------------------------------------------------------------------- |
-| `/`         | The HUD: current picture, caption, stats, mode bar, Record panel    |
-| `/settings` | Everything that can change while the server runs                    |
-| `/history`  | The last picture processed and the older ones: image, input, output |
+| Page           | What you get                                                                      |
+| -------------- | --------------------------------------------------------------------------------- |
+| `/`            | The live picture, the sentence, your question, the modes as the ring, recent rows |
+| `/modes`       | Every mode where its button is on the ring, its pace, and the repeat rule         |
+| `/talk`        | A spoken sentence, and the same sentence in the other language                    |
+| `/voice`       | Speaking in this browser, the language, its voices, Arabic vowelling              |
+| `/record`      | The record switch and cap, the last picture, the older ones                       |
+| `/ring`        | Name a ring button by pressing it, the button map, the last keys                  |
+| `/setup`       | Frame source and device, model and address, stored settings, token                |
+| `/diagnostics` | Environment health, the counters, the keys, the running configuration             |
 
-**/settings** is where the demo becomes the real camera. Choose **Webcam** and
-a device, and the server reopens the frame source in place: same process, same
-page, run not interrupted. If the camera cannot be opened — ffmpeg missing,
-device busy, permission denied — the previous source keeps running and the page
-says why. The same page lists the cameras the machine reports and the models
-Ollama has pulled, and exposes the analyse interval, the hazard check
-frequency, the vision model, the Ollama address, dedup, Arabic vowelling,
-speech, the language, the mode, the question and the record. Those are the
-capabilities the CLI configures with flags; nothing in the system is CLI-only.
+Each page carries the settings for the thing it shows, so a switch is never on
+a different page from the feature it changes. **/setup** is where the demo
+becomes the real camera: choose **Webcam** and a device, and the server reopens
+the frame source in place — same process, same page, run not interrupted. If
+the camera cannot be opened — ffmpeg missing, device busy, permission denied —
+the previous source keeps running and the page says why. **/setup** also lists
+the cameras the machine reports and the models Ollama has pulled. The analyse
+interval and the hazard check sit on **/modes** beside the modes they apply to;
+the language, the voice and Arabic vowelling sit on **/voice** beside the
+speech; the two languages, the two models and the conversation switch sit on
+**/talk**; the record switch sits on **/record**. Those are the capabilities the
+CLI configures with flags; nothing in the system is CLI-only.
 
 _/api/sources_ backs the page: the live values, the device list and the model
 list in one response, refreshed whenever a change is applied.
+
+### A ring on your finger
+
+A Bluetooth ring is a small keyboard that happens to be worn on a hand. Both
+hosts read it as one, and both answer every press with a sound and a buzz so the
+wearer knows the press arrived:
+
+| Where    | How it is chosen                                                                | Where to look                  |
+| -------- | ------------------------------------------------------------------------------- | ------------------------------ |
+| Terminal | `--remote r1-keys` · `r1-stick` · `custom --remote-map <file>` · `--remote-log` | a `remote` line above the HUD  |
+| Browser  | **/ring** — name a button, or pick a map                                        | **/ring**, under **Last keys** |
+
+The ring this is written for is a Magicsee R1 in **keyboard mode** (mode 1): hold the
+**M** button at the side of the gear and, keeping it held, short press the top-surface **D**;
+three LED blinks confirm the mode. In that mode one press answers with **two letters**, and
+the shipped `r1-keys` map treats each pair as one button.
+[docs/RING-MAP.md](docs/RING-MAP.md) is that mapping in full — the ten buttons and where they
+sit on the ring, what a short press and a held press do, what no button can do, and what to
+read when a press does nothing:
+
+| Press   | Does                                                                         |
+| ------- | ---------------------------------------------------------------------------- |
+| `W` `E` | Find the object you asked about                                              |
+| `A` `Q` | Describe the person in front                                                 |
+| `D` `C` | Faces and expressions                                                        |
+| `X` `Y` | A sentence about the scene                                                   |
+| `U` `F` | Read the text in front                                                       |
+| `H` `R` | Immediate danger                                                             |
+| `Z` `T` | Answer your standing question                                                |
+| `J` `N` | Start the app, or pause it                                                   |
+| `L` `V` | Pause the sentence, or start it again; held ends it and repeats the last one |
+| `O` `G` | Speak into the microphone, or send what you said — on the page               |
+
+**/Live** and **/modes** draw their mode picker in these same positions — the gear's four
+directions, the four buttons of its top surface, the two on the front — all ten, so the
+three that are not modes sit where a finger finds them. The screen shows where a button
+is, not just what it does. The letters go in the button's tooltip and its accessible
+name, because the label is what is read at a glance.
+
+A ring in joystick mode is a different device and has its own map, `r1-stick`: the
+four stick steps plus the stick press. Which of the two the ring answers to is the
+mode you left it in, so the choice here and the LED blinks have to agree.
+
+Both letters of a pair belong to the ring, so a keyboard shortcut that uses one of
+them stops answering while a ring is on. The terminal names the keys it gave up when
+the run starts, and `Ctrl+C` still ends it.
+
+On **/ring**, press **Name a button**, press the ring, and say what that button
+should do. The page hears both letters of one press, keeps them together, binds the
+button, and saves it — from then on this browser drives the page with your own map,
+and every button that already worked keeps working. Nothing is bound until you choose
+an action, and a button you never meant to name is one press of **Escape** away. The
+same map is open as text under **Advanced**, for a key you would rather type: both
+write that one text, so they cannot disagree about a press. In the terminal the logger
+is the way in: `--remote-log` prints each key it receives, and one line of
+`--remote-map` fixes a button.
+
+The web choice is remembered by **that browser on that machine**, not by the
+server: keys arrive at whichever window has focus, so a phone wearing a ring and
+a laptop that is not can share one server, each with its own map. The choice
+never travels, and it is not one of the settings the server stores.
+
+A page can also take a media button (play/pause, stop) through the browser's media
+session. Two limits come with it. The browser gives that button to one tab at a time
+— the tab it treats as the media target, usually one playing something — so the press
+may belong to another app instead of this page. And a button the operating system
+keeps for itself reaches neither host at all: volume up, volume down and mute change
+the system volume and stop there, in any browser, because they were never keys. The
+key log on **/ring** is the record of what this tab actually received. A ring whose
+buttons are only that kind of control has no key for either host to read, so it cannot
+drive this app at all: one such device is read off its own descriptor in
+[docs/archive/RING-S22.md](docs/archive/RING-S22.md). While
+**Name a button** waits, a media button that does arrive answers its question instead
+of a command, and it is named by the same word the map uses for it — **Play/pause** —
+so the button means the same thing afterwards.
+
+A button that asks for something the host cannot do is refused and the reason is
+shown, not dropped: a web page cannot close its own tab, so a `quit` button
+works in the terminal and says `this app cannot do that action here` on the
+page, and **/ring** warns about that button as soon as the map is chosen.
+
+### A conversation in two languages
+
+**/talk** is a different job from the camera: two people who share no language,
+one sentence at a time. Press **Talk**, say one sentence, press again — or stop
+talking and the recording ends by itself. A local model hears the sentence, the
+same model or another writes it in the other language, and the page reads both
+lines aloud one after the other, each in a voice that speaks its own language.
+The text is on the page either way, and every exchange stays in a transcript
+under **The conversation**; **/Live** carries only the last one, because a person
+who pressed a button needs to know it worked.
+
+```text
+microphone ─► the browser records ─► this machine's server ─► model that hears
+             └─ the sentence in your language ◄── model that writes it back ◄─┘
+             └─ the same sentence, in theirs    ─► read aloud, written, kept
+```
+
+Neither language is fixed in code: both default to the language this machine
+already speaks, and the two selects on **/talk** ("I speak", "They speak") choose
+the pair. A sentence is answered into whichever of the two it is not already in,
+so either person can speak first — the page works out which language arrived.
+When the two selects hold the same language the page says so and asks for two
+different ones rather than offering a button whose only answer is a refusal.
+
+Nothing is listened to until the page's **Have a conversation** switch is on, and
+a recording is not stored: it goes to the model on this computer and is thrown
+away. A browser that cannot record a microphone (no permission, or none offered)
+still joins the conversation — the page takes the sentence as written text.
+
+| You want                         | On **/talk**                                                     |
+| -------------------------------- | ---------------------------------------------------------------- |
+| Close the feature in this server | `PRIVATIC_TALK=0` — the page explains itself, no model is asked  |
+| Change the two languages         | **I speak** / **They speak**; stored for the next start          |
+| Say only your sentence aloud     | **Speak their sentence too** off                                 |
+| Pick the models                  | **Model that hears** / **Model that answers**                    |
+| A model that cannot take audio   | **/diagnostics** says so and names the models that can           |
+| Everything said, as a file       | the record: turns land in the same SQLite file as frames         |
+| Erase the transcript             | **Clear the conversation** — turns only, never the frame records |
+
+With recording switched on (`PRIVATIC_RECORD=1`, or **/record**) each exchange is kept
+as a row of its own table, so what two people said can be read back later; closing the
+record never erases it, and clearing the conversation leaves the frame records alone.
+A spoken sentence takes about 0.9 s end to end on an M4 Pro once the model is warm; the
+first one after the model has left memory pays the load, about 5 s.
+
+The ring's front circle (`O` `G`) is this button on the page: one press opens the
+microphone, the next sends what was heard. In the terminal the same press is
+refused with a reason, because a browser has to hold the microphone.
+[docs/RING-MAP.md](docs/RING-MAP.md) is the whole map.
 
 ### Assist modes
 
@@ -275,17 +435,17 @@ node packages/cli/dist/main.js --history-list 50 --history-db /tmp/today.db
 node packages/cli/dist/main.js --history-clear          # delete every record
 ```
 
-The web app shows the same data: a **Record** panel under the HUD with the
-newest entries, and **/history** — the last picture processed plus a paged list
+The web app shows the same data: a **Latest in the record** panel on `/` with
+the newest entries, and **/record** — the last picture processed plus a paged list
 of earlier ones, each openable to the stored image, both prompts and every
 detail. It is a read-only view of the same file, so the CLI list and the page
 always agree. Rows are timed by the moment the frame was captured; a frame the
 engine chose not to speak was still recorded, and says `Spoken: Not spoken`.
-Turning the record on or off does not need a restart — **/settings** opens or
+Turning the record on or off does not need a restart — **/record** opens or
 closes the file in the running server.
 
 ```bash
-PRIVATIC_RECORD=1 PRIVATIC_SOURCE=demo pnpm web          # then open /history
+PRIVATIC_RECORD=1 PRIVATIC_SOURCE=demo pnpm web          # then open /record
 ```
 
 The file lives outside the repo (`~/.privatic/history.db`), rotates to the
@@ -295,7 +455,7 @@ documented way to erase everything — nothing else reads or uploads it.
 
 ### The settings file
 
-The setup you chose is the next setup. Everything **/settings** can change is
+The setup you chose is the next setup. Everything the pages can change is
 written to a second SQLite file,
 `~/.privatic/settings.db`, one row per setting. The next start — of the web
 server or of the CLI — reads those rows, so a setup tuned once does not have to
@@ -332,29 +492,40 @@ environment, which is the way to test a flag without undoing your setup.
 │   │   │   ├── pipeline/       engine loop, dedup, hazard wording
 │   │   │   ├── tools/          checkEnvironment() — what `pnpm run doctor` runs
 │   │   │   └── audio/          OS speech engines + spoken-language table
-│   │   └── test/               293 vitest tests
+│   │   └── test/               334 vitest tests
 │   ├── history/               @web3web4/privatic-history — SQLite record of analysed frames
 │   │   ├── src/                recorder.ts (openHistory store), forwarder.ts (engine -> store)
 │   │   └── test/               22 vitest tests
 │   ├── settings/              @web3web4/privatic-settings — SQLite store of the setup
 │   │   ├── src/                store.ts (openSettings, key table), limits.ts (shared bounds)
 │   │   └── test/               14 vitest tests
+│   ├── remote/                @web3web4/privatic-remote — ring remote press rules
+│   │   ├── src/                controller.ts (press rules), profiles.ts (button maps + parse),
+│   │   │                       codes.ts (code names), state.ts, types.ts
+│   │   └── test/               53 vitest tests
 │   └── cli/                    privaticai — terminal host, installs `privatic`
 │       ├── src/                main.ts (composition root), config.ts, settings.ts, terminal.ts,
-│       │                       history.ts, ui/
-│       └── test/               84 vitest tests
+│       │                       history.ts, remote.ts + terminal-keys.ts + cue.ts (the ring), ui/
+│       └── test/               166 vitest tests
 ├── apps/
 │   └── web/                    @web3web4/privatic-web — Next.js host
 │       ├── src/
 │       │   ├── server/         settings, session (engine singleton), http, health, shutdown
 │       │   ├── shared/         protocol.ts — the wire types both sides compile against
-│       │   ├── components/     hud + mode-bar/caption/stats/frame/health/history panels,
-│       │   │                   use-hud + use-history hooks, history-api.ts,
-│       │   │                   speech.ts (speechSynthesis adapter), labels.ts (display labels)
+│       │   ├── components/     app-shell + nav + status bar, boards/ (one per page),
+│       │   │                   ring-pad + ring-layout (the picker drawn as the ring),
+│       │   │                   caption/frame/health/record panels, ui.tsx,
+│       │   │                   settings-cards.tsx + controls.tsx (every control, in context),
+│       │   │                   use-hud + use-history + use-sources + use-talk hooks,
+│       │   │                   use-transcript + exchange-card (the two-language turn),
+│       │   │                   history-api.ts,
+│       │   │                   speech.ts (speechSynthesis adapter), labels.ts (display labels),
+│       │   │                   use-remote.ts + remote-keys/panel (the ring), cue.ts
 │       │   ├── instrumentation.ts  Next register() -> installs the SIGTERM/SIGINT hook
-│       │   └── app/            App Router shell + /history +
-│       │                       /api/{state,events,frame.jpg,health,command,history,history/[id]}
-│       └── test/               234 vitest tests
+│       │   └── app/            / /modes /talk /voice /record /ring /setup /diagnostics +
+│       │                       /api/{state,events,frame.jpg,health,command,history,history/[id],
+│       │                       turns,talk}
+│       └── test/               401 vitest tests
 └── docs/                       requirements · architecture · decisions · verification · branding · speech languages
 ```
 
@@ -362,11 +533,13 @@ environment, which is the way to test a flag without undoing your setup.
 
 ```text
 apps/web          ──► @web3web4/privatic-core, @web3web4/privatic-history,
-                      @web3web4/privatic-settings                (plus next/react)
+                      @web3web4/privatic-settings, @web3web4/privatic-remote
+                                             (plus next/react)
 packages/cli      ──► @web3web4/privatic-core, @web3web4/privatic-history,
-                      @web3web4/privatic-settings
+                      @web3web4/privatic-settings, @web3web4/privatic-remote
 packages/history  ──► node:sqlite          (0 dependencies; core for types only)
 packages/settings ──► node:sqlite          (0 dependencies)
+packages/remote   ──► (0 dependencies, no node:* and no DOM)
 packages/core     ──► sharp                (1 dependency)
 ```
 
@@ -378,6 +551,7 @@ packages/core     ──► sharp                (1 dependency)
 | `@web3web4/privatic-core/package.json` | for tooling that inspects the package                                   |
 | `@web3web4/privatic-settings`          | the settings file: `openSettings`, `SETTING_KEYS`, the key table        |
 | `@web3web4/privatic-settings/limits`   | shared bounds (e.g. `HISTORY_LIMIT_MAX`) a browser may import           |
+| `@web3web4/privatic-remote`            | the ring: `createRemoteController`, the profiles, the map parser        |
 
 Nothing else is importable: `package.json` `exports` lists only those, and
 `sideEffects: false` lets bundlers drop what a host does not use.
@@ -512,7 +686,7 @@ Root (workspace):
 | `pnpm dev`                                                                    | watch mode for every package (turbo `--parallel`)                                                      |
 | `pnpm build`                                                                  | compile core, history, settings, CLI, then `next build`                                                |
 | `pnpm typecheck`                                                              | all packages, including tests and `next-env.d.ts`                                                      |
-| `pnpm test`                                                                   | 669 vitest tests across the five packages                                                              |
+| `pnpm test`                                                                   | 1155 vitest tests across the six packages                                                              |
 | `pnpm lint` / `pnpm lint:fix`                                                 | ESLint (flat config at the repo root) over the whole workspace                                         |
 | `pnpm format` / `pnpm format:check`                                           | Prettier write / check                                                                                 |
 | `pnpm lint:md`                                                                | markdownlint over every tracked Markdown file                                                          |
@@ -562,8 +736,10 @@ work is limited to the two small interfaces plus UI.
 | Web captions appear but the browser is silent        | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                               |
 | It speaks the wrong language, or stays silent        | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`               |
 | Arabic comes out with few or no vowel marks          | `pnpm run doctor` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm` |
+| An Arabic sentence loses a phrase                    | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                                   |
 | Camera still held after `Ctrl-C` on `pnpm web`       | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                      |
 | The next run hangs silently                          | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                        |
+| A `pnpm web` page reloads itself nonstop             | a Next 16.4.x dev-cache bug: keep `turbopackFileSystemCacheForDev: false` in `apps/web/next.config.ts`, or delete `apps/web/.next`       |
 
 ## 8. Documentation map
 

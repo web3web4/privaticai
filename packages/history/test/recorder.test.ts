@@ -8,9 +8,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_MAX_ROWS, openHistory } from '../src/recorder.js';
+import { DEFAULT_MAX_ROWS, DEFAULT_MAX_TURNS, openHistory } from '../src/recorder.js';
 import type { HistoryDetail, HistoryEntry, HistoryStore } from '../src/recorder.js';
-import type { AnalysisRecord } from '@web3web4/privatic-core/types';
+import type { AnalysisRecord, ConversationTurn, TurnOutcome } from '@web3web4/privatic-core/types';
 
 /** `node:sqlite` is opt-in on older runtimes; the suite says so out loud. */
 let sqliteAvailable = true;
@@ -44,9 +44,32 @@ function record(over: Partial<AnalysisRecord> = {}): AnalysisRecord {
   };
 }
 
+function turn(over: Partial<ConversationTurn> = {}): ConversationTurn {
+  return {
+    seq: 1,
+    saidAt: 1_700_000_010_000,
+    speaker: 'person on my left',
+    text: 'Wo ist die Tür?',
+    translation: 'Where is the door?',
+    heard: 'de',
+    answer: 'en',
+    latencyMs: 940,
+    transcribeModel: 'whisper',
+    translateModel: 'qwen3:4b',
+    speak: true,
+    outcome: 'ok',
+    via: 'voice',
+    ...over,
+  };
+}
+
 async function openStore(
   name: string,
-  options: { maxRows?: number; encodeDisplay?: (jpeg: Buffer) => Promise<Buffer | null> } = {},
+  options: {
+    maxRows?: number;
+    maxTurns?: number;
+    encodeDisplay?: (jpeg: Buffer) => Promise<Buffer | null>;
+  } = {},
 ): Promise<HistoryStore> {
   const result = await openHistory({ path: join(dir, name), ...options });
   if ('failure' in result) throw new Error(`openHistory failed: ${result.failure.reason}`);
@@ -307,5 +330,233 @@ describeSqlite('clear and close', () => {
     store.close();
 
     await expect(pending).resolves.toBeUndefined();
+  });
+});
+
+describeSqlite('turns', () => {
+  it('keeps every turn field through a round trip', async () => {
+    const store = await openStore('turn-fields.db');
+    expect(store.recordTurn(turn())).toBe(true);
+    expect(store.listTurns()).toEqual({ rows: [turn()], total: 1 });
+  });
+
+  it('keeps a turn that produced nothing', async () => {
+    const nothing = turn({
+      text: '',
+      translation: null,
+      latencyMs: 0,
+      transcribeModel: '',
+      translateModel: '',
+      speak: false,
+      outcome: 'none',
+      via: 'text',
+    });
+    const store = await openStore('turn-nothing.db');
+    expect(store.recordTurn(nothing)).toBe(true);
+    expect(store.listTurns().rows).toEqual([nothing]);
+  });
+
+  it('refuses a repeated seq and stays usable', async () => {
+    const store = await openStore('turn-seq.db');
+    expect(store.recordTurn(turn({ seq: 7 }))).toBe(true);
+    expect(store.recordTurn(turn({ seq: 7, text: 'said twice' }))).toBe(false);
+    expect(store.countTurns()).toBe(1);
+    expect(store.listTurns().rows[0]?.text).toBe('Wo ist die Tür?');
+    // A refused write has to be rolled back, not left open: the frame side of
+    // the same file keeps working after it.
+    await store.record(record({ frameSeq: 2 }));
+    expect(await store.count()).toBe(1);
+  });
+
+  it('lists turns newest first and pages without changing the total', async () => {
+    const store = await openStore('turn-list.db');
+    store.recordTurn(turn({ seq: 1, saidAt: 1000 }));
+    store.recordTurn(turn({ seq: 2, saidAt: 3000 }));
+    store.recordTurn(turn({ seq: 3, saidAt: 2000 }));
+    // The same `saidAt` as seq 2, so the sequence number breaks the tie.
+    store.recordTurn(turn({ seq: 4, saidAt: 3000 }));
+
+    expect(store.listTurns().rows.map((row) => row.seq)).toEqual([4, 2, 3, 1]);
+    expect(store.listTurns().total).toBe(4);
+    expect(store.listTurns({ limit: 2 }).rows.map((row) => row.seq)).toEqual([4, 2]);
+    const page = store.listTurns({ limit: 2, offset: 2 });
+    expect(page.rows.map((row) => row.seq)).toEqual([3, 1]);
+    expect(page.total).toBe(4);
+    // `offset` pages the list rather than filtering it, so the total is the same
+    // on a page past the end.
+    expect(store.listTurns({ offset: 10 })).toEqual({ rows: [], total: 4 });
+  });
+
+  it('filters turns by outcome and by time', async () => {
+    const store = await openStore('turn-filter.db');
+    store.recordTurn(turn({ seq: 1, saidAt: 1000 }));
+    store.recordTurn(turn({ seq: 2, saidAt: 2000, outcome: 'timeout' }));
+    store.recordTurn(turn({ seq: 3, saidAt: 3000, outcome: 'silent' }));
+
+    expect(store.listTurns({ outcome: 'timeout' })).toEqual({
+      rows: [expect.objectContaining({ seq: 2 })],
+      total: 1,
+    });
+    expect(store.listTurns({ sinceMs: 2000 }).rows.map((row) => row.seq)).toEqual([3, 2]);
+    expect(store.listTurns({ outcome: 'ok', sinceMs: 2000 })).toEqual({ rows: [], total: 0 });
+    expect(store.listTurns({ outcome: 'ok', sinceMs: 1000 }).total).toBe(1);
+  });
+
+  it('counts turns and groups the outcomes', async () => {
+    const empty = await openStore('turn-stats-empty.db');
+    expect(empty.countTurns()).toBe(0);
+    expect(empty.stats()).toEqual({
+      records: 0,
+      turns: 0,
+      turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
+    });
+
+    const store = await openStore('turn-stats.db');
+    await store.record(record({ frameSeq: 1 }));
+    await store.record(record({ frameSeq: 2 }));
+    const outcomes: TurnOutcome[] = [
+      'ok',
+      'ok',
+      'silent',
+      'none',
+      'language-mismatch',
+      'too-much',
+      'timeout',
+      'error',
+    ];
+    outcomes.forEach((outcome, i) => store.recordTurn(turn({ seq: i + 1, outcome })));
+
+    expect(store.countTurns()).toBe(8);
+    expect(store.stats()).toEqual({
+      records: 2,
+      turns: 8,
+      turnOutcomes: { ok: 2, silent: 1, refused: 3, failed: 2 },
+    });
+  });
+
+  it('defaults to 2000 turns', async () => {
+    const store = await openStore('turn-default-cap.db');
+    expect(DEFAULT_MAX_TURNS).toBe(2000);
+    expect(store.countTurns()).toBe(0);
+  });
+});
+
+describeSqlite('turn retention and clearing', () => {
+  it('trims turns to maxTurns and leaves the frames alone', async () => {
+    const store = await openStore('turn-trim.db', { maxTurns: 3, maxRows: 50 });
+    await store.record(record({ frameSeq: 1 }));
+    await store.record(record({ frameSeq: 2 }));
+    for (const seq of [1, 2, 3, 4, 5]) {
+      store.recordTurn(turn({ seq, saidAt: 1_700_000_000_000 + seq * 1000 }));
+    }
+
+    expect(store.countTurns()).toBe(3);
+    expect(store.listTurns().rows.map((row) => row.seq)).toEqual([5, 4, 3]);
+    expect(await store.count()).toBe(2);
+  });
+
+  it('keeps turns through a frame trim', async () => {
+    const store = await openStore('frame-trim.db', { maxRows: 2, maxTurns: 50 });
+    store.recordTurn(turn({ seq: 1 }));
+    for (let i = 1; i <= 5; i++) await store.record(record({ frameSeq: i }));
+
+    expect(await store.count()).toBe(2);
+    expect(store.countTurns()).toBe(1);
+    expect(store.stats().turns).toBe(1);
+  });
+
+  it('clears turns without touching the frames', async () => {
+    const store = await openStore('turn-clear.db');
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+    store.recordTurn(turn({ seq: 2 }));
+
+    expect(store.clearTurns()).toEqual({ ok: true, removed: 2 });
+    expect(store.countTurns()).toBe(0);
+    expect(store.listTurns()).toEqual({ rows: [], total: 0 });
+    expect(await store.count()).toBe(1);
+    // An already empty table is not a failure.
+    expect(store.clearTurns()).toEqual({ ok: true, removed: 0 });
+  });
+
+  it('clears frames without touching the turns', async () => {
+    const store = await openStore('frame-clear.db');
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+    await store.clear();
+
+    expect(await store.count()).toBe(0);
+    expect(store.countTurns()).toBe(1);
+  });
+
+  it('clears both tables at once', async () => {
+    const store = await openStore('clear-all.db');
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+
+    expect(store.clearAll()).toBe(true);
+    expect(store.countTurns()).toBe(0);
+    expect(await store.count()).toBe(0);
+    expect(store.stats()).toEqual({
+      records: 0,
+      turns: 0,
+      turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
+    });
+  });
+});
+
+describeSqlite('turns after close', () => {
+  it('answers without throwing, where the frame methods throw', async () => {
+    const store = await openStore('turn-closed.db');
+    await store.record(record({ frameSeq: 1 }));
+    expect(store.recordTurn(turn({ seq: 1 }))).toBe(true);
+    store.close();
+
+    expect(store.recordTurn(turn({ seq: 2 }))).toBe(false);
+    expect(store.listTurns()).toEqual({ rows: [], total: 0 });
+    expect(store.countTurns()).toBe(0);
+    expect(store.stats()).toEqual({
+      records: 0,
+      turns: 0,
+      turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
+    });
+    expect(store.clearTurns()).toEqual({
+      ok: false,
+      error: 'history store is closed',
+      removed: 0,
+    });
+    expect(store.clearAll()).toBe(false);
+    await expect(store.count()).rejects.toThrow(/closed/);
+  });
+});
+
+describeSqlite('a file from before the turns table', () => {
+  it('opens it, keeps its frames, and gains the turns table', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const path = join(dir, 'v1.db');
+    const created = await openHistory({ path });
+    if ('failure' in created) throw new Error(`openHistory failed: ${created.failure.reason}`);
+    await created.store.record(record({ frameSeq: 1 }));
+    created.store.close();
+
+    // Put the file back the way the previous build left it.
+    const older = new DatabaseSync(path);
+    older.exec('DROP TABLE turns;\nPRAGMA user_version = 1;');
+    older.close();
+
+    const opened = await openHistory({ path });
+    if ('failure' in opened) throw new Error(`openHistory failed: ${opened.failure.reason}`);
+    const store = opened.store;
+    open.push(store);
+
+    expect(await store.count()).toBe(1);
+    expect(store.countTurns()).toBe(0);
+    expect(store.recordTurn(turn({ seq: 1 }))).toBe(true);
+    expect(store.countTurns()).toBe(1);
+    expect(await store.count()).toBe(1);
+
+    const file = new DatabaseSync(path);
+    expect(file.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    file.close();
   });
 });
