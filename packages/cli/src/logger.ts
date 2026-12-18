@@ -8,6 +8,7 @@
  */
 
 import {
+  logTimestamp,
   setLogSink,
   setLogLevel as setCoreLogLevel,
   type Level,
@@ -27,8 +28,7 @@ const levelColor: Record<Level, AnsiName> = {
 };
 
 function render(record: LogRecord): void {
-  const stamp = new Date().toISOString().slice(11, 23);
-  const head = `${paint('grey', stamp)} ${paint(levelColor[record.level], `[${record.ns}]`)}`;
+  const head = `${paint('grey', logTimestamp())} ${paint(levelColor[record.level], `[${record.ns}]`)}`;
   console.log(head, ...record.args);
 }
 

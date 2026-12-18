@@ -12,13 +12,21 @@ import { useState } from 'react';
 import { MODES, MODE_ORDER } from '@web3web4/privatic-core/modes';
 import type { HistoryDetailDto, HistoryEntryDto } from '../shared/protocol';
 import { fetchHistoryDetail } from './history-api';
-import { entryTime, fullTime, OUTCOME_OPTIONS, outcomeLabel, spokenTime } from './labels';
+import {
+  entryTime,
+  fullTime,
+  OUTCOME_OPTIONS,
+  outcomeLabel,
+  rowTextTag,
+  spokenTime,
+  type LanguageDirections,
+} from './labels';
 import { NO_FILTERS, useHistoryBrowser, type HistoryFilters } from './use-history';
 
 /** Same 16:9 thumb the HUD panel uses, so the two agree. */
 const THUMB_STYLE = { width: 148, height: 83 } as const;
 
-export function HistoryBrowser() {
+export function HistoryBrowser({ directions }: { directions: LanguageDirections }) {
   const [filters, setFilters] = useState<HistoryFilters>(NO_FILTERS);
   const { page, error, loading, pageNumber, pageTotal, canGoBack, canGoForward, next, previous } =
     useHistoryBrowser(filters);
@@ -72,7 +80,7 @@ export function HistoryBrowser() {
       {page && page.entries.length > 0 ? (
         <ul className="flex list-none flex-col gap-3 p-0">
           {page.entries.map((entry) => (
-            <HistoryRow key={entry.id} entry={entry} />
+            <HistoryRow key={entry.id} entry={entry} directions={directions} />
           ))}
         </ul>
       ) : null}
@@ -117,7 +125,13 @@ function FilterSelect({
   );
 }
 
-function HistoryRow({ entry }: { entry: HistoryEntryDto }) {
+function HistoryRow({
+  entry,
+  directions,
+}: {
+  entry: HistoryEntryDto;
+  directions: LanguageDirections;
+}) {
   const [detail, setDetail] = useState<HistoryDetailDto | string | null>(null);
 
   // The prompts are the heaviest columns in the file, so they load when the row
@@ -144,7 +158,10 @@ function HistoryRow({ entry }: { entry: HistoryEntryDto }) {
               {entry.question ? <span className="italic">“{entry.question}”</span> : null}
               <span className="ml-auto font-mono text-[0.85rem]">#{entry.id}</span>
             </p>
-            <p className="mt-2 mb-0 text-[1.1rem] leading-[1.4] break-words">
+            <p
+              className="mt-2 mb-0 text-[1.1rem] leading-[1.4] break-words"
+              {...rowTextTag(entry.language, directions)}
+            >
               {entry.text || entry.error || outcomeLabel(entry.outcome)}
             </p>
             <p className="mt-1 mb-0 text-[0.9rem] text-muted">

@@ -1005,7 +1005,7 @@ export function helpText(): string {
     '',
     'USAGE',
     '  pnpm start -- [options]',
-    '  pnpm demo | pnpm once | pnpm doctor | pnpm devices   (pre-set flags)',
+    '  pnpm demo | pnpm once | pnpm check | pnpm devices   (pre-set flags)',
     '',
   ];
   for (const sec of HELP_SECTIONS) {

@@ -7,6 +7,7 @@ import {
   addLogSecret,
   clearLogSecrets,
   createLogger,
+  logTimestamp,
   setLogSink,
   type LogRecord,
   type LogSink,
@@ -56,5 +57,41 @@ describe('log secrets', () => {
     clearLogSecrets();
     createLogger('vision').warn('one-time-token');
     expect(records[0]?.args).toEqual(['one-time-token']);
+  });
+});
+
+/**
+ * The stamp is what a person compares with the clock on the wall, so it is
+ * local time. These set `TZ` instead of assuming the machine's zone.
+ */
+describe('log timestamp', () => {
+  const originalZone = process.env.TZ;
+
+  afterEach(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+
+  it('is HH:MM:SS.mmm with zero padding', () => {
+    process.env.TZ = 'UTC';
+    expect(logTimestamp(new Date(2026, 5, 1, 7, 5, 3, 42))).toBe('07:05:03.042');
+    expect(logTimestamp(new Date(2026, 5, 1, 23, 59, 59, 999))).toBe('23:59:59.999');
+  });
+
+  it('follows the process time zone', () => {
+    // One instant, two zones: the wall clock differs, the stamp must too.
+    const instant = new Date('2026-06-01T00:00:00.500Z');
+    process.env.TZ = 'UTC';
+    const utc = logTimestamp(instant);
+    process.env.TZ = 'Asia/Riyadh';
+    expect(logTimestamp(instant)).toBe('03:00:00.500');
+    process.env.TZ = 'America/Los_Angeles';
+    expect(logTimestamp(instant)).toBe('17:00:00.500');
+    expect(utc).toBe('00:00:00.500');
+  });
+
+  it('stamps the current time when given no date', () => {
+    process.env.TZ = 'UTC';
+    expect(logTimestamp()).toMatch(/^\d{2}:\d{2}:\d{2}\.\d{3}$/);
   });
 });

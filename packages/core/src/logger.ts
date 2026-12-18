@@ -52,9 +52,24 @@ export function setLogSink(next: LogSink | null): LogSink | null {
   return prev;
 }
 
+/**
+ * `HH:MM:SS.mmm` on the machine's wall clock.
+ *
+ * A stamp people actually read, so it is local time: the HUD, the record and
+ * a phone's clock all read local, and a log line in UTC is off by hours with
+ * nothing on it to say so. Hosts render their own lines with this so every
+ * stamp in one run agrees.
+ */
+export function logTimestamp(now: Date = new Date()): string {
+  const pad = (n: number, width = 2): string => String(n).padStart(width, '0');
+  return (
+    `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}` +
+    `.${pad(now.getMilliseconds(), 3)}`
+  );
+}
+
 function consoleSink(record: LogRecord): void {
-  const stamp = new Date().toISOString().slice(11, 23);
-  console.log(`${stamp} [${record.level}] [${record.ns}]`, ...record.args);
+  console.log(`${logTimestamp()} [${record.level}] [${record.ns}]`, ...record.args);
 }
 
 /**

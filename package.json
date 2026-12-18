@@ -2,7 +2,7 @@
   "name": "privatic-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Monorepo for Privatic AI — private, on-device assistive vision by Web3Web4",
+  "description": "Monorepo for Privatic AI \u2014 private, on-device assistive vision by Web3Web4",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=20.9.0"
@@ -21,7 +21,7 @@
     "demo": "pnpm --filter privaticai demo",
     "start": "pnpm --filter privaticai start",
     "once": "pnpm --filter privaticai once",
-    "doctor": "pnpm --filter privaticai run doctor",
+    "check": "pnpm --filter privaticai run check",
     "devices": "pnpm --filter privaticai devices",
     "web": "pnpm --filter @web3web4/privatic-web dev",
     "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist"

@@ -10,6 +10,7 @@
 
 import { AppShell } from '../app-shell';
 import { HistoryBrowser } from '../history-browser';
+import { languageDirections } from '../labels';
 import { RecordCard } from '../settings-cards';
 import { useSources } from '../use-sources';
 import { useHud } from '../use-hud';
@@ -21,7 +22,7 @@ export function RecordBoard() {
   return (
     <AppShell hud={hud}>
       <RecordCard hud={hud} sources={sources} />
-      <HistoryBrowser />
+      <HistoryBrowser directions={languageDirections(hud.languageChoices)} />
     </AppShell>
   );
 }

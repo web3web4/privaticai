@@ -269,7 +269,7 @@ export const MODES: Record<AssistMode, ModeSpec> = {
   },
   hazard: {
     key: 'h',
-    hint: 'urgent obstacle warnings only',
+    hint: 'urgent obstacle warnings only; an identical warning is not repeated',
     label: 'Hazards',
     canBeSilent: true,
     prunable: false,

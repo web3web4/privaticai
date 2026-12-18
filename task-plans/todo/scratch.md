@@ -3,22 +3,16 @@
 Small things noticed while working in the repo; each is independent and can be
 picked up separately.
 
-- The `pnpm doctor` name collision is documented in `README.md` and `AGENTS.md`,
-  so two places have to keep saying "use `run`". Renaming the root script (e.g.
-  `check`) would delete the caveat instead of repeating it. `pnpm run doctor`
-  verified working 2026-11-27.
 - The availability evidence in `docs/archive/NAMING.md` is always a snapshot.
   It was re-run 2026-12-06, and `PrivaticAI.com` / `PrivaticEye.com` were
   ordered the same day; ownership itself is recorded in `docs/BRANDING.md` →
   Domains. Re-run the appendix before acting on any other name, and record new
   results there rather than in the live brand doc.
-- `--min-speech-gap <ms>` flag. `minSpeechGapMs` (2500) is config/env only; one
-  row in the `FLAGS` table in `packages/cli/src/config.ts` brings the help text
-  and validation for free. Keep D8 semantics — the throttle runs before
-  recording.
-- `--help` note for hazard dedup. Hazard sentences are suppressed only on exact
-  repeats (D6), and the mode's help text does not say so. A user who never hears
-  the same warning twice needs to know that is intended, not broken.
+- `--min-speech-gap <ms>` flag stays out. `minSpeechGapMs` (2500) is config/env only and
+  `docs/DESIGN-DECISIONS.md` D8 records the absence as deliberate — an adaptive gap belongs in code,
+  not in a flag. So the two repeat guards are not symmetric: a terminal run whose `.env.local` is
+  unset has the repeat guard but no gap guard, while the web `/voice` page can turn the gap on. A CLI
+  run that wants both sets `PRIVATIC_MIN_SPEECH_GAP_MS`.
 - `--save-frames` is unbounded if left running: every analysed frame is written
   to `--save-frames <dir>` and nothing trims the directory. A cap (keep the
   newest N, or a size budget) is a small change in `directoryFrameSink`.
@@ -75,9 +69,6 @@ picked up separately.
   private address. `next start` has no TLS flags — `--experimental-https*` belong
   to `next dev` — so a trusted local CA or `tailscale serve` is the way to give a
   phone a certificate it accepts.
-- Two stray files are **tracked in git** at the repo root: `docs/VERIFICATION.md.bak`,
-  a stale copy of a live doc, and `tmp-block.ts`, which nothing imports. Both need
-  `git rm`, not just a delete; check with `git ls-files | grep -E '\.bak$|^tmp-block\.ts$'`.
 - `README.md` section 2 lists the packages in a table (core / cli / web) and
   mentions `packages/history` only in the layout tree and the import rules.
   A fourth table row would make the record easier to find from the top of the
@@ -105,16 +96,6 @@ picked up separately.
   fresh boot could not be started beside the running one, and restarting
   someone else's server is not a smoke test. Rule out a stale dev server first
   whenever a method "is not a function" only over HTTP.
-- `pnpm format:check` fails on `apps/web/src/server/http.ts` and
-  `packages/core/src/pipeline/engine.ts`: multi-line ternaries that prettier
-  wants re-wrapped. Cosmetic, one `pnpm format` away, but it is the gate that
-  CI runs on every push.
-- `next start` in `apps/web` fails with `Could not find a production build in
-the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
-  dev tree in `.next/dev` beside `.next/build`, and a dev server never writes
-  `BUILD_ID`. Verified by starting it on a spare port. Any check that assumes
-  `next start` works needs a green `pnpm --filter @web3web4/privatic-web build`
-  first, which today the `StatsDto.runtime` type errors block.
 - Smoke-tested 2026-12-08: the CLI flag parser is stricter than it looks.
   `--history` (a near-miss for `--history-db`) and `--bogus-flag` behave
   identically — `Unknown option "--x"` on stderr, exit 2, full help on stdout.
@@ -128,12 +109,6 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   question: `POST /api/show` reports a projector (`mmproj`) for the multimodal
   models. Marking the list with that signal would stop the trap before it is
   stepped in. `gemma3:1b` is the trap on this machine.
-- `next dev` writes `apps/web/AGENTS.md` into the source tree on every start
-  (`next/dist/server/lib/generate-agent-files.js`). It is untracked and not
-  gitignored, so it is permanent `git status` noise. `agentRules: false` in
-  `next.config.ts` switches the generator off; the alternative is to commit the
-  file. Decided alongside the fix in
-  `analysis/2026-12-07-2318-web-dev-warnings-and-flicker.md`.
 - `apps/web/.next/dev/logs/next-development.log` is not rotated and reached
   1.3 GB in one dev session. It is inside the gitignored `.next/`, so it only
   costs disk, but a dev loop turns it into a large file quickly. Check the size
@@ -229,12 +204,12 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   zero-shift version means putting the dimensions on the frame event and through
   `FrameJpeg` into `apps/web/src/shared/protocol.ts`. Only worth it if a user
   switches source often.
-- 2026-12-09: the page's own language never changes. `/voice` writes the answer
-  language and `CaptionCard` puts `lang` and `dir` on the live region, but
-  `document.documentElement.lang` stays `en`, so a screen reader reads the nav
-  rail, the rail labels and every other label in the wrong language. `layout.tsx`
-  renders `<html lang="en">` and nothing updates it. A runtime switch needs the
-  language in the SSE state and one effect in the shell.
+- 2026-12-09: the page's own language never changes, and that part is correct. `layout.tsx` renders
+  `<html lang="en">` and the page has no localization — the nav rail, the headings, the buttons and
+  the status line are English whatever `/voice` stores. What does change is whose language the model
+  answers in, so a record row shows text in `HistoryEntryDto.language` inside an English page. The
+  sentence carries the tag, not the document: `rowTextTag()` in `apps/web/src/components/labels.ts`
+  puts `lang`/`dir` on each row's sentence from the language the build offers.
 - 2026-12-10: no Reconnect in the browser. `use-hud.ts` opens one
   `EventSource('/api/events')` and trusts the browser to retry, so after a long
   enough outage the stream sits `CLOSED` and the page keeps saying "retrying…"
@@ -281,12 +256,6 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   pointer, and the app consumes key events only. If a pointer ring ever matters, the
   answer is a `FrameSource`-shaped input adapter, not a `RemoteMap`: a pointer has no
   codes to bind.
-- **The `--plain` clock is UTC.** `packages/core/src/logger.ts` and
-  `packages/cli/src/logger.ts` stamp lines with `toISOString()`, while the HUD prints
-  `toLocaleTimeString()` in the machine's zone. A run at 21:17 `+01:00` logs `20:17`, so
-  comparing a log line with a wall clock or with a `script`-captured HUD line is off by
-  the zone. A stamp that carries its own offset (or local time everywhere) settles it.
-
 - **R1 pairs vs iCade: two pairs disagree — possible dead buttons.** The user reports the
   R1 keyboard mode is the ION iCade protocol (press letter / release letter). Eight of the
   ten pairs in `R1_KEYS` (`packages/remote/src/profiles.ts`) and `docs/RING-MAP.md` match
@@ -306,18 +275,6 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   `task-plans/done/analysis/2026-12-10-2312-patentability-of-staged-changes.md`
   ("Resume here"); filing drafts in the local, untracked `epo-filing/`.
 
-- **`POST /api/command` has no same-origin check.** `sameOrigin()` exists in
-  `apps/web/src/server/http.ts` and only `/api/talk` calls it, because that route reads a
-  multipart body itself and never goes through `readJson()`. `readJson()` parses whatever
-  arrives and ignores `content-type`, so a page a blind user happens to have open can
-  submit a plain HTML `<form enctype="text/plain">` at `http://localhost:3000/api/command`
-  with `{"type":"record","on":true}` as its body: a safelisted content type means no
-  preflight, and the route has no origin rule to fail. A foreign page cannot read the
-  response (no CORS headers), so this is a write-only hole — it can start the camera,
-  change the model, or clear the record. Fix: the same `sameOrigin(req)` guard at the top
-  of the route, plus one test per mutating route; `apps/web/test/talk-routes.test.ts`
-  already holds the shape for a 403.
-
 - **The web host has no DOM test environment.** `apps/web/vitest.config.ts` runs
   `environment: 'node'` over `test/**/*.test.ts`, so nothing in `components/` that needs a DOM
   can be tested: today that is `use-talk.ts` (permission prompt, the level gate, the three
@@ -328,20 +285,6 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   `test.environmentMatch` so server tests stay in node and `test/dom/**` runs in jsdom, and
   drive the recorder against a fake `navigator.mediaDevices`, `MediaRecorder` and
   `AudioContext`. Say the two dev dependencies out loud when it is done.
-
-- **`/api/talk` caps the recording after it has read all of it.** `MAX_AUDIO_BYTES` is checked
-  on the parsed `audio` part in `apps/web/src/app/api/talk/route.ts`, so `req.formData()`
-  buffers the whole body before the 413. The cap stops a stranger spending the models; it does
-  not stop a stranger filling the memory. Fix: refuse on `content-length` before the body is
-  read, and keep the parsed-size check for a request that does not send one.
-
-- **A refused command answers `500`.** `applyCommand()` reports a refusal by throwing, so
-  `PRIVATIC_TALK=0`, an equal language pair, and "recording is off, so there is nothing to
-  erase" all arrive as `serverError()`. That is the host's existing pattern for every refused
-  command (`session.ts` uses it for reset, talk and erase), and the message is honest, but a
-  policy refusal with a server-error status makes any client that branches on the status
-  branch wrongly. Fix: a `RefusedError` (or a `{ refused }` return) mapped to `400`/`409` in
-  `POST /api/command`, applied to every command at once — one change, not one per refusal.
 
 - **The status line reserves no height, so every page load jumps.** The served header
   contains two chips (`Engine`, `Link`); the hydrated one contains nine. The header grows from

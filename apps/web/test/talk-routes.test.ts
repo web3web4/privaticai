@@ -118,6 +118,34 @@ describe('POST /api/talk', () => {
     expect(session.talkTurn).not.toHaveBeenCalled();
   });
 
+  it('refuses an oversized body on its declared length, before parsing it', async () => {
+    // The header is a lie here on purpose: the point is that the body is never
+    // read. formData() buffers everything it is given, so this is the only check
+    // that stops a huge upload from being buffered first and refused second.
+    const res = await POST(
+      new Request(`${HERE}/api/talk`, {
+        method: 'POST',
+        body: 'small',
+        headers: { 'content-length': String(8 * 1024 * 1024) },
+      }),
+    );
+    expect(res.status).toBe(413);
+    expect(session.talkTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not read a malformed content-length as an enormous one', async () => {
+    const form = new FormData();
+    form.append('text', 'Where is the door?');
+    const res = await POST(
+      new Request(`${HERE}/api/talk`, {
+        method: 'POST',
+        body: form,
+        headers: { 'content-length': 'unknown' },
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
   it('answers a body that is not multipart at all with the same 400', async () => {
     const res = await POST(
       new Request(`${HERE}/api/talk`, { method: 'POST', body: 'where is the door' }),

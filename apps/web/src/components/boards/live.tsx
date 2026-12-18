@@ -21,11 +21,11 @@ import { PitchStrip } from '../pitch-strip';
 import { RingPad } from '../ring-pad';
 import { Section } from '../ui';
 import { useHud } from '../use-hud';
-import { rtlLanguages } from '../labels';
+import { languageDirections } from '../labels';
 
 export function LiveBoard() {
   const hud = useHud();
-  const rtl = rtlLanguages(hud.languageChoices);
+  const directions = languageDirections(hud.languageChoices);
 
   return (
     <AppShell hud={hud}>
@@ -65,7 +65,7 @@ export function LiveBoard() {
                 </Link>
               }
             >
-              <ExchangeCard turn={hud.lastTurn} rtl={rtl} />
+              <ExchangeCard turn={hud.lastTurn} directions={directions} />
             </Section>
           )}
         </div>
@@ -86,7 +86,7 @@ export function LiveBoard() {
         onMic={hud.toggleMic}
       />
 
-      <HistoryPanel stored={hud.stats?.stored ?? null} />
+      <HistoryPanel stored={hud.stats?.stored ?? null} directions={directions} />
     </AppShell>
   );
 }

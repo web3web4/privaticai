@@ -9,14 +9,20 @@
 
 import Link from 'next/link';
 import type { HistoryEntryDto } from '../shared/protocol';
-import { entryTime, outcomeLabel } from './labels';
+import { entryTime, outcomeLabel, rowTextTag, type LanguageDirections } from './labels';
 import { Section } from './ui';
 import { useRecentHistory } from './use-history';
 
 /** Same 16:9 thumb the full page uses, so the two agree. */
 const THUMB_STYLE = { width: 148, height: 83 } as const;
 
-export function HistoryPanel({ stored }: { stored: number | null }) {
+export function HistoryPanel({
+  stored,
+  directions,
+}: {
+  stored: number | null;
+  directions: LanguageDirections;
+}) {
   const { entries, error, loaded } = useRecentHistory(stored);
   const newest = entries[0];
   const older = entries.slice(1);
@@ -54,8 +60,8 @@ export function HistoryPanel({ stored }: { stored: number | null }) {
         </p>
       ) : (
         <>
-          <NewestRow entry={newest} />
-          {older.length > 0 ? <OlderRows entries={older} /> : null}
+          <NewestRow entry={newest} directions={directions} />
+          {older.length > 0 ? <OlderRows entries={older} directions={directions} /> : null}
         </>
       )}
     </Section>
@@ -63,7 +69,13 @@ export function HistoryPanel({ stored }: { stored: number | null }) {
 }
 
 /** The last picture processed, shown at full size with its words. */
-function NewestRow({ entry }: { entry: HistoryEntryDto }) {
+function NewestRow({
+  entry,
+  directions,
+}: {
+  entry: HistoryEntryDto;
+  directions: LanguageDirections;
+}) {
   return (
     <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row">
       <HistoryImage entry={entry} />
@@ -72,7 +84,10 @@ function NewestRow({ entry }: { entry: HistoryEntryDto }) {
         {/* Not a live region: this row is the sentence the caption just
             announced, and a second region would have the screen reader say it
             twice. */}
-        <p className="mt-2 text-[1.15rem] leading-[1.4] break-words">
+        <p
+          className="mt-2 text-[1.15rem] leading-[1.4] break-words"
+          {...rowTextTag(entry.language, directions)}
+        >
           {entry.text || entry.error || outcomeLabel(entry.outcome)}
         </p>
       </div>
@@ -81,7 +96,13 @@ function NewestRow({ entry }: { entry: HistoryEntryDto }) {
 }
 
 /** Everything before the newest row: thumbnail, one line of text each. */
-function OlderRows({ entries }: { entries: HistoryEntryDto[] }) {
+function OlderRows({
+  entries,
+  directions,
+}: {
+  entries: HistoryEntryDto[];
+  directions: LanguageDirections;
+}) {
   return (
     <ul className="mt-1 flex list-none flex-col gap-1 p-0">
       {entries.map((entry) => (
@@ -92,7 +113,10 @@ function OlderRows({ entries }: { entries: HistoryEntryDto[] }) {
           <HistoryImage entry={entry} />
           <div className="min-w-0 flex-1">
             <RowMeta entry={entry} />
-            <p className="mt-1 text-[1.05rem] leading-[1.35] break-words [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [overflow:hidden]">
+            <p
+              className="mt-1 text-[1.05rem] leading-[1.35] break-words [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [overflow:hidden]"
+              {...rowTextTag(entry.language, directions)}
+            >
               {entry.text || entry.error || outcomeLabel(entry.outcome)}
             </p>
           </div>

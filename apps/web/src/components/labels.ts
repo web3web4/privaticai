@@ -78,14 +78,14 @@ export function turnOutcomeLabel(outcome: string): string {
  * The second line is missing when nothing came back, and then nothing is claimed:
  * no line is invented for the language the answer did not arrive in.
  */
-export function turnLines(turn: ConversationTurn, rightToLeft: RtlSet): TurnLine[] {
+export function turnLines(turn: ConversationTurn, directions: LanguageDirections): TurnLine[] {
   const lines: TurnLine[] = [];
   if (turn.text.trim()) {
     lines.push({
       language: turn.heard,
       text: turn.text,
       role: 'said',
-      dir: rightToLeft.has(turn.heard) ? 'rtl' : 'ltr',
+      dir: directions.get(turn.heard) ?? 'ltr',
     });
   }
   if (turn.translation?.trim()) {
@@ -93,21 +93,46 @@ export function turnLines(turn: ConversationTurn, rightToLeft: RtlSet): TurnLine
       language: turn.answer,
       text: turn.translation,
       role: 'means',
-      dir: rightToLeft.has(turn.answer) ? 'rtl' : 'ltr',
+      dir: directions.get(turn.answer) ?? 'ltr',
     });
   }
   return lines;
 }
 
-export type RtlSet = ReadonlySet<SpokenLanguage>;
+export type TextDirection = 'rtl' | 'ltr';
 
 /**
- * Which of the server's languages read right to left. The table is the server's
- * because it is the same one the caption card uses; a second list here would be a
- * second answer to the same question.
+ * Which way each language the server offered is written.
+ *
+ * The table is the server's because it is the same one the caption card follows;
+ * a second list here would be a second answer to the same question. A stored row
+ * carries only a language code, so the record pages need the direction of a
+ * language the live HUD is not speaking right now — which is every row written
+ * before the last switch. Codes the server did not offer are absent.
  */
-export function rtlLanguages(choices: readonly { code: SpokenLanguage; rtl: boolean }[]): RtlSet {
-  return new Set(choices.filter((option) => option.rtl).map((option) => option.code));
+export type LanguageDirections = ReadonlyMap<string, TextDirection>;
+
+export function languageDirections(
+  choices: readonly { code: SpokenLanguage; rtl: boolean }[],
+): LanguageDirections {
+  return new Map(choices.map((option) => [option.code, option.rtl ? 'rtl' : 'ltr']));
+}
+
+/**
+ * How a stored sentence must be tagged so a screen reader reads it in the
+ * language it was written in.
+ *
+ * The page around it is English, so the tag belongs on the row and not on the
+ * document. A row whose language this build does not offer — one written by an
+ * older file, or an empty field — is left untagged, which is how such a row
+ * reads today; a wrong direction is worse than none.
+ */
+export function rowTextTag(
+  language: string,
+  directions: LanguageDirections,
+): { lang: string; dir: TextDirection } | Record<string, never> {
+  const dir = directions.get(language);
+  return dir ? { lang: language, dir } : {};
 }
 
 export interface TurnLine {
@@ -115,7 +140,7 @@ export interface TurnLine {
   text: string;
   role: 'said' | 'means';
   /** Which way this line is written, so a mixed exchange is legible both ways. */
-  dir: 'rtl' | 'ltr';
+  dir: TextDirection;
 }
 
 /**

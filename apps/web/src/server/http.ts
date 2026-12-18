@@ -6,6 +6,7 @@
  * JSON with an honest status code.
  */
 import { z } from 'zod';
+import { isRefusal } from './errors';
 import { getSession } from './session';
 import { WEB_SOURCE_KINDS } from '../shared/protocol';
 import {
@@ -46,6 +47,17 @@ export function badRequest(message: string): Response {
 export function serverError(err: unknown): Response {
   const message = err instanceof Error ? err.message : String(err);
   return json({ error: message }, { status: 500 });
+}
+
+/**
+ * Turn a thrown value into the status that describes it: 409 when the session
+ * refused on purpose — the request is fine and the server's state is not — and
+ * 500 when something actually broke. Both carry the message, because the HUD
+ * shows whatever comes back and "the server broke" is never the useful answer.
+ */
+export function errorResponse(err: unknown): Response {
+  if (isRefusal(err)) return json({ error: err.message }, { status: 409 });
+  return serverError(err);
 }
 
 /** Parse a JSON body without throwing on malformed input. */
@@ -405,6 +417,11 @@ export function sameOrigin(req: Request): boolean {
   } catch {
     return false;
   }
+}
+
+/** The answer both write routes give for a request that came from another site. */
+export function crossOrigin(): Response {
+  return json({ error: 'This request did not come from this page.' }, { status: 403 });
 }
 
 /**

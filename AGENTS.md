@@ -168,14 +168,12 @@ node .agents/skills/task-plans/scripts/plans.mjs check   # task-plans artifacts 
 
 Environment loading follows the org `dotenv-cli` standard: the host scripts load a single root `.env.local` (shell env wins; missing file is fine). Root `.env.example` documents every variable.
 
-Environment self-check (ffmpeg + Ollama + vision model + devices + TTS). Use `run`:
+Environment self-check (ffmpeg + Ollama + vision model + devices + TTS):
 
 ```sh
-pnpm run doctor    # or: node packages/cli/dist/main.js --doctor
+pnpm check         # or: node packages/cli/dist/main.js --doctor
 ```
 
-> **Name collision:** bare `pnpm doctor` invokes pnpm's own built-in command and never reaches the script. The root `doctor` script is written `pnpm --filter privaticai run doctor` so that `pnpm run doctor` works; the scoped form works too.
->
 > **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in `.github/workflows/ci.yml`, and `.github/workflows/standards.yml` runs the vendored-skills drift check, the AGENTS.md structure check, markdownlint, `actionlint` and the task-plans `check` — on every push to `main` and every pull request.
 
 Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`.
@@ -228,7 +226,7 @@ silently, a camera that stays busy, a host contract that bites — are in
 - A background health check fires when the first tab subscribes, so "last event" assertions in web tests need a `settle()` tick first (`apps/web/test/session.test.ts`).
 - `apps/web/src/instrumentation.ts` must load `./server/shutdown` with a dynamic `await import()` inside `register()`. A static import is compiled for the Edge runtime too, which drags the Node-only engine into that graph: the terminal fills with Edge-runtime warnings and the dev server loops on Turbopack `restart` updates, so the page reloads several times a second. Check with `grep -c 'Compiled in' apps/web/.next/dev/logs/next-development.log` over 15 idle seconds — it must not grow.
 - `pnpm start` at the repo root starts the **CLI**, not the web app — it takes the camera and the terminal. The web host is `pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start`; `pnpm web` is its dev server.
-- pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig` filters it. `pnpm exec privatic` does not work (the bin is not linked at the root), and neither does `pnpm --filter privaticai exec privatic` — use the root scripts or `node packages/cli/dist/main.js`. The same name-shadowing rule is why bare `pnpm doctor` never reaches the script — always `pnpm run doctor`.
+- pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig` filters it. `pnpm exec privatic` does not work (the bin is not linked at the root), and neither does `pnpm --filter privaticai exec privatic` — use the root scripts or `node packages/cli/dist/main.js`.
 
 ## Documentation Map
 

@@ -10,11 +10,17 @@
  * sentence nobody spoke, which is the one thing this page must never suggest.
  */
 import type { ConversationTurn } from '@web3web4/privatic-core/types';
-import { clockTime, turnLines, turnOutcomeLabel, type RtlSet } from './labels';
+import { clockTime, turnLines, turnOutcomeLabel, type LanguageDirections } from './labels';
 import { Pill } from './ui';
 
-export function ExchangeCard({ turn, rtl }: { turn: ConversationTurn; rtl: RtlSet }) {
-  const lines = turnLines(turn, rtl);
+export function ExchangeCard({
+  turn,
+  directions,
+}: {
+  turn: ConversationTurn;
+  directions: LanguageDirections;
+}) {
+  const lines = turnLines(turn, directions);
 
   return (
     <article className="rounded-card border border-line bg-bg p-[0.9rem]">

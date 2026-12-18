@@ -49,13 +49,13 @@ capture) and [Ollama](https://ollama.com) (vision model), both local.
 corepack enable                    # gets pnpm 10 from "packageManager"
 pnpm install                       # workspace install, once
 pnpm build                         # core -> dist/, cli -> dist/, web -> .next/
-pnpm run doctor                    # ffmpeg + Ollama + vision model + devices + TTS
+pnpm check                         # ffmpeg + Ollama + vision model + devices + TTS
 pnpm demo                          # synthetic frames: no camera, no permissions
 ```
 
-`pnpm run doctor` prints `✓` for each passing check (ffmpeg, capture format,
+`pnpm check` prints `✓` for each passing check (ffmpeg, capture format,
 capture devices, Ollama, vision model, text-to-speech) and a suggested fix
-below each `✗`. (Use `run`: bare `pnpm doctor` is pnpm's own built-in command.)
+below each `✗`.
 
 **Then, with a real camera:**
 
@@ -141,7 +141,7 @@ these tables is ignored.
 
 Both hosts load a single root `.env.local` through `dotenv-cli`
 (`dotenv -e ../../.env.local` in the host wrapper scripts — the root
-`demo`/`start`/`once`/`doctor`/`devices` scripts stay unwrapped because
+`demo`/`start`/`once`/`check`/`devices` scripts stay unwrapped because
 `pnpm run <script> -- --flag` injects a literal `--`). A real shell
 environment always wins over the file, and a missing file is tolerated.
 [`.env.example`](.env.example) documents every variable and its scope.
@@ -466,7 +466,7 @@ per tab and kept in that tab only.
 
 ```bash
 node packages/cli/dist/main.js --settings-clear         # forget every stored setting
-PRIVATIC_SETTINGS=0 pnpm run doctor                     # one run on the environment alone
+PRIVATIC_SETTINGS=0 pnpm check                          # one run on the environment alone
 PRIVATIC_SETTINGS_DB=/tmp/try.db pnpm web               # a different file
 ```
 
@@ -490,7 +490,7 @@ environment, which is the way to test a flag without undoing your setup.
 │   │   │   ├── sources/        webcam · file · demo + ffmpeg helpers
 │   │   │   ├── vision/         ollama client, prompts, output sanitiser
 │   │   │   ├── pipeline/       engine loop, dedup, hazard wording
-│   │   │   ├── tools/          checkEnvironment() — what `pnpm run doctor` runs
+│   │   │   ├── tools/          checkEnvironment() — what `pnpm check` runs
 │   │   │   └── audio/          OS speech engines + spoken-language table
 │   │   └── test/               vitest suite
 │   ├── history/               @web3web4/privatic-history — SQLite record of analysed frames
@@ -681,18 +681,18 @@ new host needs no config parser.
 
 Root (workspace):
 
-| Command                                                                       | Effect                                                                                                 |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`                                                                    | watch mode for every package (turbo `--parallel`)                                                      |
-| `pnpm build`                                                                  | compile core, history, settings, CLI, then `next build`                                                |
-| `pnpm typecheck`                                                              | all packages, including tests and `next-env.d.ts`                                                      |
-| `pnpm test`                                                                   | vitest across the six packages                                                                         |
-| `pnpm lint` / `pnpm lint:fix`                                                 | ESLint (flat config at the repo root) over the whole workspace                                         |
-| `pnpm format` / `pnpm format:check`                                           | Prettier write / check                                                                                 |
-| `pnpm lint:md`                                                                | markdownlint over every tracked Markdown file                                                          |
-| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm run doctor` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …` (doctor needs `run` — bare `pnpm doctor` is pnpm's built-in) |
-| `pnpm web`                                                                    | `next dev` for the web app                                                                             |
-| `pnpm clean`                                                                  | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`)                               |
+| Command                                                                  | Effect                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `pnpm dev`                                                               | watch mode for every package (turbo `--parallel`)                        |
+| `pnpm build`                                                             | compile core, history, settings, CLI, then `next build`                  |
+| `pnpm typecheck`                                                         | all packages, including tests and `next-env.d.ts`                        |
+| `pnpm test`                                                              | vitest across the six packages                                           |
+| `pnpm lint` / `pnpm lint:fix`                                            | ESLint (flat config at the repo root) over the whole workspace           |
+| `pnpm format` / `pnpm format:check`                                      | Prettier write / check                                                   |
+| `pnpm lint:md`                                                           | markdownlint over every tracked Markdown file                            |
+| `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm check` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …`                                |
+| `pnpm web`                                                               | `next dev` for the web app                                               |
+| `pnpm clean`                                                             | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
 
 Fast self-test of the pipeline without a camera or speakers — used constantly
 during development:
@@ -723,23 +723,23 @@ work is limited to the two small interfaces plus UI.
 
 ## 7. Troubleshooting
 
-| Symptom                                              | Cause & fix                                                                                                                              |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Ollama is not running at http://127.0.0.1:11434`    | start Ollama (`ollama serve`), then `pnpm run doctor`                                                                                    |
-| `Model "X" cannot read images`                       | pull the default: `ollama pull qwen3-vl:2b-instruct`                                                                                     |
-| `No frames arrived` (webcam)                         | wrong index → `pnpm devices`; macOS camera permission for your terminal app                                                              |
-| Speech silent                                        | `pnpm run doctor` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision        |
-| Model replies with a chain of thought                | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4                        |
-| Every frame reads identical                          | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard                                    |
-| `Unknown option "--"`                                | you passed flags without `run` + `--`; use `pnpm run start -- --once`                                                                    |
-| Web page shows "waiting for the first frame" forever | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm run doctor`                         |
-| Web captions appear but the browser is silent        | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                               |
-| It speaks the wrong language, or stays silent        | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`               |
-| Arabic comes out with few or no vowel marks          | `pnpm run doctor` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm` |
-| An Arabic sentence loses a phrase                    | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                                   |
-| Camera still held after `Ctrl-C` on `pnpm web`       | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                      |
-| The next run hangs silently                          | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                        |
-| A `pnpm web` page reloads itself nonstop             | a Next 16.4.x dev-cache bug: keep `turbopackFileSystemCacheForDev: false` in `apps/web/next.config.ts`, or delete `apps/web/.next`       |
+| Symptom                                              | Cause & fix                                                                                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Ollama is not running at http://127.0.0.1:11434`    | start Ollama (`ollama serve`), then `pnpm check`                                                                                    |
+| `Model "X" cannot read images`                       | pull the default: `ollama pull qwen3-vl:2b-instruct`                                                                                |
+| `No frames arrived` (webcam)                         | wrong index → `pnpm devices`; macOS camera permission for your terminal app                                                         |
+| Speech silent                                        | `pnpm check` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision        |
+| Model replies with a chain of thought                | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4                   |
+| Every frame reads identical                          | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard                               |
+| `Unknown option "--"`                                | you passed flags without `run` + `--`; use `pnpm run start -- --once`                                                               |
+| Web page shows "waiting for the first frame" forever | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm check`                         |
+| Web captions appear but the browser is silent        | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                          |
+| It speaks the wrong language, or stays silent        | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`          |
+| Arabic comes out with few or no vowel marks          | `pnpm check` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm` |
+| An Arabic sentence loses a phrase                    | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                              |
+| Camera still held after `Ctrl-C` on `pnpm web`       | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                 |
+| The next run hangs silently                          | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                   |
+| A `pnpm web` page reloads itself nonstop             | a Next 16.4.x dev-cache bug: keep `turbopackFileSystemCacheForDev: false` in `apps/web/next.config.ts`, or delete `apps/web/.next`  |
 
 ## 8. Documentation map
 

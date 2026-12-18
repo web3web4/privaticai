@@ -67,6 +67,7 @@ import {
   type StoredSettings,
 } from '@web3web4/privatic-settings';
 import { protectToken } from './connection';
+import { RefusedError } from './errors';
 import { getHealth } from './health';
 import {
   WEB_SOURCE_KINDS,
@@ -570,7 +571,8 @@ export class WebSession {
    */
   async resetSettings(): Promise<void> {
     const store = await this.openSettingsStore();
-    if (!store) throw new Error('the settings file is not in use, so there is nothing to reset');
+    if (!store)
+      throw new RefusedError('the settings file is not in use, so there is nothing to reset');
     await this.settingsWrite.catch(() => undefined);
     await store.clear();
     this.applyEnvDefaults();
@@ -1041,7 +1043,7 @@ export class WebSession {
    */
   async setTalk(on: boolean): Promise<void> {
     if (!this.settings.talk) {
-      throw new Error('the conversation is switched off on this server (PRIVATIC_TALK=0)');
+      throw new RefusedError('the conversation is switched off on this server (PRIVATIC_TALK=0)');
     }
     if (on === this.live.talkOn) return;
     this.live.talkOn = on;
@@ -1051,7 +1053,7 @@ export class WebSession {
 
   /** The two languages, kept as the pair they are. */
   async setTalkPair(my: SpokenLanguage, their: SpokenLanguage): Promise<void> {
-    if (my === their) throw new Error('a conversation needs two different languages');
+    if (my === their) throw new RefusedError('a conversation needs two different languages');
     if (my === this.live.talkMy && their === this.live.talkTheir) return;
     this.live.talkMy = my;
     this.live.talkTheir = their;
@@ -1066,7 +1068,7 @@ export class WebSession {
   async setTalkModels(speechModel: string, textModel: string): Promise<void> {
     const speech = speechModel.trim();
     const text = textModel.trim();
-    if (!speech || !text) throw new Error('a conversation needs a model for each half');
+    if (!speech || !text) throw new RefusedError('a conversation needs a model for each half');
     if (speech === this.live.talkSpeechModel && text === this.live.talkTextModel) return;
     this.live.talkSpeechModel = speech;
     this.live.talkTextModel = text;
@@ -1092,7 +1094,7 @@ export class WebSession {
    */
   async clearTurns(): Promise<{ count: number }> {
     const store = await this.openRecord();
-    if (!store) throw new Error('recording is off, so there is nothing to erase');
+    if (!store) throw new RefusedError('recording is off, so there is nothing to erase');
     const erased = store.clearTurns();
     if (!erased.ok) throw new Error(erased.error ?? 'the turns could not be erased');
     return { count: erased.removed };
@@ -1605,7 +1607,7 @@ export class WebSession {
    */
   async clearRecord(): Promise<void> {
     const store = await this.openRecord();
-    if (!store) throw new Error('recording is off, so there is nothing to clear');
+    if (!store) throw new RefusedError('recording is off, so there is nothing to clear');
     await store.clear();
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });

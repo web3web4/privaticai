@@ -20,11 +20,11 @@ import { useTranscript } from '../use-transcript';
 import { useSources } from '../use-sources';
 import { Note, Pill, Section, Switch, field } from '../ui';
 import { useHud } from '../use-hud';
-import { rtlLanguages, type RtlSet } from '../labels';
+import { languageDirections, type LanguageDirections } from '../labels';
 
 export function TalkBoard() {
   const hud = useHud();
-  const rtl = rtlLanguages(hud.languageChoices);
+  const directions = languageDirections(hud.languageChoices);
   const sources = useSources();
   const talk = hud.runtime?.talk;
   const mic = hud.mic;
@@ -247,7 +247,11 @@ export function TalkBoard() {
             )}
           </Section>
 
-          <Transcript transcript={transcript} rtl={rtl} onClear={() => void hud.clearTurns()} />
+          <Transcript
+            transcript={transcript}
+            directions={directions}
+            onClear={() => void hud.clearTurns()}
+          />
         </>
       )}
     </AppShell>
@@ -291,11 +295,11 @@ function LanguageSelect({
 /** Everything said, newest first, with the line that says why it may be empty. */
 function Transcript({
   transcript,
-  rtl,
+  directions,
   onClear,
 }: {
   transcript: ReturnType<typeof useTranscript>;
-  rtl: RtlSet;
+  directions: LanguageDirections;
   onClear: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -318,7 +322,7 @@ function Transcript({
       <div className="flex flex-col gap-2">
         {transcript.turns.length === 0 && <Note>Nothing has been said yet.</Note>}
         {transcript.turns.map((turn) => (
-          <ExchangeCard key={turn.seq} turn={turn} rtl={rtl} />
+          <ExchangeCard key={turn.seq} turn={turn} directions={directions} />
         ))}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">

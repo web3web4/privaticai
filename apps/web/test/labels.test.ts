@@ -11,9 +11,10 @@ import {
   clockTime,
   entryTime,
   fullTime,
+  languageDirections,
   outcomeLabel,
   OUTCOME_OPTIONS,
-  rtlLanguages,
+  rowTextTag,
   SOURCE_PENDING,
   sourceLabel,
   spokenTime,
@@ -151,7 +152,7 @@ describe('an exchange', () => {
     via: 'voice',
     ...over,
   });
-  const rtl = rtlLanguages([
+  const directions = languageDirections([
     { code: 'ar', rtl: true },
     { code: 'en', rtl: false },
   ]);
@@ -185,28 +186,56 @@ describe('an exchange', () => {
   });
 
   it('puts what was said before what it came back as', () => {
-    const lines = turnLines(turn(), rtl);
+    const lines = turnLines(turn(), directions);
     expect(lines.map((line) => line.role)).toEqual(['said', 'means']);
     expect(lines[0]?.text).toBe('أين الباب؟');
     expect(lines[1]?.text).toBe('Where is the door?');
   });
 
   it('carries the direction of each line, because two people read the same card', () => {
-    const lines = turnLines(turn(), rtl);
+    const lines = turnLines(turn(), directions);
     expect(lines.map((line) => line.dir)).toEqual(['rtl', 'ltr']);
     const back = turnLines(
       turn({ text: 'Where is the door?', heard: 'en', translation: 'أين الباب؟', answer: 'ar' }),
-      rtl,
+      directions,
     );
     expect(back.map((line) => line.dir)).toEqual(['ltr', 'rtl']);
   });
 
   it('shows one line when nothing came back, and never invents the other', () => {
-    const lines = turnLines(turn({ translation: null, outcome: 'none' }), rtl);
+    const lines = turnLines(turn({ translation: null, outcome: 'none' }), directions);
     expect(lines.map((line) => line.role)).toEqual(['said']);
   });
 
   it('shows no line at all when the turn produced no words', () => {
-    expect(turnLines(turn({ text: '   ', translation: null, outcome: 'silent' }), rtl)).toEqual([]);
+    expect(
+      turnLines(turn({ text: '   ', translation: null, outcome: 'silent' }), directions),
+    ).toEqual([]);
+  });
+});
+
+describe('a stored row', () => {
+  const directions = languageDirections([
+    { code: 'ar', rtl: true },
+    { code: 'en', rtl: false },
+    { code: 'tr', rtl: false },
+  ]);
+
+  it('is tagged with the language it was written in', () => {
+    // The page around the row is English, so the row has to say for itself
+    // what language a screen reader should switch to.
+    expect(rowTextTag('ar', directions)).toEqual({ lang: 'ar', dir: 'rtl' });
+    expect(rowTextTag('en', directions)).toEqual({ lang: 'en', dir: 'ltr' });
+  });
+
+  it('is left untagged when this build has no such language', () => {
+    // A row from an older file, or one with an empty field: a guessed
+    // direction would read the sentence the wrong way round.
+    expect(rowTextTag('he', directions)).toEqual({});
+    expect(rowTextTag('', directions)).toEqual({});
+  });
+
+  it('has no direction for a language the server never offered', () => {
+    expect(languageDirections([]).size).toBe(0);
   });
 });

@@ -35,6 +35,7 @@ export {
   setLogLevel,
   getLogLevel,
   setLogSink,
+  logTimestamp,
   addLogSecret,
   clearLogSecrets,
   type Level,

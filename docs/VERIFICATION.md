@@ -11,6 +11,32 @@ The unit tests are `pnpm test`. This document covers what unit tests cannot:
 real ffmpeg, a real camera, a real model, real HTTP, a real browser, and the
 process table. If you change behaviour, re-run the sections that cover it.
 
+## Log stamps are the machine's clock, not UTC (2026-12-18)
+
+A log line is compared with a wall clock, so both hosts now stamp local time. `logTimestamp()` in
+`packages/core/src/logger.ts` is the one clock: `consoleSink` uses it, and the CLI's coloured
+`render()` in `packages/cli/src/logger.ts` uses the same export, so the two cannot drift. The record
+is untouched — `analysis` rows keep real epoch timestamps.
+
+Machine `date` reported `16:01:11 CET+0100`. `LOG_LEVEL=debug node packages/cli/dist/main.js --demo
+--once --plain --mute` then printed:
+
+```text
+16:01:19.907 [hud] starting demo source…
+16:01:19.908 [demo-src] rendering 5 synthetic scenes every 4s
+16:01:20.011 [engine] [person] 87ms -> لا شيء
+16:01:20.022 [hud] nothing to report (person)  [person 0.1s]
+```
+
+and `date` beside it read `16:01:20`. The same run with the coloured HUD (no `--plain`) stamps
+`16:01:29.559`, `16:01:29.560`, `16:01:29.673` against a wall clock of `16:01:29`.
+
+`packages/core/test/logger.test.ts` locks the format (`HH:MM:SS.mmm`, zero-padded) and sets `TZ` to
+`UTC`, `Asia/Riyadh` and `America-Los_Angeles` to prove the stamp follows the machine's zone.
+
+Not re-run for this change: the camera and browser sections. Only the two log sinks moved, and no
+`--once`, capture, transport or speech path was touched.
+
 ## The picker stacks the ring's groups: front, gear, top surface (2026-12-12)
 
 Requested by the user: the ring's groups on screen in the order **Front, Gear, Top surface**, one

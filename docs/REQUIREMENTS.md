@@ -172,7 +172,7 @@ any future source. The original bullets:
 | --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                       | ✅                                                                               |
 | A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                             | ✅                                                                               |
-| A3  | `pnpm run doctor` reports the whole environment in one screen                                                 | ✅                                                                               |
+| A3  | `pnpm check` reports the whole environment in one screen                                                      | ✅                                                                               |
 | A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                     | ✅                                                                               |
 | A5  | Modes switch live; hazard interrupts                                                                          | ✅ (interrupt ladder unit-tested)                                                |
 | A6  | Nothing the model "thinks" can be spoken                                                                      | ✅ (D3/D4, `ollama.test.ts`)                                                     |
@@ -238,7 +238,7 @@ any future source. The original bullets:
 - `turbo.json` task graph: `build` (`dependsOn ^build`, cached outputs `dist/**`
   and `.next/**` minus `.next/cache/**`), `typecheck`/`test` (`^build`), `dev`
   (persistent, uncached).
-- Root scripts are user-facing aliases (`demo`, `start`, `once`, `doctor`,
+- Root scripts are user-facing aliases (`demo`, `start`, `once`, `check`,
   `devices`, `web`) over `pnpm --filter`; `build`/`dev`/`typecheck`/`test`/`clean`
   run through turbo.
 

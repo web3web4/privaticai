@@ -19,7 +19,7 @@
     "start": "dotenv -e ../../.env.local -- tsx src/main.ts",
     "demo": "dotenv -e ../../.env.local -- tsx src/main.ts --demo",
     "once": "dotenv -e ../../.env.local -- tsx src/main.ts --once",
-    "doctor": "dotenv -e ../../.env.local -- tsx src/main.ts --doctor",
+    "check": "dotenv -e ../../.env.local -- tsx src/main.ts --doctor",
     "devices": "dotenv -e ../../.env.local -- tsx src/main.ts --devices",
     "typecheck": "tsc -p tsconfig.typecheck.json",
     "test": "vitest run",

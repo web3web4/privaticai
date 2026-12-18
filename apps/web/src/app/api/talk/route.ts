@@ -16,7 +16,7 @@
  * is off or another recording is being read, 413 a recording over the cap,
  * 502 a model failed.
  */
-import { badRequest, json, sameOrigin, serverError } from '@/server/http';
+import { badRequest, crossOrigin, json, sameOrigin, serverError } from '@/server/http';
 import { getSession } from '@/server/session';
 
 export const runtime = 'nodejs';
@@ -32,15 +32,37 @@ const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 /** A typed turn is one sentence, not a document. */
 const MAX_TEXT_CHARS = 2000;
 
-const ORIGIN_ERROR = 'This request did not come from this page.';
+/**
+ * Ceiling on the whole request body, so an oversized upload can be refused
+ * before it is buffered. The multipart envelope — two boundary lines, the part
+ * headers, the terminating boundary — costs a couple of hundred bytes, and the
+ * allowance keeps a recording of exactly the maximum size acceptable.
+ */
+const MAX_BODY_BYTES = MAX_AUDIO_BYTES + 4096;
+
 const BODY_ERROR = 'Send an "audio" file, or a non-empty "text" field, as multipart/form-data.';
+const TOO_LONG = 'The recording is too long.';
+
+/** A declared size over the cap, or null when nothing usable was declared. */
+function declaredTooLong(req: Request): boolean {
+  const raw = req.headers.get('content-length');
+  if (raw === null) return false;
+  const length = Number(raw);
+  // A chunked request declares nothing, and a garbage header must not be read as
+  // "huge"; the parsed-size check below catches both.
+  return Number.isFinite(length) && length > MAX_BODY_BYTES;
+}
 
 export async function POST(req: Request): Promise<Response> {
   // A recording is audio, so this route reads the body itself rather than
   // through readJson(), and the same-origin rule that guards a JSON body is not
   // in the path. Checking it here is what stops another site a user happens to
   // have open from spending this machine's models.
-  if (!sameOrigin(req)) return json({ error: ORIGIN_ERROR }, { status: 403 });
+  if (!sameOrigin(req)) return crossOrigin();
+
+  // formData() buffers the whole body first, so the cap on the parsed size
+  // alone cannot stop someone filling the memory with a request they announced.
+  if (declaredTooLong(req)) return json({ error: TOO_LONG }, { status: 413 });
 
   let form: FormData;
   try {
@@ -57,7 +79,7 @@ export async function POST(req: Request): Promise<Response> {
     if (text) return badRequest('Send a recording or a typed sentence, not both.');
     if (audio.size === 0) return badRequest('The recording is empty.');
     if (audio.size > MAX_AUDIO_BYTES) {
-      return json({ error: 'The recording is too long.' }, { status: 413 });
+      return json({ error: TOO_LONG }, { status: 413 });
     }
   } else if (!text) {
     return badRequest(BODY_ERROR);
