@@ -7,10 +7,9 @@ block carry the 2026-11-26 monorepo-split captures. Section 11 is the recipe to
 re-run the whole matrix. The per-pass delta sections near the top are partial
 passes: each re-ran only what its change touched and reports the totals it saw
 that day, so their test counts differ from each other and from section 1.
-The project now has a real test suite (`pnpm test`, 1155 tests) — this document is
-no longer the test suite. It covers what unit tests cannot: real ffmpeg, a real
-camera, a real model, real HTTP, a real browser, and the process table. If you
-change behaviour, re-run the sections that cover it.
+The unit tests are `pnpm test`. This document covers what unit tests cannot:
+real ffmpeg, a real camera, a real model, real HTTP, a real browser, and the
+process table. If you change behaviour, re-run the sections that cover it.
 
 ## The picker stacks the ring's groups: front, gear, top surface (2026-12-12)
 
@@ -1400,7 +1399,7 @@ PRIVATIC_SETTINGS_DB=$DB node packages/cli/dist/main.js --settings-clear
 
 ## Web live-settings pass deltas (2026-12-07)
 
-Plan: `task-plans/doing/features/2026-12-07-1706-web-camera-switch-feature-parity.md`.
+Plan: `task-plans/done/features/2026-12-07-1706-web-camera-switch-feature-parity.md`.
 Decision: D34. The web host can switch its own frame source — including to the
 real camera — and change mode settings while it runs, from `/settings`.
 

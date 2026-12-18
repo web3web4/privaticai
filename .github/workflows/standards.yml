@@ -36,6 +36,9 @@ jobs:
       # file list, so the linter is invoked with no arguments.
       - run: pnpm exec markdownlint-cli2
 
+  task-plans:
+    uses: web3web4/.github/.github/workflows/task-plans-check.yml@main
+
   actionlint:
     runs-on: ubuntu-latest
     steps:

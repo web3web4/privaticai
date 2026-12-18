@@ -1,6 +1,10 @@
 ---
 created: 2026-12-10 11:24
 created_by: Strata (unsloth-q8_0)
+summary: 'Review of the app-shell pass: it holds; five browser-only defects and one coverage gap found and fixed.'
+edits:
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
 ---
 
 ## Question
@@ -18,7 +22,7 @@ hold up — end to end, and in the details the unit tests do not reach?
   demand. An audit finding that did not reproduce was written down and dropped.
 - Full gates at the end.
 
-## Verdict
+## Outcome
 
 The pass holds. Seven routes inside one shell, each page owning the settings for what it
 shows, no collapse anywhere, each control on exactly one page, and `/settings` and

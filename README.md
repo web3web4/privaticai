@@ -492,21 +492,21 @@ environment, which is the way to test a flag without undoing your setup.
 │   │   │   ├── pipeline/       engine loop, dedup, hazard wording
 │   │   │   ├── tools/          checkEnvironment() — what `pnpm run doctor` runs
 │   │   │   └── audio/          OS speech engines + spoken-language table
-│   │   └── test/               334 vitest tests
+│   │   └── test/               vitest suite
 │   ├── history/               @web3web4/privatic-history — SQLite record of analysed frames
 │   │   ├── src/                recorder.ts (openHistory store), forwarder.ts (engine -> store)
-│   │   └── test/               22 vitest tests
+│   │   └── test/               vitest suite
 │   ├── settings/              @web3web4/privatic-settings — SQLite store of the setup
 │   │   ├── src/                store.ts (openSettings, key table), limits.ts (shared bounds)
-│   │   └── test/               14 vitest tests
+│   │   └── test/               vitest suite
 │   ├── remote/                @web3web4/privatic-remote — ring remote press rules
 │   │   ├── src/                controller.ts (press rules), profiles.ts (button maps + parse),
 │   │   │                       codes.ts (code names), state.ts, types.ts
-│   │   └── test/               53 vitest tests
+│   │   └── test/               vitest suite
 │   └── cli/                    privaticai — terminal host, installs `privatic`
 │       ├── src/                main.ts (composition root), config.ts, settings.ts, terminal.ts,
 │       │                       history.ts, remote.ts + terminal-keys.ts + cue.ts (the ring), ui/
-│       └── test/               166 vitest tests
+│       └── test/               vitest suite
 ├── apps/
 │   └── web/                    @web3web4/privatic-web — Next.js host
 │       ├── src/
@@ -525,7 +525,7 @@ environment, which is the way to test a flag without undoing your setup.
 │       │   └── app/            / /modes /talk /voice /record /ring /setup /diagnostics +
 │       │                       /api/{state,events,frame.jpg,health,command,history,history/[id],
 │       │                       turns,talk}
-│       └── test/               401 vitest tests
+│       └── test/               vitest suite
 └── docs/                       requirements · architecture · decisions · verification · branding · speech languages
 ```
 
@@ -686,7 +686,7 @@ Root (workspace):
 | `pnpm dev`                                                                    | watch mode for every package (turbo `--parallel`)                                                      |
 | `pnpm build`                                                                  | compile core, history, settings, CLI, then `next build`                                                |
 | `pnpm typecheck`                                                              | all packages, including tests and `next-env.d.ts`                                                      |
-| `pnpm test`                                                                   | 1155 vitest tests across the six packages                                                              |
+| `pnpm test`                                                                   | vitest across the six packages                                                                         |
 | `pnpm lint` / `pnpm lint:fix`                                                 | ESLint (flat config at the repo root) over the whole workspace                                         |
 | `pnpm format` / `pnpm format:check`                                           | Prettier write / check                                                                                 |
 | `pnpm lint:md`                                                                | markdownlint over every tracked Markdown file                                                          |

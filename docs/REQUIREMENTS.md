@@ -274,7 +274,10 @@ than an oversight in `DESIGN-DECISIONS.md` D21.
 
 ### Acceptance criteria (re-architecture)
 
-| #   | Check                                                               | Status                                                                |
+Figures below are what the gates reported when the round was accepted, not the
+current totals.
+
+| #   | Check                                                               | Status at acceptance                                                  |
 | --- | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | B1  | `pnpm install && pnpm build` green                                  | ✅ turbo 5/5 tasks                                                    |
 | B2  | `pnpm typecheck` green in all packages including tests              | ✅ 8/8 tasks                                                          |

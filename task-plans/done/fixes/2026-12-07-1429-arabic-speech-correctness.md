@@ -1,7 +1,9 @@
 ---
 created: 2026-12-07 14:29
 created_by: Copilot (AI assistant using Copilot SDK in VS Code)
-status: done
+edits:
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
 ---
 
 # Arabic speech correctness: dedup, tashkeel, letter shapes

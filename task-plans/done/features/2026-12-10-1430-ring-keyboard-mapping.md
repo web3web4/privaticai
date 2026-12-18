@@ -1,9 +1,13 @@
-# Ring in keyboard mode: one press, two codes
+---
+created: 2026-12-10 14:30
+edits:
+  - date: 2026-12-10 21:31
+    author: Strata (unsloth-q8_0)
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
+---
 
-**Status:** done
-**Created:** 2026-12-10
-**Edits:** 2026-12-10 21:31 — Strata (unsloth-q8_0): outcome recorded, steps checked, moved to `done/`.
-**Artifact:** task-plans/done/features/2026-12-10-1430-ring-keyboard-mapping.md
+# Ring in keyboard mode: one press, two codes
 
 ## Objective
 

@@ -1,8 +1,11 @@
-# Two-language conversation (spoken translation)
+---
+created: 2026-12-11 00:47
+edits:
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
+---
 
-**Status**: Doing
-**Date**: 2026-12-11
-**Category**: features
+# Two-language conversation (spoken translation)
 
 ## Objective
 

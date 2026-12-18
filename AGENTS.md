@@ -28,7 +28,7 @@ Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and 1155 tests are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
+The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and the test suite are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
 
 ## Project Type
 
@@ -42,7 +42,7 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 
 ## Development Rules
 
-- **Code quality**: Strict TypeScript everywhere — `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`. No `any`. No new runtime dependency in `packages/core` (see Non-negotiables).
+- **Code quality**: Strict TypeScript everywhere — `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`. No `any` and no other type escape hatch: unknown data is narrowed, not asserted. No new runtime dependency in `packages/core` (see Non-negotiables).
 - **Validation**: boundary input is validated with Zod before domain logic sees it — every web request body and env setting (`apps/web/src/server/http.ts`, `server/settings.ts`) and every CLI env value (`packages/cli/src/config.ts`). CLI argv parsing stays hand-rolled and strict so bad flags exit 2 with the generated help; the `FLAGS` table still drives `helpText()`. Do not add a validation library to core.
 - **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
 - **Modes**: `MODES` in `packages/core/src/vision/prompts.ts` is typed `Record<AssistMode, ModeSpec>`. `MODE_ORDER`, `MODE_BY_KEY`, CLI help, keyboard bindings, the tab cycle and the web mode picker are all derived from it. Never add an `if (mode === …)` branch in a host. The picker shows the modes where the ring's buttons are (`apps/web/src/components/ring-layout.ts`); that file fixes only the position of a control, never which mode is which — the pair a cell names comes from the map in force, and a mode no button carries is listed apart.
@@ -52,9 +52,13 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 - **The record**: core only _emits_ — the `analysis` event carries the `AnalysisRecord` (declared in `packages/core/src/types.ts`, `text: null` until the call resolves) and `packages/history` is the only writer of the SQLite file. A host that records must `flush()` the forwarder before reading `count()`, and must swallow every record failure as one warning line: a broken record never stops an analysis. See D32.
 - **UI state**: read live values from `stats`, not `settings`. `state.settings.*` is configuration captured at startup; `stats.*` is pushed with every event. A value the user can change at runtime must come from `stats`, otherwise the UI shows the startup value forever — e.g. a status chip stuck on "starting…". In the web host those values are the `stats.runtime` block (`RuntimeDto` in `apps/web/src/shared/protocol.ts`), which is what the status line, the pages and the record panel read.
 - **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
-- **Testing**: Vitest per package (`pnpm test` runs 1155 tests: core 419 · cli 173 · web 401 · remote 112 · history 36 · settings 14). Investigate production code first before assuming a failing test is wrong.
+- **Failure handling**: Anything that can fail reports it explicitly — an exit code, a warning line, an `error` event. Nothing fails silently and nothing leaves partial output behind. A call that crosses a network (Ollama) is safe to retry.
+- **Interface quality**: Every surface a person touches — the spoken sentence, the terminal HUD, the web pages, an API response — gives clear feedback for success, loading and failure. The web pages stay usable on a phone.
+- **Code organization**: Domain logic lives in the library packages, apart from framework, transport and I/O; the hosts consume it. No path or value hardcoded that belongs in configuration.
+- **Testing**: Vitest per package, one `test/` folder beside each `src/`. Pure logic and complex mappings have dedicated tests. A test that cannot run in the current environment is skipped explicitly, never quietly passed. Investigate production code first before assuming a failing test is wrong.
 - **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
 - **No legacy context in docs or code**: Live documentation (`docs/`, `README.md`, `AGENTS.md`, `agents-instructions/`) and source comments describe only the current state — what the system is and does now. No deltas, no "used to", no "previously / no longer", no before-and-after baselines, no test-count growth, no "the bug found in the pass that…". Keep the _reasoning_ behind a decision; drop the _story_ of how it got there. History and historical hints belong exclusively to `task-plans/` artifacts. Write for someone brand new to the codebase. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
+- **No volatile numbers in docs**: Live docs quote the command, not its result. Never state a test count, a per-package breakdown, a task count, or a lint issue count — anything a single new test invalidates, and nothing checks the docs against the code. Write `pnpm test` green, not a number. Measured figures belong in the `task-plans/` artifact or the dated `docs/VERIFICATION.md` pass that measured them.
 - **Documentation location**:
   - Persistent architecture/requirements/verification docs → `docs/`
   - Static agent guidance → `agents-instructions/`
@@ -63,7 +67,7 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
     Documentation reflects the current state. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
 
 - **No work items in live docs**: `docs/`, `README.md`, `AGENTS.md` and `agents-instructions/` describe what the system **is**. Pending states, TODOs, "not yet done", "applicable-later" and "when X lands, do Y" belong only under `task-plans/` — ordered work in `todo/backlog.md`, small independent items in `todo/scratch.md`, tracked work in its own artifact.
-- **`task-plans/todo/backlog.md` is both** the ordered work list and the index of artifacts in `todo/`; `todo/scratch.md` holds the small independent items that will never need an artifact.
+- **`task-plans/todo/backlog.md` is the ordered work list**; `todo/scratch.md` holds the small independent items that will never need an artifact. Neither indexes artifacts: `node .agents/skills/task-plans/scripts/plans.mjs` lists what is in `todo/` and `doing/`.
 - **No backward compatibility**: the POC has no external consumers. Never add shims, compat layers, aliasing or transitional adapters — implement the cleanest design.
 - **Specs vs. code**: `docs/REQUIREMENTS.md` is the requirements source of truth. If code deviates from it but the code is better, propose updating the document — don't "fix" working code.
 
@@ -82,7 +86,7 @@ Plans, task breakdowns, investigation notes, and progress logs are not chat outp
 
 - **The skill owns the process — read it before you act on it**: Before planning a non-trivial task, creating, moving, or completing an artifact, or resuming earlier work, read [`task-plans`](.agents/skills/task-plans/SKILL.md) in full. Its Procedure 0 decides whether the task needs an artifact. Do not work from memory and do not skim: if you have not opened the file this session, you do not know the rules. It is installed by `npx skills` and shared across repos — never edit it in place; project-specific rules belong in this file.
 - **The deliverable is the artifact, not the chat reply**: When the user asks for a plan, review, audit, or analysis, the deliverable is the artifact file. Reply with a link to it and a short summary.
-- **Never scan `task-plans/` for work** — not `todo/`, not `doing/`. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, ask the user to point to it — do not search for it, and do not create a duplicate.
+- **The list is state, not work**: The `task-plans` script lists the artifacts in `todo/` and `doing/`. Use it to check whether a task is already open, never to pick work on your own. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, show the user the `doing` list and ask which one — do not guess, and do not create a duplicate.
 - **Park stray findings in `scratch.md`**: Notice a bug, idea, reusable pattern, or architectural insight while doing unrelated work? Append one short entry to `task-plans/todo/scratch.md` and continue the current task. Do not investigate it, and do not open an artifact for it.
 - **Complete verified work**: Move an artifact to `done/` as soon as its plan, validation, and outcome are complete. Do not wait for a commit; Git approval is a separate rule.
 
@@ -152,13 +156,14 @@ Keyboard during a live CLI run: `g` guide, `r` read, `f` find, `p` person, `s` s
 Quality gates. Run all of these from the repo root before completing any task, and fix every failure.
 
 ```sh
-pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next, 10 tasks
-pnpm build              # core/cli/history/settings/remote -> dist/, next build, 6 tasks
-pnpm test               # vitest across the six packages (1155 tests)
+pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next
+pnpm build              # core/cli/history/settings/remote -> dist/, next build
+pnpm test               # vitest across the packages
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
 pnpm run once -- --demo --plain --mute   # end-to-end smoke: one frame -> one sentence, exit 0
+node .agents/skills/task-plans/scripts/plans.mjs check   # task-plans artifacts follow the template; no path names an artifact's old folder
 ```
 
 Environment loading follows the org `dotenv-cli` standard: the host scripts load a single root `.env.local` (shell env wins; missing file is fine). Root `.env.example` documents every variable.
@@ -171,7 +176,7 @@ pnpm run doctor    # or: node packages/cli/dist/main.js --doctor
 
 > **Name collision:** bare `pnpm doctor` invokes pnpm's own built-in command and never reaches the script. The root `doctor` script is written `pnpm --filter privaticai run doctor` so that `pnpm run doctor` works; the scoped form works too.
 >
-> **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in `.github/workflows/ci.yml`, and `.github/workflows/standards.yml` runs the vendored-skills drift check, the AGENTS.md structure check, markdownlint and `actionlint` — on every push to `main` and every pull request.
+> **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in `.github/workflows/ci.yml`, and `.github/workflows/standards.yml` runs the vendored-skills drift check, the AGENTS.md structure check, markdownlint, `actionlint` and the task-plans `check` — on every push to `main` and every pull request.
 
 Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`.
 
@@ -208,7 +213,7 @@ historical record: it is the current supported configuration.
 | Ollama          | 0.40.21 at `http://127.0.0.1:11434`                                                                        |
 | Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
 | ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
-| Tests           | 1155 (core 419 · cli 173 · web 401 · remote 112 · history 36 · settings 14), vitest 4.1.12                 |
+| Tests           | vitest suite per package, vitest 4.1.12                                                                    |
 
 ## Gotchas That Cost Hours
 
@@ -243,4 +248,4 @@ silently, a camera that stays busy, a host contract that bites — are in
 | [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                                                           |
 | [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                                                           |
 
-Documentation current as of 2026-12-12 (typecheck 10/10, build 6/6, lint, markdownlint 0 issues, 1155 tests green).
+Documentation current as of 2026-12-12 (typecheck, build, lint, format, markdownlint and the test suite green).

@@ -1,6 +1,10 @@
 ---
 created: 2026-12-08 22:32
 created_by: Strata - unsloth-qwen3-14b-q8_0
+summary: 'Is a local vision model accurate in Arabic and fast enough for a live feed? No: keep qwen3-vl:2b-instruct.'
+edits:
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
 ---
 
 ## Question

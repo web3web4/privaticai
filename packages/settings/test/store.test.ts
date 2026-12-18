@@ -3,7 +3,7 @@
  * are about two things: a value that comes back must be a value the domain can
  * use, and a broken store must never take a session down with it.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -160,7 +160,11 @@ describe.skipIf(!sqliteAvailable)('settings store', () => {
   });
 
   it('reports a path it cannot use instead of throwing', async () => {
-    const result = await openSettings({ path: '/proc/definitely/not/writable/settings.db' });
+    // A file as the parent folder fails at once on every OS. A path under /proc
+    // timed out on Linux CI instead of failing.
+    const blocker = join(dir, 'a-file-not-a-folder');
+    await writeFile(blocker, '');
+    const result = await openSettings({ path: join(blocker, 'sub', 'settings.db') });
     expect('failure' in result).toBe(true);
     if ('failure' in result) expect(result.failure.reason).not.toBe('');
   });

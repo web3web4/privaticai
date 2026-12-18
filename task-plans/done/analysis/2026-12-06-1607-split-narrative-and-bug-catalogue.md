@@ -1,6 +1,9 @@
 ---
 created: 2026-12-06 16:07
 created_by: Copilot (GPT-5.x, Copilot SDK in VS Code)
+edits:
+  - date: 2026-12-18 07:12
+    author: '[AI: Copilot SDK]'
 ---
 
 # The library/web split — what changed, and what it surfaced
@@ -74,3 +77,9 @@ changed what the user hears, so the first review pass left them alone until each
 had a failing regression test. **D27 is the record of those four**, including the
 one place the fix deliberately deviates from the original behaviour and the reason
 the first regression test for the park did not catch it.
+
+---
+
+## Outcome
+
+Written when [`../fixes/2026-12-06-1607-retire-docs-handover-consolidate.md`](../fixes/2026-12-06-1607-retire-docs-handover-consolidate.md) retired the handover document. The record above is complete and frozen; the current state is in `docs/ARCHITECTURE.md`, D27 in `docs/DESIGN-DECISIONS.md`, and `docs/VERIFICATION.md`.

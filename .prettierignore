@@ -9,3 +9,6 @@ package-lock.json
 .env
 .env.local
 next-env.d.ts
+
+# Vendored by `npx skills`; never reformatted here, or skills-drift fails.
+.agents/skills

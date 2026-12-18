@@ -75,9 +75,9 @@ picked up separately.
   private address. `next start` has no TLS flags — `--experimental-https*` belong
   to `next dev` — so a trusted local CA or `tailscale serve` is the way to give a
   phone a certificate it accepts.
-- `docs/VERIFICATION.md.bak` is an untracked leftover of the spoken-language
-  pass. It is a stale copy of a live doc; delete it when someone is next in
-  `docs/` with the file staged, so the stray file does not get committed.
+- Two stray files are **tracked in git** at the repo root: `docs/VERIFICATION.md.bak`,
+  a stale copy of a live doc, and `tmp-block.ts`, which nothing imports. Both need
+  `git rm`, not just a delete; check with `git ls-files | grep -E '\.bak$|^tmp-block\.ts$'`.
 - `README.md` section 2 lists the packages in a table (core / cli / web) and
   mentions `packages/history` only in the layout tree and the import rules.
   A fourth table row would make the record easier to find from the top of the
@@ -94,16 +94,6 @@ picked up separately.
   `FORCE_EXIT_MS`. A terminal `recordClosed` flag plus awaiting the queued
   count before `store.close()` is the pattern; copy it if another lazily-opened
   resource joins the session.
-- `StatsDto.runtime` is declared required in
-  `apps/web/src/shared/protocol.ts` but `WebSession.stats()` never returns it,
-  and nothing in `apps/web` reads it. This is the camera-switch feature
-  (`task-plans/doing/features/2026-12-07-1706-web-camera-switch-feature-parity.md`,
-  plan not yet started) landing its type before its implementation. Until the
-  field is produced or made optional, `pnpm typecheck` and `pnpm build` both
-  fail on `@web3web4/privatic-web` — at `session.ts` (`stats()`) and at
-  `test/labels.test.ts` (the `StatsDto` literal in the test helper). Nothing
-  else in the repo is affected: `pnpm test`, `pnpm lint`, `pnpm lint:md` and
-  the whole CLI stay green, which is why the breakage is easy to miss.
 - A long-lived `next dev` server answers `GET /api/history` with
   `{"error":"session.historyList is not a function"}` while every other route
   works, even though `historyList()` exists in `apps/web/src/server/session.ts`

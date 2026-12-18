@@ -1,21 +1,21 @@
 {
-  "version": 2,
   "skills": {
     "prompt-authoring-guide": {
-      "source": "web3web4/.github",
       "commit": "da204f294627afebbd1338645bd8542fcd07b35d",
-      "sourceType": "github",
-      "skillPath": "skills/prompt-authoring-guide/SKILL.md",
       "computedHash": "20953c359ba4fddccf59e5b223e7c4e81bf8bda03c9d170c6122c1bc29e3614e",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/prompt-authoring-guide/SKILL.md",
+      "source": "web3web4/.github",
+      "sourceType": "github"
     },
     "task-plans": {
-      "source": "web3web4/.github",
-      "commit": "da204f294627afebbd1338645bd8542fcd07b35d",
-      "sourceType": "github",
+      "commit": "fe55691aae3e51506b950f09084cc95a6f50465b",
+      "computedHash": "903effba70d53eff8d1810ce14d92f838bbdb69a9a4e51f6911bd520eac317e6",
+      "installMode": "copy",
       "skillPath": "skills/task-plans/SKILL.md",
-      "computedHash": "e99a07831f297fc777aeabc7b69dfc7969e0d5c970be3ea56e441591128ee0b1",
-      "installMode": "copy"
+      "source": "web3web4/.github",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

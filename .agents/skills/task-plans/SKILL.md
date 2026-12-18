@@ -1,40 +1,39 @@
 ---
 name: task-plans
-description: The process for non-trivial tasks - the todo/doing/done artifact lifecycle, the plan template, the implementation quality bar, and the completion procedure. Use when starting or resuming any non-trivial task, deciding whether a task needs a plan artifact, writing a plan, creating or moving an artifact, implementing tracked work, recording an outcome, or filing a note into the backlog.
+description: The process for non-trivial tasks - one Markdown artifact per task that moves through todo/doing/done, the script that lists, creates and checks artifacts, and how a task is completed. Use when starting or resuming a non-trivial task, writing a plan, creating, moving or completing an artifact, or parking a finding in scratch.md.
 ---
 
 # Task Plans
 
-A non-trivial task gets **exactly one** Markdown artifact under `task-plans/` that moves through `todo` → `doing` → `done`. This skill is the unified process: routing the task, writing the artifact, the quality bar the work must meet, and how the task is closed out. Each project varies only the execution details — its category names, its concrete quality checks, and its commands.
+A non-trivial task gets **exactly one** Markdown artifact under `task-plans/`. The artifact moves through `todo` → `doing` → `done`. This skill defines the process. The project defines the details in `AGENTS.md`. Read them there and never assume them:
 
-Go straight to the procedure that matches what you are about to do:
+1. **Category names**, under `AI Agent Workflow`. Code projects usually use `features` / `fixes` / `analysis`.
+2. **The quality bar**, under `Development Rules`. Procedures 1 and 3 apply it.
+3. **Quality-gate commands and git conventions**, under `Commands` and `Git`. Procedure 4 runs them.
 
-- Starting or resuming any task → [Procedure 0 — Route](#procedure-0--route-the-task)
-- Writing a plan, or starting a new artifact → [Procedure 1 — Create](#procedure-1--create-an-artifact)
-- Changing an artifact's status → [Procedure 2 — Move](#procedure-2--move-an-artifact)
-- Writing the code or content → [Procedure 3 — Implement](#procedure-3--implement)
-- Finishing the work → [Procedure 4 — Complete](#procedure-4--complete)
+Never edit this skill to record project details. `npx skills update` overwrites it, and CI fails on a local edit.
 
-## First: three things come from the project
+## The script
 
-This skill is shared across repositories and is deliberately project-agnostic. It defines the process. The project defines the flavor. Read these three from `AGENTS.md` — never assume them:
+`scripts/plans.mjs` in this skill's folder reads the folders, so nobody keeps an index of artifacts by hand. It needs Node 18 or newer and has no dependencies. Run it from anywhere inside the repository:
 
-1. **The category names.** Code projects usually use `features` / `fixes` / `analysis`. Documentation projects usually use `drafting` / `revisions` / `analysis`.
-2. **The project's own quality rules**, under `Development Rules` — its language, validation library, test runner, and any rule specific to this codebase. These apply on top of Procedure 3.
-3. **The quality-gate commands and git conventions**, under `Commands` and `Git`. Used in Procedure 4.
+```sh
+node .agents/skills/task-plans/scripts/plans.mjs                 # todo and doing, one line each
+node .agents/skills/task-plans/scripts/plans.mjs done -n 10      # the 10 newest finished
+node .agents/skills/task-plans/scripts/plans.mjs new <category> <slug> --summary "<one line>" --by "<model and version>"
+node .agents/skills/task-plans/scripts/plans.mjs check [<file>]  # exit 1 if an artifact breaks the template, or a path names its old folder
+```
 
-**Never edit this skill file to record project details.** `npx skills` overwrites it wholesale on update, and CI fails on a local edit. Project configuration belongs in `AGENTS.md`.
+`--help` lists every option and exit code. The list shows the state of the work. It is not a source of work: never start an artifact from it on your own. The user decides what to work on.
 
 ## Procedure 0 — Route the task
 
-Run this decision before any planning or implementation. Exactly one row applies:
+Run this before any planning or implementation. The first case that matches applies:
 
-| Situation                                                                                                        | Action                                                                                                                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Trivial, single-step change                                                                                      | No artifact. Do the work directly.                                                                                                                                                                                             |
-| The user attached or named an artifact                                                                           | Work from that artifact. Verify its plan still matches the code — if it looks outdated, say so and ask ([Procedure 2](#procedure-2--move-an-artifact)). Move it to `doing/` when you start.                                    |
-| New non-trivial task, no artifact                                                                                | Create one now ([Procedure 1](#procedure-1--create-an-artifact)) before touching code or content.                                                                                                                              |
-| The task continues earlier work, and no artifact was attached, named, or already identified in this conversation | **Stop and ask the user to point to the artifact.** Do not scan `task-plans/` to find it. Do not create a new one — a duplicate breaks the one-artifact rule. If the user confirms no artifact exists, treat it as a new task. |
+- **Trivial, single-step change**: no artifact. Do the work directly.
+- **The user attached or named an artifact**: work from it. Check that its plan still matches the code. If it looks outdated, say so and ask. Move it to `doing/` when you start.
+- **The task continues earlier work, and no artifact is known in this conversation**: run the script, show the user the `doing` list, and ask which artifact it is. Do not guess, and do not create a second one. If the user says none exists, treat it as a new task.
+- **New non-trivial task**: run the script to confirm the task is not already open. If the project keeps `todo/backlog.md`, check it too: the task may already be planned there. Then create the artifact ([Procedure 1](#procedure-1--create-an-artifact)) before touching code or content.
 
 A task is **non-trivial** when any of these hold:
 
@@ -42,83 +41,56 @@ A task is **non-trivial** when any of these hold:
 - It changes more than a couple of files, or takes more than a few steps.
 - It spans sessions, or a future session will need it as context.
 - The user asked for a plan.
-- The deliverable is an assessment: a review, audit, critique, comparison, or gap analysis, even when no file changes come out of it.
+- The deliverable is an assessment: a review, audit, critique, comparison, or gap analysis, even when no file changes come out of it. Write it into the artifact it assesses when one exists, otherwise into a new one. The chat reply is a link plus a short summary.
 
-An assessment is written down like any other work — into the artifact it assesses when one exists, otherwise a new one — and the chat reply is a link plus a short summary.
-
-When in doubt, treat the task as non-trivial — an artifact is cheap, lost context is not. And `task-plans/` is never a source of work: do not scan `todo/` or `doing/` for something to pick up.
+When in doubt, treat the task as non-trivial. An artifact is cheap; lost context is not.
 
 ## Procedure 1 — Create an artifact
 
-1. Choose the status folder: `todo/` if the work has not started, `doing/` if you are starting right now.
-2. Choose the category folder from the list in `AGENTS.md`. Add a new category only when none of them fit.
-3. Get the current timestamp. Run `date +%Y-%m-%d-%H%M`. Do not guess it.
-4. Name the file `YYYY-MM-DD-HHmm-[short-title].md` — for example `2026-03-01-1430-fix-auth-redirect.md`.
-5. Write the file using the [artifact file template](#artifact-file-template). Fill `Context` and `Plan` now.
-6. If this is implementation work, add the [Procedure 3](#procedure-3--implement) checklist to the `Plan`.
-7. Append one line for the new artifact to `task-plans/todo/backlog.md`: `` `filename.md` [category] [priority] [status] — description ``.
+1. Choose the category from `AGENTS.md`. Add a new category only when none fits: create `todo/<category>/` first, because `new` accepts only a category that already has a folder.
+2. Run `plans.mjs new <category> <slug>` with a one-line `--summary` and your model name and version as `--by`. It writes to `doing/`; add `--todo` if the work does not start now. It creates the status folder if a fresh clone lacks it, because git does not keep empty folders. The script sets the timestamp, names the file `YYYY-MM-DD-HHmm-<slug>.md` and writes the [template](#artifact-file-template).
+3. Fill `Context` and `Plan`. For implementation work, add each rule from `AGENTS.md` → `Development Rules` that this task can touch as a `Plan` item.
 
-One file per task. Never split one task across two artifacts, and never open a second artifact for a task that already has one.
+Without Node, write the file by hand: get the timestamp with `date +%Y-%m-%d-%H%M` (never guess it) and copy the template.
+
+One file per task. Never split a task across two artifacts.
 
 ## Procedure 2 — Move an artifact
 
-The status folders track the **work**, not the document.
+The folder is the status. Never write a status inside the file.
 
-| Folder             | Meaning                                                                                                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `todo/[category]`  | Work has not started. A fully-planned item stays here until it does.                                                                                                               |
-| `todo/deferred/`   | Deferred to a future project phase. No category subfolders. Do not pick these up.                                                                                                  |
-| `doing/[category]` | Work is happening right now — code being written, content being edited.                                                                                                            |
-| `done/[category]`  | Work is implemented and verified.                                                                                                                                                  |
-| `todo/backlog.md`  | One-line index of every artifact currently in `todo/`, so anyone can see what's pending without opening or scanning each file. Kept current by the steps below and in Procedure 1. |
+- `todo/<category>/`: work has not started. A fully planned item stays here until it does.
+- `todo/deferred/`: moved to a later project phase. No category subfolders. Do not pick these up. `list deferred` shows them; the default list does not.
+- `doing/<category>/`: work is happening now.
+- `done/<category>/`: work is implemented and verified.
 
-How to move it:
-
-1. Use `mv` (or `git mv`). **Move the single file. Never copy it. Never leave the old file behind.**
-2. Keep the original timestamp in the filename. It records when the task was opened, not when it moved.
-3. Move it into `doing/` at the moment you start the work.
-4. Move it into `done/` after the work is verified — not when the code is merely written.
-5. Update `todo/backlog.md` in the same step: remove the artifact's line once it leaves `todo/`, and add it back if an artifact ever returns to `todo/`.
-
-Move an artifact only because its own work changed status. If an artifact you were handed looks outdated, abandoned, or no longer matches the code, say so and ask what to do. Never reclassify or cancel one on your own.
+1. Move with `mv`, not `git mv`: `git mv` stages the change, and git belongs to the user. Move the single file. Never copy it, and never leave the old file behind. Create the target folder first if it is missing.
+2. Keep the original timestamp in the filename. It records when the task was opened.
+3. Run `plans.mjs check <moved file>` after each move. A move changes the path, so every Markdown file that names the old folder is now wrong; `check` lists each one with the new path. Fix them.
+4. Move to `doing/` when you start, and to `done/` after the work is verified, not when it is merely written.
+5. Move an artifact only because its own work changed status. If an artifact you were handed looks outdated, abandoned or wrong, say so and ask. Never reclassify or cancel one on your own.
 
 ## Procedure 3 — Implement
 
-Copy this checklist into the artifact's `Plan` and adapt each line to the task. It is the shared quality bar for every project. Apply the project's own rules from `AGENTS.md` → `Development Rules` on top of it. Drop a category only when the task cannot touch it.
+`AGENTS.md` → `Development Rules` is the quality bar. Apply it to everything you write.
 
-This checklist assumes code. If `AGENTS.md` → `Project Type` is not a software project (documentation, research, regulatory), do not force these six categories to fit — use the equivalent quality bar `AGENTS.md` → `Development Rules` defines for that kind of work instead (for example: sourcing, accuracy, review).
-
-- [ ] **Boundary validation** — data entering the system (request payload, form submission, file, external response) is validated before domain logic sees it. Failures produce actionable errors, never a raw stack trace.
-- [ ] **Type safety** — no escape hatches. Unknown data is narrowed, not asserted.
-- [ ] **Failure handling** — anything that can fail reports failure explicitly. Nothing fails silently and nothing leaves partial output behind. An operation that crosses a network is safe to retry.
-- [ ] **Interface quality** — the surface a person or caller touches (UI, CLI output, API response) gives clear feedback for success, loading, and failure, and stays usable on the smallest supported target.
-- [ ] **Code organization** — domain logic stays separate from framework, transport, and I/O layers. No path or value hardcoded that belongs in configuration.
-- [ ] **Comment hygiene** — a comment exists only when the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the next line does.
-- [ ] **Testing** — pure logic and complex mappings have dedicated tests. A test that cannot run in the current environment is skipped explicitly, never quietly passed.
-
-Keep the artifact current while you implement: check off `Plan` items as they finish, and record deviations from the plan the moment they happen — not retroactively at completion. The artifact must always describe what is actually being built.
+Keep the artifact current while you work. Check off `Plan` items as they finish. Record each deviation from the plan when it happens, not at the end. The artifact must always describe what is actually being built.
 
 ## Procedure 4 — Complete
 
-1. **Plan versus implementation.** Walk each `Plan` checkbox and confirm the work matches the intent. Mark finished items `[x]`. Keep any skipped item and record the reason under `Notes` — never delete it.
-2. **Quality gates.** Run the project's quality-gate commands from `AGENTS.md`. Fix every failure before continuing. Skip this step only if the project defines no such commands.
-3. **Diff review.** Read the full diff against the base branch and compare it with the `Plan`. Confirm there are no unintended changes, no debug output left behind, and no disabled lint rules or type escape hatches added without a stated reason.
-4. **Deferred work.** Record skipped plan items and anything left undone in the artifact's `Notes`. Append ideas and findings worth keeping beyond this task to `task-plans/todo/scratch.md`. Do not create artifacts in `todo/` — the user decides what becomes tracked work.
-5. **Knowledge.** If the work revealed a reusable pattern or an architectural decision, record it where `AGENTS.md` says documentation lives.
-6. **Metadata.** Add `issue` and `pr` numbers to the frontmatter if the task has them. Append an `edits` entry if you are not the original author.
-7. **Outcome.** Fill the `Outcome` section.
-8. **Move.** Move the file to `done/[category]/` using [Procedure 2](#procedure-2--move-an-artifact).
-
-> Move the artifact to `done/` after verification.
+1. **Plan.** Walk each `Plan` item and confirm the work matches its intent. Mark finished items `[x]`. Keep a skipped item unchecked and record why under `Notes`; never delete it. Record anything else left undone under `Notes` too.
+2. **Quality gates.** Run the commands from `AGENTS.md` → `Commands`. Fix every failure.
+3. **Diff review.** Read the full diff against the base branch and compare it with the `Plan`. Confirm there are no unintended changes, no debug output, and no disabled lint rule or type escape hatch without a stated reason.
+4. **Knowledge.** Record a reusable pattern or an architectural decision where `AGENTS.md` says documentation lives. Append ideas and findings worth keeping beyond this task to `task-plans/todo/scratch.md`. Do not create artifacts in `todo/`: the user decides what becomes tracked work.
+5. **Outcome and move.** Add `issue` and `pr` to the frontmatter if they exist, and an `edits` entry if you are not the original author. Fill `Outcome`. Move the file to `done/<category>/` ([Procedure 2](#procedure-2--move-an-artifact)). Run `plans.mjs check <moved file>` and fix what it reports, including paths in other files that still name the old folder. Name the file: a check of the whole tree also reports older artifacts that are not part of this task.
 
 ## Artifact file template
-
-Every artifact uses this layout:
 
 ```markdown
 ---
 created: YYYY-MM-DD HH:mm
 created_by: [LLM name and version]
+summary: [One line: what this task is]
 issue: [number, only if one exists]
 pr: [number, only if one exists]
 edits:
@@ -133,41 +105,28 @@ edits:
 ## Plan
 
 - [ ] Step 1
-- [ ] Step 2
 
 ## Rationale
 
-_If needed — for reviewers_
-
-[Why this approach over alternatives, key findings from investigation, design decisions, constraints, assumptions to verify]
+[Optional. Why this approach over the alternatives, key findings, constraints, assumptions to verify]
 
 ---
 
 ## Outcome
 
-[What was done and why — keep it concise]
+[What was done and why, concisely. Filled when the work moves to done/]
 
 ### Notes
 
-_If needed_
-
-[Trade-offs, deferred work, follow-ups]
+[Optional. Trade-offs, skipped items, deferred work, follow-ups]
 ```
 
-| Section     | Required? | Write it when                                                                                                                             |
-| ----------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `Context`   | Yes       | Creating the file.                                                                                                                        |
-| `Plan`      | Yes       | Creating the file. Check items off as you go.                                                                                             |
-| `Rationale` | Optional  | Planning, when the approach is not self-evident or rests on deep investigation a reviewer would otherwise miss. Skip it for trivial work. |
-| `Outcome`   | Yes       | Moving the file to `done/`.                                                                                                               |
-| `Notes`     | Optional  | Moving the file to `done/`, for trade-offs, deferred work, and follow-ups.                                                                |
+- **Required**: frontmatter with `created`, `Context` and `Plan` when the file is created, `Outcome` when it moves to `done/`. Write `summary` in every new artifact (`new` does): it is the line `list` shows. For older files without one, `list` shows the title or the first sentence of `Context`.
+- **Optional**: `edits` (only after another author changes the file), `Rationale` (when the approach is not self-evident or rests on investigation a reviewer would otherwise miss), `Notes`.
+- Dates use the 24-hour format: `2026-03-24 14:30`.
 
-Dates inside the file use 24-hour format: `2026-03-24 14:30`.
-
-## Project detail files
-
-The project's `agents-instructions/` directory holds deeper reference material, such as an architecture reference. `AGENTS.md` says which files exist and when to read them. Nothing in this skill depends on them.
+`todo/backlog.md` and `todo/scratch.md` belong to the project. `scratch.md` holds stray findings, one short entry each. `backlog.md`, when a project keeps one, is its ordered list of work. The skill does not index artifacts in either file.
 
 ## Related skills
 
-- **`prompt-authoring-guide`** — follow it when writing or reviewing prompts for major work. If it is not installed in this project, add it with `npx skills add web3web4/.github --skill prompt-authoring-guide --copy -a github-copilot -y`.
+- **`prompt-authoring-guide`**: follow it when writing or reviewing prompts for major work. If it is not installed in this project, add it with `npx skills add web3web4/.github --skill prompt-authoring-guide --copy -a github-copilot -y`.
