@@ -2,7 +2,7 @@
   "name": "privaticai",
   "version": "0.1.0",
   "description": "Terminal front end for the PrivaticEye engine: spoken narration of what a camera sees.",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "type": "module",
   "bin": {
     "privatic": "dist/main.js"

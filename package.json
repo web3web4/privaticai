@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Monorepo for Privatic AI — private, on-device assistive vision by Web3Web4",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "engines": {
     "node": ">=20.9.0"
   },

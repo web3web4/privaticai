@@ -398,3 +398,19 @@ the '.next' directory` because `.next/BUILD_ID` is absent; Next 16 keeps the
   the pad forgets renders as an inert cell and every test stays green. Fix without a browser: make
   the pad a map over a function that returns `{ command, disabled, caption }` per cell from
   `(control, controls, capabilities, micPhase, running, recording)`, and test that function.
+
+- **A web 500 may carry an upstream message to the browser.** `apps/web/src/server/http.ts`
+  answers both a rejected parse and a thrown handler with `json({ error: message })`, one
+  string for both. The 400 is a validation reason and is safe to speak; the 500 can come from
+  anywhere below the route, and core messages name the endpoint. No test asserts what the body
+  of a failed `POST /api/settings` holds. Fix: one assertion per route that a 500 body never
+  contains the endpoint or a response body, and a `userMessage`/`internalMessage` split at the
+  edge if it does.
+- **The ring cue's meaning is written twice.** `packages/cli/src/cue.ts` and
+  `apps/web/src/components/cue.ts` each decide what a press means — waiting, speaking,
+  transcribing, sending, timed out — although `cueFor()` in `packages/remote/src/state.ts`
+  is already the neutral decision both hosts import, and `remote-cue.test.ts` locks only the
+  CLI's wording. A phrase table per host is correct (the terminal has seven slots, the page
+  a status line); a second meaning table is not, and the two already disagree about what the
+  phase after a finished call is called. Fix: move the _state names_ the cue is built from
+  next to `cueFor()` and let each host only word them.

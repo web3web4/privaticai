@@ -758,4 +758,4 @@ work is limited to the two small interfaces plus UI.
 
 ## 9. License
 
-MIT — see `LICENSE`.
+Copyright © 2026 Web3Web4. All rights reserved — see `LICENSE`. For licensing, collaboration, or permissions, please contact Web3Web4.

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Assistive vision engine: camera frame -> local vision LLM -> one short sentence",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "sideEffects": false,
   "engines": {
     "node": ">=20.9.0"

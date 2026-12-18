@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Local SQLite store of processed frames: the image, the input that produced it, and the text that came back.",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "sideEffects": false,
   "engines": {
     "node": ">=20.9.0"

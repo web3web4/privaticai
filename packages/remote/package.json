@@ -28,7 +28,7 @@
   "engines": {
     "node": ">=20.9"
   },
-  "license": "MIT",
+  "license": "UNLICENSED",
   "devDependencies": {
     "typescript": "5.9.3",
     "vitest": "4.1.12"
