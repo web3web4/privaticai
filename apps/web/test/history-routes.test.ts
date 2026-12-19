@@ -6,7 +6,11 @@
  * status code and the body a person sees, so both are asserted verbatim.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HistoryDetailDto, HistoryEntryDto, HistoryPageDto } from '../src/shared/protocol.js';
+import type {
+  HistoryDetailDto,
+  HistoryEntryDto,
+  HistoryPageDto,
+} from '../src/shared/protocol.js';
 
 const store = vi.hoisted(() => ({
   historyList: vi.fn(),
@@ -72,7 +76,10 @@ describe('GET /api/history', () => {
     store.historyList.mockResolvedValue(page);
     const res = await listGET(request('/api/history?limit=20&mode=guide'));
     expect(res.status).toBe(200);
-    expect(store.historyList).toHaveBeenCalledWith({ limit: 20, mode: 'guide' });
+    expect(store.historyList).toHaveBeenCalledWith({
+      limit: 20,
+      mode: 'guide',
+    });
     await expect(res.json()).resolves.toEqual(page);
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
@@ -81,7 +88,10 @@ describe('GET /api/history', () => {
     store.historyList.mockResolvedValue({ ...page, entries: [] });
     const res = await listGET(request('/api/history?before=41&outcome=error'));
     expect(res.status).toBe(200);
-    expect(store.historyList).toHaveBeenCalledWith({ before: 41, outcome: 'error' });
+    expect(store.historyList).toHaveBeenCalledWith({
+      before: 41,
+      outcome: 'error',
+    });
   });
 
   it('explains that nothing is being recorded instead of answering with an empty list', async () => {
@@ -110,10 +120,14 @@ describe('GET /api/history', () => {
   });
 
   it('turns a failing read into a 500 the browser can display', async () => {
-    store.historyList.mockRejectedValue(new Error('database disk image is malformed'));
+    store.historyList.mockRejectedValue(
+      new Error('database disk image is malformed'),
+    );
     const res = await listGET(request('/api/history'));
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ error: 'database disk image is malformed' });
+    await expect(res.json()).resolves.toEqual({
+      error: 'database disk image is malformed',
+    });
   });
 });
 
@@ -130,12 +144,17 @@ describe('GET /api/history/<id>', () => {
     store.historyDetail.mockResolvedValue(null);
     const res = await detailGET(request('/api/history/99'), withId('99'));
     expect(res.status).toBe(404);
-    await expect(res.json()).resolves.toEqual({ error: 'No stored analysis with id 99.' });
+    await expect(res.json()).resolves.toEqual({
+      error: 'No stored analysis with id 99.',
+    });
   });
 
   it('rejects an id that is not a positive integer', async () => {
     for (const id of ['abc', '0', '-3', '1.5', ' 2 ']) {
-      const res = await detailGET(request(`/api/history/${encodeURIComponent(id)}`), withId(id));
+      const res = await detailGET(
+        request(`/api/history/${encodeURIComponent(id)}`),
+        withId(id),
+      );
       expect(res.status, id).toBe(400);
     }
     expect(store.historyDetail).not.toHaveBeenCalled();
@@ -145,17 +164,24 @@ describe('GET /api/history/<id>', () => {
     store.historyDetail.mockRejectedValue(new Error('no such table: records'));
     const res = await detailGET(request('/api/history/7'), withId('7'));
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ error: 'no such table: records' });
+    await expect(res.json()).resolves.toEqual({
+      error: 'no such table: records',
+    });
   });
 });
 
 describe('GET /api/history/<id>/image', () => {
   it('serves the picture and says it never changes', async () => {
-    store.historyImage.mockResolvedValue({ body: Buffer.from('webp-bytes'), mime: 'image/webp' });
+    store.historyImage.mockResolvedValue({
+      body: Buffer.from('webp-bytes'),
+      mime: 'image/webp',
+    });
     const res = await imageGET(request('/api/history/7/image'), withId('7'));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/webp');
-    expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(res.headers.get('cache-control')).toBe(
+      'private, max-age=31536000, immutable',
+    );
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(
       new Uint8Array(Buffer.from('webp-bytes')),
     );

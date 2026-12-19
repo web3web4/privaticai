@@ -7,7 +7,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { forwardAnalyses, openHistory, type HistoryStore } from '../src/index.js';
+import {
+  forwardAnalyses,
+  openHistory,
+  type HistoryStore,
+} from '../src/index.js';
 import type { AnalysisRecord } from '@web3web4/privatic-core/types';
 
 let dir: string;
@@ -85,7 +89,9 @@ describe('forwardAnalyses', () => {
       record: () => Promise.reject(new Error('disk full')),
     } as unknown as HistoryStore;
 
-    const forward = forwardAnalyses(broken, (message) => failures.push(message));
+    const forward = forwardAnalyses(broken, (message) =>
+      failures.push(message),
+    );
     forward(record());
     await forward.flush();
     forward(record());

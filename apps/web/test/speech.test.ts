@@ -65,7 +65,9 @@ function settingsWith(overrides: Partial<SpeechSettings> = {}): SpeechSettings {
   return { ...DEFAULT_SPEECH, speak: true, ...overrides };
 }
 
-function installWindow(options: { voices?: StubVoice[]; speech?: boolean } = {}): void {
+function installWindow(
+  options: { voices?: StubVoice[]; speech?: boolean } = {},
+): void {
   const calls: StubSpeech['calls'] = [];
   const storage: StubStorage = {
     map: new Map(),
@@ -89,7 +91,9 @@ function installWindow(options: { voices?: StubVoice[]; speech?: boolean } = {})
   }
   // speech.ts reads `window` at call time, so a plain global stub is enough.
   (globalThis as { window?: unknown }).window = win;
-  (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = class {
+  (
+    globalThis as { SpeechSynthesisUtterance?: unknown }
+  ).SpeechSynthesisUtterance = class {
     text: string;
     rate = 1;
     pitch = 1;
@@ -108,7 +112,8 @@ function calls(): StubSpeech['calls'] {
 
 function clearWindow(): void {
   delete (globalThis as { window?: unknown }).window;
-  delete (globalThis as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance;
+  delete (globalThis as { SpeechSynthesisUtterance?: unknown })
+    .SpeechSynthesisUtterance;
   win = undefined;
   lastUtterance = undefined;
 }
@@ -286,7 +291,9 @@ describe('speakableLanguages', () => {
   });
 
   it('is empty when no voice speaks a supported language', () => {
-    const speakable = speakableLanguages(options([['en', true]]), [{ name: 'X', lang: 'ja-JP' }]);
+    const speakable = speakableLanguages(options([['en', true]]), [
+      { name: 'X', lang: 'ja-JP' },
+    ]);
     expect(speakable.size).toBe(0);
   });
 });
@@ -350,7 +357,10 @@ describe('speech settings persistence', () => {
 
   it('fills in fields saved by an older version', () => {
     installWindow();
-    win!.localStorage.map.set('privatic.speech', JSON.stringify({ speak: true }));
+    win!.localStorage.map.set(
+      'privatic.speech',
+      JSON.stringify({ speak: true }),
+    );
     expect(loadSpeechSettings()).toEqual({ ...DEFAULT_SPEECH, speak: true });
   });
 
@@ -423,11 +433,17 @@ describe('what an exchange says out loud', () => {
 
   it('says your sentence first, then theirs', () => {
     const lines = turnSpeech(turn(), true);
-    expect(lines.map((line) => line.text)).toEqual(['أين الباب؟', 'Where is the door?']);
+    expect(lines.map((line) => line.text)).toEqual([
+      'أين الباب؟',
+      'Where is the door?',
+    ]);
   });
 
   it('names the language each line is spoken in, so a voice can be chosen per line', () => {
-    expect(turnSpeech(turn(), true).map((line) => line.language)).toEqual(['ar', 'en']);
+    expect(turnSpeech(turn(), true).map((line) => line.language)).toEqual([
+      'ar',
+      'en',
+    ]);
   });
 
   it('says only your sentence when theirs is switched off', () => {
@@ -444,12 +460,18 @@ describe('what an exchange says out loud', () => {
   it('never hands a voice an empty sentence', () => {
     // A blank line would be answered by the end of the speech queue, which is how
     // "nothing" gets mistaken for "it finished reading".
-    const lines = turnSpeech(turn({ text: '   ', translation: null, outcome: 'silent' }), true);
+    const lines = turnSpeech(
+      turn({ text: '   ', translation: null, outcome: 'silent' }),
+      true,
+    );
     expect(lines).toEqual([]);
   });
 
   it('stops after your sentence when no answer came back', () => {
-    const lines = turnSpeech(turn({ translation: null, outcome: 'none' }), true);
+    const lines = turnSpeech(
+      turn({ translation: null, outcome: 'none' }),
+      true,
+    );
     expect(lines).toHaveLength(1);
     expect(lines[0]?.text).toBe('أين الباب؟');
   });

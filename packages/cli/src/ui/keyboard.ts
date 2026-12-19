@@ -37,7 +37,13 @@ export interface RemoteKeySink {
 }
 
 /** Arm raw-mode key handling. Does nothing when stdin is not a terminal. */
-export function installKeyboard({ engine, speech, mode, quit, remote }: KeyboardOptions): void {
+export function installKeyboard({
+  engine,
+  speech,
+  mode,
+  quit,
+  remote,
+}: KeyboardOptions): void {
   if (!process.stdin.isTTY) return;
   process.stdin.setRawMode(true);
   process.stdin.resume();

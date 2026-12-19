@@ -36,7 +36,10 @@ export function HealthPanel({ health, onRecheck }: Props) {
         <h2 className="m-0 text-[1rem] font-bold uppercase tracking-[0.06em] text-muted">
           Environment
         </h2>
-        <button type="button" onClick={onRecheck}>
+        <button
+          type="button"
+          onClick={onRecheck}
+        >
           Re-check
         </button>
       </header>
@@ -69,7 +72,9 @@ export function HealthPanel({ health, onRecheck }: Props) {
                 <span className="text-[0.8rem] text-muted">{item.group}</span>
                 <span>
                   {item.text}
-                  {item.hint ? <span className="text-muted"> — {item.hint}</span> : null}
+                  {item.hint ? (
+                    <span className="text-muted"> — {item.hint}</span>
+                  ) : null}
                 </span>
               </li>
             ))}

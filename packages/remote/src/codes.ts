@@ -104,9 +104,10 @@ export function normalizeCode(raw: string): string {
   const spaced = value.replace(/[\s_:-]+/g, ' ').trim();
   const compact = spaced.replace(/ /g, '').toLowerCase();
 
-  const directional = /^(arrow|dir|direction|dpad|hat|stick) (up|down|left|right)$/.exec(
-    spaced.toLowerCase(),
-  );
+  const directional =
+    /^(arrow|dir|direction|dpad|hat|stick) (up|down|left|right)$/.exec(
+      spaced.toLowerCase(),
+    );
   if (directional) return `Arrow${cap(directional[2] ?? '')}`;
   if (/^(up|down|left|right)$/.test(compact)) return `Arrow${cap(compact)}`;
 
@@ -150,14 +151,23 @@ function isPrintable(value: string): boolean {
 function modifierName(raw: string): string {
   const name = raw.trim().toLowerCase();
   if (name === 'ctrl' || name === 'control') return 'Ctrl';
-  if (name === 'alt' || name === 'opt' || name === 'option' || name === 'meta') return 'Alt';
+  if (name === 'alt' || name === 'opt' || name === 'option' || name === 'meta')
+    return 'Alt';
   if (name === 'shift') return 'Shift';
-  if (name === 'cmd' || name === 'command' || name === 'win' || name === 'super') return 'Meta';
+  if (
+    name === 'cmd' ||
+    name === 'command' ||
+    name === 'win' ||
+    name === 'super'
+  )
+    return 'Meta';
   return '';
 }
 
 function cap(value: string): string {
-  return value === '' ? value : value[0]!.toUpperCase() + value.slice(1).toLowerCase();
+  return value === ''
+    ? value
+    : value[0]!.toUpperCase() + value.slice(1).toLowerCase();
 }
 
 /** Two directions that cannot both have been meant. */
@@ -204,7 +214,8 @@ export function keyName(code: string): string {
   const keyed = /^(Key|Digit)([A-Z0-9])$/.exec(code);
   if (keyed) return keyed[2] ?? code;
   const plus = code.lastIndexOf('+');
-  if (plus > 0) return `${code.slice(0, plus)}+${keyName(code.slice(plus + 1))}`;
+  if (plus > 0)
+    return `${code.slice(0, plus)}+${keyName(code.slice(plus + 1))}`;
   return code;
 }
 
@@ -224,7 +235,11 @@ export function keyLabel(code: string): string {
  * same three, because the pairing procedure is the same whatever is reading the
  * keys: turn `all` on, press every button, write down the codes it prints.
  */
-export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = ['off', 'press', 'all'];
+export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = [
+  'off',
+  'press',
+  'all',
+];
 
 /**
  * One line describing what a host received, for the key logger: the short name,
@@ -242,7 +257,9 @@ export function describeKeyEvent(input: {
   // bytes named no key at all — that is the case the logger exists for.
   const name = keyLabel(input.code);
   const raw =
-    input.raw === undefined || input.raw === input.code ? '' : ` raw ${escapeRaw(input.raw)}`;
+    input.raw === undefined || input.raw === input.code
+      ? ''
+      : ` raw ${escapeRaw(input.raw)}`;
   return `${name} ${input.kind}${raw}`;
 }
 
@@ -255,7 +272,8 @@ export function escapeRaw(value: string): string {
     else if (char === '\r') out += '\\r';
     else if (char === '\n') out += '\\n';
     else if (char === '\t') out += '\\t';
-    else if (code < 0x20 || code === 0x7f) out += `\\x${code.toString(16).padStart(2, '0')}`;
+    else if (code < 0x20 || code === 0x7f)
+      out += `\\x${code.toString(16).padStart(2, '0')}`;
     else out += char;
   }
   return out === '' ? '(empty)' : out;

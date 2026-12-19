@@ -28,7 +28,9 @@ export async function GET(req: Request): Promise<Response> {
         const send = (event: unknown): void => {
           if (closed) return;
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+            );
           } catch {
             closed = true; // client went away mid-write
           }

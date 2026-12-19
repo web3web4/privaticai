@@ -9,7 +9,12 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { MODE_ORDER, MODES } from '@web3web4/privatic-core/modes';
-import type { DiscardedDto, ModeDto, RuntimeDto, StatsDto } from '../src/shared/protocol';
+import type {
+  DiscardedDto,
+  ModeDto,
+  RuntimeDto,
+  StatsDto,
+} from '../src/shared/protocol';
 import { describe, expect, it } from 'vitest';
 import { isActive, NAV, railSections, sectionFor } from '../src/components/nav';
 import {
@@ -40,7 +45,13 @@ function runtime(over: Partial<RuntimeDto> = {}): RuntimeDto {
     hazardCheckEvery: 3,
     tashkeelModel: 'qwen3:4b',
     tashkeelEngine: 'ichkil',
-    tashkeelLocal: { installed: false, ready: false, failed: false, loading: false, detail: '' },
+    tashkeelLocal: {
+      installed: false,
+      ready: false,
+      failed: false,
+      loading: false,
+      detail: '',
+    },
     dedup: true,
     recording: false,
     tashkeel: false,
@@ -79,7 +90,12 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
 /** The bar for one server state, as `id` → `value`. */
 function bar(
   over: Partial<StatsDto> = {},
-  input: { mode?: string; voiceIsOn?: boolean; lastNotice?: string; ring?: string } = {},
+  input: {
+    mode?: string;
+    voiceIsOn?: boolean;
+    lastNotice?: string;
+    ring?: string;
+  } = {},
 ) {
   const items = statusItems({
     stats: stats(over),
@@ -107,31 +123,51 @@ function tone(id: string, over: Partial<StatsDto> = {}): string | undefined {
 }
 
 describe('nav', () => {
-  const routes = ['/', '/modes', '/talk', '/voice', '/record', '/ring', '/setup', '/diagnostics'];
+  const routes = [
+    '/',
+    '/modes',
+    '/talk',
+    '/voice',
+    '/record',
+    '/ring',
+    '/setup',
+    '/diagnostics',
+  ];
 
   it('lists each page once, and only pages that exist', () => {
     const hrefs = NAV.map((section) => section.href);
     expect(hrefs).toEqual(routes);
 
     for (const section of NAV) {
-      const page = section.href === '/' ? 'src/app/page.tsx' : `src/app/${section.href}/page.tsx`;
+      const page =
+        section.href === '/'
+          ? 'src/app/page.tsx'
+          : `src/app/${section.href}/page.tsx`;
       expect(existsSync(page), `${section.href} has no ${page}`).toBe(true);
     }
   });
 
   it('lists every section whatever the server closed, and marks the closed one', () => {
-    expect(railSections({ talk: true }).map((entry) => entry.href)).toEqual(routes);
-    expect(railSections({ talk: true }).every((entry) => entry.closed === null)).toBe(true);
+    expect(railSections({ talk: true }).map((entry) => entry.href)).toEqual(
+      routes,
+    );
+    expect(
+      railSections({ talk: true }).every((entry) => entry.closed === null),
+    ).toBe(true);
 
     const closed = railSections({ talk: false });
     // The pages are prerendered, so the rail may not depend on a runtime answer:
     // a missing row makes the browser redraw the whole page. See `railSections`.
     expect(closed.map((entry) => entry.href)).toEqual(routes);
-    expect(closed.find((entry) => entry.href === '/talk')?.closed).toContain('PRIVATIC_TALK');
-    // Everything this server still does is unmarked and keeps its place.
-    expect(closed.filter((entry) => entry.href !== '/talk').every((e) => e.closed === null)).toBe(
-      true,
+    expect(closed.find((entry) => entry.href === '/talk')?.closed).toContain(
+      'PRIVATIC_TALK',
     );
+    // Everything this server still does is unmarked and keeps its place.
+    expect(
+      closed
+        .filter((entry) => entry.href !== '/talk')
+        .every((e) => e.closed === null),
+    ).toBe(true);
   });
 
   it('labels every page with one word and a line about what happens there', () => {
@@ -142,8 +178,13 @@ describe('nav', () => {
   });
 
   it('replaces the pages it took over', () => {
-    for (const gone of ['src/app/settings/page.tsx', 'src/app/history/page.tsx']) {
-      expect(existsSync(gone), `${gone} still answers the old address`).toBe(false);
+    for (const gone of [
+      'src/app/settings/page.tsx',
+      'src/app/history/page.tsx',
+    ]) {
+      expect(existsSync(gone), `${gone} still answers the old address`).toBe(
+        false,
+      );
     }
   });
 
@@ -195,8 +236,12 @@ describe('status bar', () => {
 
   it('shows the record count only while something is being written', () => {
     expect(bar({ stored: null }).record).toBe('off');
-    expect(bar({ stored: 41, runtime: runtime({ recording: true }) }).record).toBe('41');
-    expect(tone('record', { runtime: runtime({ recording: true }) })).toBe('ok');
+    expect(
+      bar({ stored: 41, runtime: runtime({ recording: true }) }).record,
+    ).toBe('41');
+    expect(tone('record', { runtime: runtime({ recording: true }) })).toBe(
+      'ok',
+    );
   });
 
   it('shows how often the engine looks, though the setting lives on another page', () => {
@@ -240,7 +285,10 @@ describe('status bar', () => {
       voiceIsOn: true,
     });
     const notice = bad.find((item) => item.id === 'notice');
-    expect(notice).toMatchObject({ value: 'model “x” is not installed', tone: 'error' });
+    expect(notice).toMatchObject({
+      value: 'model “x” is not installed',
+      tone: 'error',
+    });
   });
 
   it('puts the record, the voice and the ring last, where a person checks them least', () => {
@@ -343,8 +391,12 @@ describe('the shell itself', () => {
       'diagnostics',
     ]) {
       const source = readFileSync(`src/components/boards/${board}.tsx`, 'utf8');
-      expect(source, `/${board} does not render the shell`).toContain('<AppShell hud={hud}>');
-      expect(source, `/${board} repeats the notice line`).not.toContain('<Notices');
+      expect(source, `/${board} does not render the shell`).toContain(
+        '<AppShell hud={hud}>',
+      );
+      expect(source, `/${board} repeats the notice line`).not.toContain(
+        '<Notices',
+      );
     }
   });
 

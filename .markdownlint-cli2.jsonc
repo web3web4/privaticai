@@ -7,7 +7,9 @@
     "line-length": false,
     "first-line-h1": false,
     "heading-increment": false,
-    "no-inline-html": { "allowed_elements": ["details", "summary", "kbd", "samp", "sub", "sup"] },
+    "no-inline-html": {
+      "allowed_elements": ["details", "summary", "kbd", "samp", "sub", "sup"],
+    },
     "no-emphasis-as-heading": false,
     "blanks-around-fences": false,
     "table-pipe-style": false,

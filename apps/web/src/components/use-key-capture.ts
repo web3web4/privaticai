@@ -102,7 +102,10 @@ export function useKeyCaptureHeld(): boolean {
  * than once per render — and a handler that closes over a fresh state cannot make a
  * key be missed.
  */
-export function useKeyCapture(active: boolean, handlers: KeyCaptureHandlers): void {
+export function useKeyCapture(
+  active: boolean,
+  handlers: KeyCaptureHandlers,
+): void {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
@@ -110,13 +113,17 @@ export function useKeyCapture(active: boolean, handlers: KeyCaptureHandlers): vo
     if (!active) return;
     holders += 1;
     for (const notify of watchers) notify();
-    const sink = (code: string): void => handlersRef.current.onKey(code, Date.now());
+    const sink = (code: string): void =>
+      handlersRef.current.onKey(code, Date.now());
     mediaSink = sink;
 
     // Said again until something is pressed: a person who was reading the page, or
     // who did not hear it the first time, should not have to guess that the page is
     // still waiting.
-    const timer = setInterval(() => handlersRef.current.onWait(), CAPTURE_TIMEOUT_MS);
+    const timer = setInterval(
+      () => handlersRef.current.onWait(),
+      CAPTURE_TIMEOUT_MS,
+    );
 
     const onKeyDown = (event: KeyboardEvent): void => {
       // Nothing below this point may see the press, including the ring's own

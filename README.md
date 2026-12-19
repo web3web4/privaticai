@@ -660,9 +660,14 @@ const vision = new OllamaVision({
   thinkingBudget: 0,
   keepAlive: '5m',
 });
-const engine = new Engine(source, vision, { mode: 'guide', analyzeIntervalSec: 5 });
+const engine = new Engine(source, vision, {
+  mode: 'guide',
+  analyzeIntervalSec: 5,
+});
 
-engine.on('description', (d: Description) => console.log(`[${d.mode}] ${d.text}`));
+engine.on('description', (d: Description) =>
+  console.log(`[${d.mode}] ${d.text}`),
+);
 engine.on('silent', (info) => console.log(`silent: ${info.reason}`));
 engine.on('error', (err) => console.error(`vision: ${err.message}`));
 
@@ -723,23 +728,25 @@ work is limited to the two small interfaces plus UI.
 
 ## 7. Troubleshooting
 
-| Symptom                                              | Cause & fix                                                                                                                         |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Ollama is not running at http://127.0.0.1:11434`    | start Ollama (`ollama serve`), then `pnpm check`                                                                                    |
-| `Model "X" cannot read images`                       | pull the default: `ollama pull qwen3-vl:2b-instruct`                                                                                |
-| `No frames arrived` (webcam)                         | wrong index → `pnpm devices`; macOS camera permission for your terminal app                                                         |
-| Speech silent                                        | `pnpm check` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision        |
-| Model replies with a chain of thought                | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4                   |
-| Every frame reads identical                          | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard                               |
-| `Unknown option "--"`                                | you passed flags without `run` + `--`; use `pnpm run start -- --once`                                                               |
-| Web page shows "waiting for the first frame" forever | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm check`                         |
-| Web captions appear but the browser is silent        | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                          |
-| It speaks the wrong language, or stays silent        | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`          |
-| Arabic comes out with few or no vowel marks          | `pnpm check` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm` |
-| An Arabic sentence loses a phrase                    | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                              |
-| Camera still held after `Ctrl-C` on `pnpm web`       | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                 |
-| The next run hangs silently                          | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                   |
-| A `pnpm web` page reloads itself nonstop             | a Next 16.4.x dev-cache bug: keep `turbopackFileSystemCacheForDev: false` in `apps/web/next.config.ts`, or delete `apps/web/.next`  |
+| Symptom                                                    | Cause & fix                                                                                                                                                                             |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Ollama is not running at http://127.0.0.1:11434`          | start Ollama (`ollama serve`), then `pnpm check`                                                                                                                                        |
+| `Model "X" cannot read images`                             | pull the default: `ollama pull qwen3-vl:2b-instruct`                                                                                                                                    |
+| `No frames arrived` (webcam)                               | wrong index → `pnpm devices`; macOS camera permission for your terminal app                                                                                                             |
+| Speech silent                                              | `pnpm check` shows the TTS row; `--mute` may be set; speech fails silently **by design** — narration must never block vision                                                            |
+| Model replies with a chain of thought                      | use a non-thinking model (`qwen3-vl:*-instruct`, `minicpm-v4.6`, `moondream`) — see `docs/DESIGN-DECISIONS.md` D4                                                                       |
+| Every frame reads identical                                | expected for a static scene — that is what `nothing-to-report` means; `--no-dedup` disables the guard                                                                                   |
+| `Unknown option "--"`                                      | you passed flags without `run` + `--`; use `pnpm run start -- --once`                                                                                                                   |
+| Web page shows "waiting for the first frame" forever       | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm check`                                                                             |
+| Web captions appear but the browser is silent              | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                                                                              |
+| It speaks the wrong language, or stays silent              | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`                                                              |
+| Arabic comes out with few or no vowel marks                | `pnpm check` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm`                                                     |
+| An Arabic sentence loses a phrase                          | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                                                                                  |
+| Camera still held after `Ctrl-C` on `pnpm web`             | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                                                                     |
+| The next run hangs silently                                | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                                                                       |
+| A `pnpm web` page reloads itself nonstop                   | a Next 16.4.x dev-cache bug: keep `turbopackFileSystemCacheForDev: false` in `apps/web/next.config.ts`, or delete `apps/web/.next`                                                      |
+| One page returns 500, the others 200                       | a stale compiled chunk naming a symbol `grep` cannot find: delete `apps/web/.next` and restart the server                                                                               |
+| Buttons answer "This request did not come from this page." | the page was opened at a different address than it sends as `Origin`, or a tab survived a server restart — reload it; the server answers `127.0.0.1`, `localhost` and `::1` on one port |
 
 ## 8. Documentation map
 
@@ -753,7 +760,7 @@ work is limited to the two small interfaces plus UI.
 | `docs/BRANDING.md`         | brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules, vocabulary                                                                 |
 | `docs/SPEECH-LANGUAGES.md` | install a voice for a language on each OS and browser, which languages each model answers in                                                        |
 | `docs/archive/NAMING.md`   | archived naming research: how the current names were chosen                                                                                         |
-| `task-plans/`              | task-plan artifacts (`todo/` → `done/`), the ordered work list in `todo/backlog.md`, `todo/scratch.md`                                              |
+| `task-plans/`              | task-plan artifacts (`todo/` → `doing/` → `review/` → `done/`) and `todo/notes.md`, which holds the ordered next work                               |
 | `agents-instructions/`     | static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas, deliberate divergences from the org standard |
 
 ## 9. License

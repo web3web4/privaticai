@@ -24,7 +24,8 @@ const mark = (status: CheckItem['status']): string =>
       ? paint('yellow', '!')
       : paint('red', '\u2717');
 
-const line = (status: CheckItem['status'], text: string): string => `  ${mark(status)} ${text}`;
+const line = (status: CheckItem['status'], text: string): string =>
+  `  ${mark(status)} ${text}`;
 
 export function renderHealthReport(report: HealthReport): string {
   const lines: string[] = [

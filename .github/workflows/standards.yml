@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,6 +12,8 @@ permissions:
 jobs:
   skills-drift:
     uses: web3web4/.github/.github/workflows/skills-drift.yml@main
+    with:
+      skills: task-plans prompt-authoring-guide local-llm-delegation
 
   agents-md:
     uses: web3web4/.github/.github/workflows/agents-md-check.yml@main

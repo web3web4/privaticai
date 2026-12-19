@@ -61,7 +61,9 @@ export function errorResponse(err: unknown): Response {
 }
 
 /** Parse a JSON body without throwing on malformed input. */
-export async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+export async function readJson(
+  req: Request,
+): Promise<Record<string, unknown> | null> {
   try {
     const body: unknown = await req.json();
     return body && typeof body === 'object' && !Array.isArray(body)
@@ -94,7 +96,9 @@ const intervalField = z.number().min(0.2).max(3600);
 const hazardField = z.number().int().min(0).max(1000);
 const nonBlankField = z.string().refine((v) => v.trim().length > 0);
 /** Which engine adds the Arabic vowel marks. */
-const tashkeelEngineField = z.custom<TashkeelEngine>((v) => isTashkeelEngine(v));
+const tashkeelEngineField = z.custom<TashkeelEngine>((v) =>
+  isTashkeelEngine(v),
+);
 /**
  * An Ollama base URL. `URL` accepts anything with a scheme, so the protocol is
  * pinned: a typo like `127.0.0.1:11434` would otherwise be stored and then
@@ -134,12 +138,19 @@ const commandSchemas = {
   tashkeel: z.object({ on: z.boolean() }),
   speak: z.object({ on: z.boolean() }),
   // Same ceiling as `PRIVATIC_HISTORY_LIMIT`.
-  historyLimit: z.object({ rows: z.number().int().min(1).max(HISTORY_LIMIT_MAX) }),
+  historyLimit: z.object({
+    rows: z.number().int().min(1).max(HISTORY_LIMIT_MAX),
+  }),
   talk: z.object({ on: z.boolean() }),
   // One command for both languages: they are a pair, and a pair of one language
   // is a sentence handed back to the person who said it.
-  talkPair: z.object({ my: languageField, their: languageField }).refine((v) => v.my !== v.their),
-  talkModels: z.object({ speechModel: nonBlankField, textModel: nonBlankField }),
+  talkPair: z
+    .object({ my: languageField, their: languageField })
+    .refine((v) => v.my !== v.their),
+  talkModels: z.object({
+    speechModel: nonBlankField,
+    textModel: nonBlankField,
+  }),
   talkSpeakTheirs: z.object({ on: z.boolean() }),
 };
 
@@ -175,8 +186,11 @@ const commandErrors = {
  * its own schema; parsing inside each case lets TypeScript narrow the result
  * to the exact `ClientCommand` variant without a cast.
  */
-export function validateCommand(body: Record<string, unknown> | null): ClientCommand | string {
-  if (!body || typeof body.type !== 'string') return 'Expected a JSON body with a "type" field.';
+export function validateCommand(
+  body: Record<string, unknown> | null,
+): ClientCommand | string {
+  if (!body || typeof body.type !== 'string')
+    return 'Expected a JSON body with a "type" field.';
   switch (body.type) {
     case 'mode': {
       const p = commandSchemas.mode.safeParse(body);
@@ -187,15 +201,21 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     case 'describe': {
       const p = commandSchemas.describe.safeParse(body);
       if (!p.success) return commandErrors.describe;
-      return p.data.mode ? { type: 'describe', mode: p.data.mode } : { type: 'describe' };
+      return p.data.mode
+        ? { type: 'describe', mode: p.data.mode }
+        : { type: 'describe' };
     }
     case 'question': {
       const p = commandSchemas.question.safeParse(body);
-      return p.success ? { type: 'question', question: p.data.question } : commandErrors.question;
+      return p.success
+        ? { type: 'question', question: p.data.question }
+        : commandErrors.question;
     }
     case 'language': {
       const p = commandSchemas.language.safeParse(body);
-      return p.success ? { type: 'language', language: p.data.language } : commandErrors.language;
+      return p.success
+        ? { type: 'language', language: p.data.language }
+        : commandErrors.language;
     }
     case 'run': {
       const p = commandSchemas.run.safeParse(body);
@@ -219,7 +239,9 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     }
     case 'model': {
       const p = commandSchemas.model.safeParse(body);
-      return p.success ? { type: 'model', model: p.data.model.trim() } : commandErrors.model;
+      return p.success
+        ? { type: 'model', model: p.data.model.trim() }
+        : commandErrors.model;
     }
     case 'tashkeelModel': {
       const p = commandSchemas.tashkeelModel.safeParse(body);
@@ -248,7 +270,9 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     }
     case 'hazard': {
       const p = commandSchemas.hazard.safeParse(body);
-      return p.success ? { type: 'hazard', every: p.data.every } : commandErrors.hazard;
+      return p.success
+        ? { type: 'hazard', every: p.data.every }
+        : commandErrors.hazard;
     }
     case 'dedup': {
       const p = commandSchemas.dedup.safeParse(body);
@@ -256,11 +280,15 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     }
     case 'record': {
       const p = commandSchemas.record.safeParse(body);
-      return p.success ? { type: 'record', on: p.data.on } : commandErrors.record;
+      return p.success
+        ? { type: 'record', on: p.data.on }
+        : commandErrors.record;
     }
     case 'tashkeel': {
       const p = commandSchemas.tashkeel.safeParse(body);
-      return p.success ? { type: 'tashkeel', on: p.data.on } : commandErrors.tashkeel;
+      return p.success
+        ? { type: 'tashkeel', on: p.data.on }
+        : commandErrors.tashkeel;
     }
     case 'speak': {
       const p = commandSchemas.speak.safeParse(body);
@@ -268,7 +296,9 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     }
     case 'historyLimit': {
       const p = commandSchemas.historyLimit.safeParse(body);
-      return p.success ? { type: 'historyLimit', rows: p.data.rows } : commandErrors.historyLimit;
+      return p.success
+        ? { type: 'historyLimit', rows: p.data.rows }
+        : commandErrors.historyLimit;
     }
     case 'talk': {
       const p = commandSchemas.talk.safeParse(body);
@@ -292,7 +322,9 @@ export function validateCommand(body: Record<string, unknown> | null): ClientCom
     }
     case 'talkSpeakTheirs': {
       const p = commandSchemas.talkSpeakTheirs.safeParse(body);
-      return p.success ? { type: 'talkSpeakTheirs', on: p.data.on } : commandErrors.talkSpeakTheirs;
+      return p.success
+        ? { type: 'talkSpeakTheirs', on: p.data.on }
+        : commandErrors.talkSpeakTheirs;
     }
     case 'clearRecord':
       return { type: 'clearRecord' };
@@ -378,7 +410,9 @@ const TURN_QUERY_ERROR =
  * Parse the `/api/turns` query. Returns `{ error }` instead of throwing so the
  * route can answer 400 with an actionable message.
  */
-export function parseTurnQuery(params: URLSearchParams): { query: TurnQuery } | { error: string } {
+export function parseTurnQuery(
+  params: URLSearchParams,
+): { query: TurnQuery } | { error: string } {
   const pick = (key: string): string | undefined => {
     const value = params.get(key);
     return value === null || value === '' ? undefined : value;
@@ -408,20 +442,52 @@ export function parseTurnQuery(params: URLSearchParams): { query: TurnQuery } | 
  * another site a user happens to have open from spending this machine's models
  * or opening its microphone path. A client with no browser at all sends no
  * header, which is allowed: those are the CLI and the local health probes.
+ *
+ * The address the server was bound to is not the address the page was opened
+ * at: this server listens on `127.0.0.1`, and the same page is reachable as
+ * `http://localhost:3000` and `http://127.0.0.1:3000`. Both are this page — a
+ * browser only sends one of those two as `Origin` when it really was loaded
+ * from it — so the two loopback spellings of one host and port count as equal.
+ * A foreign host still fails: no browser can be made to send this machine's
+ * address as the `Origin` of a page loaded from somewhere else.
  */
 export function sameOrigin(req: Request): boolean {
   const origin = req.headers.get('origin');
   if (!origin) return true;
   try {
-    return new URL(origin).host === new URL(req.url).host;
+    const from = new URL(origin);
+    const here = new URL(req.url);
+    if (from.host === here.host) return true;
+    // The port still has to match — a page served by some other local app is not
+    // this page. A foreign site cannot claim a loopback origin anyway: `Origin`
+    // is a forbidden request header, and an opaque cross-origin request may not
+    // carry one at all.
+    return (
+      from.port === here.port &&
+      isLoopbackHost(hostName(from)) &&
+      isLoopbackHost(hostName(here))
+    );
   } catch {
     return false;
   }
 }
 
+/** The host of a URL: no port, no IPv6 brackets, lowercased. */
+function hostName(url: URL): string {
+  return url.hostname.replace(/^\[(.*)\]$/, '$1').toLowerCase();
+}
+
+/** Whether a request addressed this machine by loopback name or address. */
+function isLoopbackHost(host: string): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
 /** The answer both write routes give for a request that came from another site. */
 export function crossOrigin(): Response {
-  return json({ error: 'This request did not come from this page.' }, { status: 403 });
+  return json(
+    { error: 'This request did not come from this page.' },
+    { status: 403 },
+  );
 }
 
 /**

@@ -63,7 +63,9 @@ describe('vowelWords', () => {
   });
 
   it('takes the model word when it marks a letter the caption left bare', () => {
-    expect(vowelWords('الشخص فِي المقدمة', 'الشَّخْصُ فِي المَقْدِّمَةِ')[2]).toBe('المَقْدِّمَةِ');
+    expect(vowelWords('الشخص فِي المقدمة', 'الشَّخْصُ فِي المَقْدِّمَةِ')[2]).toBe(
+      'المَقْدِّمَةِ',
+    );
   });
 
   it('rejects the whole answer when a word count differs', () => {
@@ -72,7 +74,11 @@ describe('vowelWords', () => {
   });
 
   it('keeps the caption punctuation on the accepted word', () => {
-    expect(vowelWords('هذا كل شيء.', 'هَذَا كُلُّ شَيْءٍ.')).toEqual(['هَذَا', 'كُلُّ', 'شَيْءٍ.']);
+    expect(vowelWords('هذا كل شيء.', 'هَذَا كُلُّ شَيْءٍ.')).toEqual([
+      'هَذَا',
+      'كُلُّ',
+      'شَيْءٍ.',
+    ]);
   });
 });
 
@@ -86,7 +92,9 @@ describe('needsTashkeel', () => {
   it('reads a half-voweled caption, the case a whole-sentence check misses', () => {
     // The model wrote some marks and skipped others. This caption reaching the
     // pass is the whole point of counting letters instead of marks.
-    expect(needsTashkeel('الشخصُ فِي المَقْدِمَة، إِلَى يَسَارِهِ كَرْسِيٌّ أَحْمَر، وَخَلْفِهِ بَابٌ خَشْبِي.')).toBe(true);
+    expect(
+      needsTashkeel('الشخصُ فِي المَقْدِمَة، إِلَى يَسَارِهِ كَرْسِيٌّ أَحْمَر، وَخَلْفِهِ بَابٌ خَشْبِي.'),
+    ).toBe(true);
   });
 
   it('does not ask for a word whose bare letters are correct', () => {
@@ -147,7 +155,9 @@ describe('addTashkeel', () => {
     // word loses, while the words it only voweled are taken.
     const half = 'الشخصُ فِي المَقْدِمَة';
     const { vision } = stubVision(() => 'الشَّخْصُ فِي المَقَادِيمِ');
-    expect(await addTashkeel(half, vision, 'text-model')).toBe('الشَّخْصُ فِي المَقْدِمَة');
+    expect(await addTashkeel(half, vision, 'text-model')).toBe(
+      'الشَّخْصُ فِي المَقْدِمَة',
+    );
   });
 
   it('keeps a half-voweled caption when the answer strips its marks', async () => {

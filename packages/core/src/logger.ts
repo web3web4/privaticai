@@ -27,7 +27,12 @@ export interface LogRecord {
 
 export type LogSink = (record: LogRecord) => void;
 
-const order: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+const order: Record<Level, number> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+};
 
 let threshold = 20;
 let sink: LogSink | null = null;
@@ -39,7 +44,10 @@ export function setLogLevel(l: Level): void {
 }
 
 export function getLogLevel(): Level {
-  return (Object.keys(order) as Level[]).find((k) => order[k] === threshold) ?? 'info';
+  return (
+    (Object.keys(order) as Level[]).find((k) => order[k] === threshold) ??
+    'info'
+  );
 }
 
 /**
@@ -69,7 +77,10 @@ export function logTimestamp(now: Date = new Date()): string {
 }
 
 function consoleSink(record: LogRecord): void {
-  console.log(`${logTimestamp()} [${record.level}] [${record.ns}]`, ...record.args);
+  console.log(
+    `${logTimestamp()} [${record.level}] [${record.ns}]`,
+    ...record.args,
+  );
 }
 
 /**
@@ -105,7 +116,11 @@ function scrub(value: unknown): unknown {
 
 function emit(level: Level, ns: string, args: unknown[]): void {
   if (order[level] < threshold) return;
-  (sink ?? consoleSink)({ level, ns, args: secrets.size ? args.map(scrub) : args });
+  (sink ?? consoleSink)({
+    level,
+    ns,
+    args: secrets.size ? args.map(scrub) : args,
+  });
 }
 
 export function createLogger(ns: string): Logger {

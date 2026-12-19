@@ -31,7 +31,10 @@ import type {
 export const REMOTE_PROFILE_IDS = ['r1-keys', 'r1-stick', 'custom'] as const;
 
 export function isRemoteProfileId(value: unknown): value is RemoteProfileId {
-  return typeof value === 'string' && (REMOTE_PROFILE_IDS as readonly string[]).includes(value);
+  return (
+    typeof value === 'string' &&
+    (REMOTE_PROFILE_IDS as readonly string[]).includes(value)
+  );
 }
 
 /** Every action a key can be bound to, except `mode`, which needs a mode name. */
@@ -57,7 +60,10 @@ const ACTIONS = {
 } as const satisfies Record<string, RemoteCommand>;
 
 /** Action words for a map file and for an error message. */
-export const REMOTE_ACTION_WORDS: readonly string[] = [...Object.keys(ACTIONS), 'mode <name>'];
+export const REMOTE_ACTION_WORDS: readonly string[] = [
+  ...Object.keys(ACTIONS),
+  'mode <name>',
+];
 
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -105,7 +111,10 @@ const R1_KEYS: RemoteProfile = {
     KeyF: { single: { action: 'mode', mode: 'read' } },
     KeyR: { single: { action: 'mode', mode: 'hazard' } },
     KeyT: { single: { action: 'mode', mode: 'ask' } },
-    KeyV: { single: { action: 'pause-or-resume' }, long: { action: 'stop-or-repeat' } },
+    KeyV: {
+      single: { action: 'pause-or-resume' },
+      long: { action: 'stop-or-repeat' },
+    },
     KeyN: { single: { action: 'start-or-pause' } },
     KeyG: { single: { action: 'listen-or-send' } },
   },
@@ -119,7 +128,8 @@ const R1_KEYS: RemoteProfile = {
 const R1_STICK: RemoteProfile = {
   id: 'r1-stick',
   label: 'Ring R1 — joystick mode',
-  summary: 'Four stick steps and the stick press. The assumed codes are arrows plus Enter.',
+  summary:
+    'Four stick steps and the stick press. The assumed codes are arrows plus Enter.',
   status: 'assumed',
   directions: ARROWS,
   pairs: [],
@@ -237,9 +247,15 @@ export function parseRemoteMap(
       const half = paired.has(pressed) ? pressed : released;
       const partner = paired.get(half) ?? '';
       if (pressed === '' || released === '' || args.length > 1) {
-        errors.push({ line, message: 'pair takes two keys: pair <code> <code>' });
+        errors.push({
+          line,
+          message: 'pair takes two keys: pair <code> <code>',
+        });
       } else if (pressed === released) {
-        errors.push({ line, message: `${keyLabel(pressed)} cannot be paired with itself` });
+        errors.push({
+          line,
+          message: `${keyLabel(pressed)} cannot be paired with itself`,
+        });
       } else if (partner !== '') {
         errors.push({
           line,
@@ -254,11 +270,17 @@ export function parseRemoteMap(
     }
 
     if (!actionWord) {
-      errors.push({ line, message: `"${codeText}" has no action (try: describe)` });
+      errors.push({
+        line,
+        message: `"${codeText}" has no action (try: describe)`,
+      });
       return;
     }
     if (actionWord.toLowerCase() === 'hold') {
-      errors.push({ line, message: 'hold goes after the action: <code> <action> hold' });
+      errors.push({
+        line,
+        message: 'hold goes after the action: <code> <action> hold',
+      });
       return;
     }
     // A trailing `hold` says this line is the held press of that key.
@@ -274,14 +296,20 @@ export function parseRemoteMap(
 
     const code = normalizeCode(codeText!);
     if (code === '') {
-      errors.push({ line, message: `"${codeText}" is not a key code the logger can print` });
+      errors.push({
+        line,
+        message: `"${codeText}" is not a key code the logger can print`,
+      });
       return;
     }
 
     const slot = hold ? `${code} hold` : code;
     const earlier = seen.get(slot);
     if (earlier !== undefined) {
-      errors.push({ line, message: `${slot} is already bound on line ${earlier}` });
+      errors.push({
+        line,
+        message: `${slot} is already bound on line ${earlier}`,
+      });
       return;
     }
 
@@ -310,11 +338,17 @@ function commandFor(
   const name = word.trim().toLowerCase();
   if (name === 'mode') {
     if (!extra) {
-      return { ok: false, message: `mode needs a mode name: ${modes.join(', ')}` };
+      return {
+        ok: false,
+        message: `mode needs a mode name: ${modes.join(', ')}`,
+      };
     }
     const mode = extra.trim().toLowerCase();
     if (!modes.includes(mode)) {
-      return { ok: false, message: `no assist mode "${mode}". Choose: ${modes.join(', ')}` };
+      return {
+        ok: false,
+        message: `no assist mode "${mode}". Choose: ${modes.join(', ')}`,
+      };
     }
     return { ok: true, command: { action: 'mode', mode } };
   }
@@ -326,7 +360,10 @@ function commandFor(
     };
   }
   if (extra) {
-    return { ok: false, message: `"${word}" takes no extra text (mode <name> is the only one)` };
+    return {
+      ok: false,
+      message: `"${word}" takes no extra text (mode <name> is the only one)`,
+    };
   }
   return { ok: true, command: action };
 }
@@ -360,7 +397,8 @@ export function profileWarnings(
   if (!capabilities.quit) {
     const quits = controls.filter(
       (control) =>
-        control.binding.single?.action === 'quit' || control.binding.long?.action === 'quit',
+        control.binding.single?.action === 'quit' ||
+        control.binding.long?.action === 'quit',
     );
     if (quits.length > 0) {
       warnings.push({
@@ -410,7 +448,8 @@ export function resolveRemoteProfile(
   if (id !== 'custom') return REMOTE_PROFILES[id];
   return {
     ...CUSTOM,
-    status: custom && Object.keys(custom.keys).length > 0 ? 'confirmed' : 'assumed',
+    status:
+      custom && Object.keys(custom.keys).length > 0 ? 'confirmed' : 'assumed',
     keys: custom?.keys ?? {},
     directions: custom?.directions ?? [],
     pairs: custom?.pairs ?? [],
@@ -424,7 +463,8 @@ const REASON_TEXT: Record<IgnoreReason, string> = {
   repeat: 'an auto-repeat of a press already taken',
   jitter: 'a bump: two directions at once',
   diagonal: 'a diagonal: the first direction of the pair counted',
-  'pair-incomplete': 'half a press: its other half never came, so nothing was meant',
+  'pair-incomplete':
+    'half a press: its other half never came, so nothing was meant',
   'long-press-unavailable': 'a held press, which this surface cannot see',
   unsupported: 'not a key event this surface can name',
   'command-unavailable': 'this app cannot do that action here',
@@ -463,7 +503,9 @@ const ACTION_WORDS: Record<RemoteCommand['action'], string> = {
 
 /** One command, in the words both hosts show: `stop the voice`, `mode read`. */
 export function describeCommand(command: RemoteCommand): string {
-  return command.action === 'mode' ? `mode ${command.mode}` : ACTION_WORDS[command.action];
+  return command.action === 'mode'
+    ? `mode ${command.mode}`
+    : ACTION_WORDS[command.action];
 }
 
 export function describeIgnore(reason: IgnoreReason): string {
@@ -480,10 +522,15 @@ function pairLine(first: string, second: string): string {
   return `pair ${first.padEnd(13)}${second}`;
 }
 
-function mapLine(code: string, command: RemoteCommand, hold: boolean): string | null {
+function mapLine(
+  code: string,
+  command: RemoteCommand,
+  hold: boolean,
+): string | null {
   const key = normalizeCode(code);
   if (key === '') return null;
-  const action = command.action === 'mode' ? `mode ${command.mode}` : command.action;
+  const action =
+    command.action === 'mode' ? `mode ${command.mode}` : command.action;
   const gap = key.length >= 13 ? '  ' : ' '.repeat(13 - key.length);
   return `${key}${gap}${action}${hold ? ' hold' : ''}`;
 }
@@ -528,7 +575,11 @@ export function writeRemoteMapLine(
  * third comes back as `null` — one half cannot belong to two buttons, and a caller
  * that hears `null` leaves the map alone instead of corrupting it.
  */
-export function writeRemotePair(map: string, first: string, second: string): string | null {
+export function writeRemotePair(
+  map: string,
+  first: string,
+  second: string,
+): string | null {
   const a = normalizeCode(first);
   const b = normalizeCode(second);
   if (a === '' || b === '' || a === b) return null;
@@ -539,9 +590,13 @@ export function writeRemotePair(map: string, first: string, second: string): str
       kept.push(text);
       continue;
     }
-    const [x, y] = [normalizeCode(parts[1] ?? ''), normalizeCode(parts[2] ?? '')];
+    const [x, y] = [
+      normalizeCode(parts[1] ?? ''),
+      normalizeCode(parts[2] ?? ''),
+    ];
     if (x === '' && y === '') continue;
-    if ((x === a || x === b || y === a || y === b) && !(x === a && y === b)) return null;
+    if ((x === a || x === b || y === a || y === b) && !(x === a && y === b))
+      return null;
     if (x === a && y === b) continue;
     kept.push(text);
   }
@@ -555,7 +610,11 @@ export function writeRemotePair(map: string, first: string, second: string): str
  * which the parser reads as the built-in map: the same thing a person gets when
  * they clear the box themselves.
  */
-export function removeRemoteMapLine(map: string, code: string, hold = false): string {
+export function removeRemoteMapLine(
+  map: string,
+  code: string,
+  hold = false,
+): string {
   const key = normalizeCode(code);
   if (key === '') return trimMap(map);
   return trimMap(
@@ -564,7 +623,9 @@ export function removeRemoteMapLine(map: string, code: string, hold = false): st
       .filter((line) => {
         const parts = line.replace(/#.*$/, '').trim().split(/\s+/);
         if (parts.length < 2 || parts[0] === '') return true;
-        return normalizeCode(parts[0]!) !== key || (parts.at(-1) === 'hold') !== hold;
+        return (
+          normalizeCode(parts[0]!) !== key || (parts.at(-1) === 'hold') !== hold
+        );
       })
       .join('\n'),
   );
@@ -635,7 +696,8 @@ export function remoteControls(map: RemoteMapLike): RemoteControl[] {
   for (const [first, second] of map.pairs) {
     const a = normalizeCode(first);
     const b = normalizeCode(second);
-    if (a === '' || b === '' || a === b || paired.has(a) || paired.has(b)) continue;
+    if (a === '' || b === '' || a === b || paired.has(a) || paired.has(b))
+      continue;
     const binding = map.keys[a] ?? map.keys[b];
     if (!binding) continue;
     paired.add(a);
@@ -680,7 +742,8 @@ export function renderRemoteMap(profile: RemoteProfile): string {
 function trimMap(map: string): string {
   if (map === '') return '';
   const lines = map.split(/\r?\n/).map((line) => line.replace(/\s+$/, ''));
-  while (lines.length > 0 && (lines[lines.length - 1] ?? '') === '') lines.pop();
+  while (lines.length > 0 && (lines[lines.length - 1] ?? '') === '')
+    lines.pop();
   while (lines.length > 0 && (lines[0] ?? '') === '') lines.shift();
   return lines.length > 0 ? `${lines.join('\n')}\n` : '';
 }

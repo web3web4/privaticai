@@ -12,18 +12,36 @@ interface Props {
   intervalSec: number | undefined;
 }
 
-function Cell({ label, value, title }: { label: string; value: string; title?: string }) {
+function Cell({
+  label,
+  value,
+  title,
+}: {
+  label: string;
+  value: string;
+  title?: string;
+}) {
   return (
-    <div className="bg-panel px-[0.7rem] py-[0.55rem]" title={title}>
-      <dt className="text-[0.78rem] uppercase tracking-[0.06em] text-muted">{label}</dt>
-      <dd className="mt-[0.15rem] mb-0 font-[600] [font-variant-numeric:tabular-nums]">{value}</dd>
+    <div
+      className="bg-panel px-[0.7rem] py-[0.55rem]"
+      title={title}
+    >
+      <dt className="text-[0.78rem] uppercase tracking-[0.06em] text-muted">
+        {label}
+      </dt>
+      <dd className="mt-[0.15rem] mb-0 font-[600] [font-variant-numeric:tabular-nums]">
+        {value}
+      </dd>
     </div>
   );
 }
 
 export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
   const link = !connected ? 'offline' : stats?.running ? 'live' : 'paused';
-  const latency = stats?.lastLatencyMs != null ? `${Math.round(stats.lastLatencyMs)} ms` : '—';
+  const latency =
+    stats?.lastLatencyMs != null
+      ? `${Math.round(stats.lastLatencyMs)} ms`
+      : '—';
   const runtime = stats?.runtime;
   const source = runtime ? runtime.sourceKind : '—';
 
@@ -32,9 +50,14 @@ export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
       <Cell
         label="Link"
         value={link}
-        title={connected ? 'Event stream connected' : 'Reconnecting to the server'}
+        title={
+          connected ? 'Event stream connected' : 'Reconnecting to the server'
+        }
       />
-      <Cell label="Analyses" value={String(stats?.analyses ?? 0)} />
+      <Cell
+        label="Analyses"
+        value={String(stats?.analyses ?? 0)}
+      />
       <Cell
         label="Spoken"
         value={String(stats?.descriptions ?? 0)}
@@ -50,11 +73,18 @@ export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
         value={String(stats?.empty ?? 0)}
         title="Model calls that produced no usable text"
       />
-      <Cell label="Last model call" value={latency} />
+      <Cell
+        label="Last model call"
+        value={latency}
+      />
       <Cell
         label="Source"
         value={source}
-        title={runtime ? `${runtime.sourceKind} - ${runtime.device || 'no device'}` : undefined}
+        title={
+          runtime
+            ? `${runtime.sourceKind} - ${runtime.device || 'no device'}`
+            : undefined
+        }
       />
       <Cell
         label="Record"
@@ -68,8 +98,18 @@ export function StatsStrip({ stats, health, connected, intervalSec }: Props) {
       />
       <Cell
         label="Health"
-        value={health ? (health.ok ? 'ready' : `${health.problems} problem(s)`) : 'unknown'}
-        title={health ? new Date(health.checkedAt).toLocaleTimeString() : 'Not checked yet'}
+        value={
+          health
+            ? health.ok
+              ? 'ready'
+              : `${health.problems} problem(s)`
+            : 'unknown'
+        }
+        title={
+          health
+            ? new Date(health.checkedAt).toLocaleTimeString()
+            : 'Not checked yet'
+        }
       />
     </dl>
   );

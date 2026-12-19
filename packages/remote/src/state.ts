@@ -43,11 +43,15 @@ export function resolveCommand(
     case 'stop-or-describe':
       return midSentence(state) ? { action: 'stop' } : { action: 'describe' };
     case 'stop-or-repeat':
-      return midSentence(state) ? { action: 'stop' } : { action: 'repeat-last' };
+      return midSentence(state)
+        ? { action: 'stop' }
+        : { action: 'repeat-last' };
     case 'pause-or-resume':
       if (!midSentence(state)) return { action: 'describe' };
       if (!capabilities.speechPause) return { action: 'stop' };
-      return state.speech === 'paused' ? { action: 'speech-resume' } : { action: 'speech-pause' };
+      return state.speech === 'paused'
+        ? { action: 'speech-resume' }
+        : { action: 'speech-pause' };
     case 'start-or-pause':
       return state.running ? { action: 'pause' } : { action: 'run' };
     case 'listen-or-send':
@@ -66,5 +70,7 @@ export function resolveCommand(
  * held its place.
  */
 export function cueFor(command: RemoteRunCommand): RemoteCue {
-  return command.action === 'stop' || command.action === 'speech-pause' ? 'stop' : 'accept';
+  return command.action === 'stop' || command.action === 'speech-pause'
+    ? 'stop'
+    : 'accept';
 }

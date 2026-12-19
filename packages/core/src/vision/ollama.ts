@@ -27,8 +27,13 @@ interface OllamaModelEntry {
  * Whether a server-reported model takes `wanted`, or `null` when the server
  * reported no capability list at all — no list is not a claim that it cannot.
  */
-function capability(model: OllamaModelEntry, wanted: 'vision' | 'audio'): boolean | null {
-  return Array.isArray(model.capabilities) ? model.capabilities.includes(wanted) : null;
+function capability(
+  model: OllamaModelEntry,
+  wanted: 'vision' | 'audio',
+): boolean | null {
+  return Array.isArray(model.capabilities)
+    ? model.capabilities.includes(wanted)
+    : null;
 }
 
 export interface OllamaConfig {
@@ -303,7 +308,8 @@ export class OllamaVision implements OllamaTextClient {
       // Never return chain-of-thought, same rule as the vision path.
       return (data?.response ?? '').trim();
     } catch (e) {
-      if ((e as Error).name === 'AbortError') throw new Error('Text pass aborted: out of time');
+      if ((e as Error).name === 'AbortError')
+        throw new Error('Text pass aborted: out of time');
       if (isUnreachable(e)) throw unreachable(this.endpoint, e);
       throw e;
     } finally {

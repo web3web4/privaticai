@@ -6,7 +6,9 @@
 // Writes data/result-<label>.json; inspect failures with fails.mjs.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const core = fileURLToPath(new URL('../../packages/core/dist/', import.meta.url));
+const core = fileURLToPath(
+  new URL('../../packages/core/dist/', import.meta.url),
+);
 const { OllamaVision } = await import(core + 'vision/ollama.js');
 const P = await import(core + 'vision/prompts.js');
 
@@ -93,7 +95,9 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
             flags.push('mixed-script');
             // What the repair ladder would hand the listener, so a run measures
             // the repair and not only the leak.
-            repair = P.MODES[mode].prunable ? P.dropForeignClauses(plain, lang) : null;
+            repair = P.MODES[mode].prunable
+              ? P.dropForeignClauses(plain, lang)
+              : null;
           }
           if (words > 22) flags.push('long');
           if (!/[.!?؟。]$/.test(plain.trim())) flags.push('no-stop');
@@ -104,7 +108,11 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
             !/إكزيت|إِكْزِت|خروج|مخرج|مَخْرَج/.test(plain)
           )
             flags.push('missed-text');
-          if (mode === 'ask' && frame.startsWith('person') && !ORANGE[lang].test(plain))
+          if (
+            mode === 'ask' &&
+            frame.startsWith('person') &&
+            !ORANGE[lang].test(plain)
+          )
             flags.push('ask-miss');
         }
         rows.push({
@@ -138,7 +146,8 @@ for (const lang of ['en', 'de', 'ar', 'tr']) {
   const none = r.filter((x) => x.want === 'none');
   const flagged = r.filter((x) => x.got === 'say' && x.flags.length);
   const flagCount = {};
-  for (const x of flagged) for (const f of x.flags) flagCount[f] = (flagCount[f] ?? 0) + 1;
+  for (const x of flagged)
+    for (const f of x.flags) flagCount[f] = (flagCount[f] ?? 0) + 1;
   const lat = r
     .filter((x) => x.ms)
     .map((x) => x.ms)

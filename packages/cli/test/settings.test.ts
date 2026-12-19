@@ -7,7 +7,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openSettings, type SettingsKey, type SettingsStore } from '@web3web4/privatic-settings';
+import {
+  openSettings,
+  type SettingsKey,
+  type SettingsStore,
+} from '@web3web4/privatic-settings';
 import { parseFlags, type Config } from '../src/config.js';
 import { clearSettingsDb, withStoredSettings } from '../src/settings.js';
 
@@ -108,7 +112,12 @@ describe('withStoredSettings', () => {
   });
 
   it('a flag that writes another field wins too', async () => {
-    await seed({ sourceKind: 'file', device: './photos', speak: '1', intervalSec: '2' });
+    await seed({
+      sourceKind: 'file',
+      device: './photos',
+      speak: '1',
+      intervalSec: '2',
+    });
     // --demo picks a source, --quiet picks speech and cadence: neither writes
     // its own field, so this works only if they mark the fields they write.
     const { config } = await run(['--demo', '--once', '--quiet']);
@@ -135,7 +144,9 @@ describe('withStoredSettings', () => {
 
   it('a stored file source with no folder anywhere is a bad-flag error', async () => {
     await seed({ sourceKind: 'file' });
-    await expect(run(['--once', '--mute'])).rejects.toThrow(/--source file needs a folder/);
+    await expect(run(['--once', '--mute'])).rejects.toThrow(
+      /--source file needs a folder/,
+    );
   });
 
   it('drops a row this build cannot honour, and says so', async () => {
@@ -163,7 +174,12 @@ describe('withStoredSettings', () => {
   it('a stored vowelling engine loses to a typed flag', async () => {
     await seed({ tashkeelEngine: 'llm' });
     expect((await run(['--demo', '--once'])).config.tashkeelEngine).toBe('llm');
-    const typed = await run(['--demo', '--once', '--tashkeel-engine', 'ichkil']);
+    const typed = await run([
+      '--demo',
+      '--once',
+      '--tashkeel-engine',
+      'ichkil',
+    ]);
     expect(typed.config.tashkeelEngine).toBe('ichkil');
   });
 

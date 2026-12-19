@@ -16,7 +16,11 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createLogger } from '../logger.js';
 import type { Priority, SpokenLanguage } from '../types.js';
-import { selectableLanguages, voiceNameForLanguage, type SpeechVoice } from './languages.js';
+import {
+  selectableLanguages,
+  voiceNameForLanguage,
+  type SpeechVoice,
+} from './languages.js';
 
 const log = createLogger('speech');
 
@@ -113,7 +117,11 @@ function linuxEngine(): SpeechEngine | null {
           label: cmd,
           voices,
           speak(text, { voice, rate }) {
-            const args = ['-s', String(rate), ...(voice ? voiceArgs(voice) : [])];
+            const args = [
+              '-s',
+              String(rate),
+              ...(voice ? voiceArgs(voice) : []),
+            ];
             return spawn(cmd, [...args, text], { stdio: 'ignore' });
           },
         }
@@ -155,14 +163,20 @@ function windowsEngine(): SpeechEngine | null {
           }),
     ),
     speak(text, { voice, rate }) {
-      const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
-        stdio: ['pipe', 'ignore', 'ignore'],
-        env: {
-          ...process.env,
-          PRIVATIC_TTS_RATE: String(Math.max(-10, Math.min(10, Math.round((rate - 175) / 18)))),
-          PRIVATIC_TTS_VOICE: voice,
+      const child = spawn(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-Command', script],
+        {
+          stdio: ['pipe', 'ignore', 'ignore'],
+          env: {
+            ...process.env,
+            PRIVATIC_TTS_RATE: String(
+              Math.max(-10, Math.min(10, Math.round((rate - 175) / 18))),
+            ),
+            PRIVATIC_TTS_VOICE: voice,
+          },
         },
-      });
+      );
       child.stdin?.write(text);
       child.stdin?.end();
       return child;
@@ -215,7 +229,9 @@ export class Speech {
     this.language = opts.language ?? 'en';
     this.resolution = resolveVoice(this.engine, this.language, opts.voice);
     if (opts.enabled && !this.engine) {
-      log.warn('No text-to-speech engine found (install espeak-ng on Linux). Continuing silently.');
+      log.warn(
+        'No text-to-speech engine found (install espeak-ng on Linux). Continuing silently.',
+      );
     } else if (opts.enabled && !this.resolution.matched && !opts.voice) {
       log.warn(
         `No installed voice speaks ${this.language}. Using the system default; see docs/SPEECH-LANGUAGES.md.`,
@@ -247,7 +263,9 @@ export class Speech {
     this.language = language;
     this.resolution = resolveVoice(this.engine, language, this.opts.voice);
     if (!this.resolution.matched && !this.opts.voice) {
-      log.warn(`No installed voice speaks ${language}. Using the system default.`);
+      log.warn(
+        `No installed voice speaks ${language}. Using the system default.`,
+      );
     }
     return this.resolution.matched;
   }
@@ -301,7 +319,8 @@ export class Speech {
    */
   pause(): boolean {
     const child = this.current;
-    if (!child || !this.canPause || this.paused || child.pid === undefined) return false;
+    if (!child || !this.canPause || this.paused || child.pid === undefined)
+      return false;
     try {
       process.kill(child.pid, 'SIGSTOP');
     } catch {

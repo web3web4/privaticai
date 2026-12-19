@@ -300,17 +300,19 @@ export const MODES: Record<AssistMode, ModeSpec> = {
 export const MODE_ORDER = Object.keys(MODES) as AssistMode[];
 
 /** keyboard key -> mode, used by the live key handler. */
-export const MODE_BY_KEY = Object.fromEntries(MODE_ORDER.map((m) => [MODES[m].key, m])) as Record<
-  string,
-  AssistMode
->;
+export const MODE_BY_KEY = Object.fromEntries(
+  MODE_ORDER.map((m) => [MODES[m].key, m]),
+) as Record<string, AssistMode>;
 
 /**
  * True when `value` names a mode. Hosts that accept a mode from an untrusted
  * boundary (argv, JSON body) validate with this before casting.
  */
 export function isAssistMode(value: unknown): value is AssistMode {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MODES, value);
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(MODES, value)
+  );
 }
 
 /**
@@ -318,7 +320,11 @@ export function isAssistMode(value: unknown): value is AssistMode {
  * prompt is not fixed: the user supplies the question (--question, or typed at
  * runtime). An empty question falls back to that language's open ask.
  */
-export function resolvePrompt(mode: AssistMode, question: string, lang: SpokenLanguage): string {
+export function resolvePrompt(
+  mode: AssistMode,
+  question: string,
+  lang: SpokenLanguage,
+): string {
   if (mode === 'ask') {
     return question.trim() || ASK_FALLBACK[lang];
   }
@@ -395,10 +401,14 @@ const NOTHING_PHRASES: Record<SpokenLanguage, readonly RegExp[]> = {
  * information, so a longer answer is spoken.
  */
 const CANNOT_PHRASES: Record<SpokenLanguage, readonly RegExp[]> = {
-  en: [/^(i )?(cannot|can'?t|don'?t|do not) (see|tell|determine|make out|read|say)(\s|$)/],
+  en: [
+    /^(i )?(cannot|can'?t|don'?t|do not) (see|tell|determine|make out|read|say)(\s|$)/,
+  ],
   de: [/^(ich )?kann (leider )?(es )?(nicht|nichts|keine|keinen|kein)(\s|$)/i],
   ar: [/^(لا اعرف|لا استطيع|لا يمكنني|غير قادر|لا يبدو|غير واضح)(\s|$)/u],
-  tr: [/^(göremiyorum|goremıyorum|bilmiyorum|okuyamıyorum|net değil|belli değil)(\s|$)/i],
+  tr: [
+    /^(göremiyorum|goremıyorum|bilmiyorum|okuyamıyorum|net değil|belli değil)(\s|$)/i,
+  ],
 };
 
 /** Above this word count a "cannot" answer is treated as detail, not silence. */
@@ -548,7 +558,10 @@ function isRefusal(text: string, lang: SpokenLanguage): boolean {
   if (NOTHING_PHRASES[lang].some((re) => re.test(t))) return true;
   // Small models answer a German or Turkish prompt with the English "nothing".
   if (lang !== 'en' && NOTHING_PHRASES.en.some((re) => re.test(t))) return true;
-  return parts.length <= CANNOT_MAX_WORDS && CANNOT_PHRASES[lang].some((re) => re.test(t));
+  return (
+    parts.length <= CANNOT_MAX_WORDS &&
+    CANNOT_PHRASES[lang].some((re) => re.test(t))
+  );
 }
 
 /**
@@ -570,7 +583,9 @@ export function isBareNone(text: string, lang: SpokenLanguage): boolean {
   const words = t.split(' ');
   if (words.length > 3) return false;
   const stems = NONE_WORDS[lang];
-  return words.every((w) => stems.some((word) => word.startsWith(w) && w.length >= 2));
+  return words.every((w) =>
+    stems.some((word) => word.startsWith(w) && w.length >= 2),
+  );
 }
 
 /** True when the model signalled "nothing to report" for a silent-capable mode. */
@@ -655,7 +670,10 @@ const SENTENCE_END = /[.!?。؟]/u;
  * something the answer never named. These answers state one fact per clause, so
  * what is left after a drop is still true on its own.
  */
-export function dropForeignClauses(text: string, lang: SpokenLanguage): string | null {
+export function dropForeignClauses(
+  text: string,
+  lang: SpokenLanguage,
+): string | null {
   // The separator is captured so the surviving clauses keep their own marks.
   const parts = text.split(CLAUSE_MARKS);
   const kept: string[] = [];
@@ -692,7 +710,8 @@ export function normalizeForSpeech(raw: string, lang: SpokenLanguage): string {
   if (lang === 'ar') t = writeArabic(t);
   // Capitalising helps Latin-script TTS mark the start of a sentence. Arabic has no
   // case, and Turkish maps i -> İ, so other languages are left alone.
-  if (t && (lang === 'en' || lang === 'de')) t = t.charAt(0).toUpperCase() + t.slice(1);
+  if (t && (lang === 'en' || lang === 'de'))
+    t = t.charAt(0).toUpperCase() + t.slice(1);
   return t;
 }
 

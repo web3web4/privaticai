@@ -19,11 +19,22 @@ import {
   toRemoteRelease,
   type KeyboardLike,
 } from '../src/components/remote-keys';
-import { describeDecision, describeMapping, resolveProfile } from '../src/components/use-remote';
+import {
+  describeDecision,
+  describeMapping,
+  resolveProfile,
+} from '../src/components/use-remote';
 import { createCuePlayer, type CueHost } from '../src/components/cue';
 import type { RemoteDecision } from '@web3web4/privatic-remote';
 
-const RING = ['Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyV'];
+const RING = [
+  'Enter',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyV',
+];
 
 /** A key event with nothing notable about it, unless a test says otherwise. */
 function key(over: Partial<KeyboardLike> = {}): KeyboardLike {
@@ -50,7 +61,11 @@ describe('who owns a key', () => {
   });
 
   it('lets a text field keep the keys it needs to be typed into', () => {
-    const inBox = key({ code: 'KeyV', key: 'v', target: { tagName: 'INPUT', type: 'text' } });
+    const inBox = key({
+      code: 'KeyV',
+      key: 'v',
+      target: { tagName: 'INPUT', type: 'text' },
+    });
     expect(keyOwner(keyFacts(inBox), RING)).toBe('control');
     // Including a letter the ring has bound: the question box must be usable.
     expect(keyOwner(keyFacts(inBox), ['KeyV'])).toBe('control');
@@ -59,7 +74,11 @@ describe('who owns a key', () => {
   it('takes the emergency button even while the cursor is in the question box', () => {
     // The rules are the other way round for the keys a keyboard user needs on a
     // control — Tab to leave it, Space to press it — so both directions are locked.
-    const onButton = key({ code: 'Tab', key: 'Tab', target: { tagName: 'BUTTON' } });
+    const onButton = key({
+      code: 'Tab',
+      key: 'Tab',
+      target: { tagName: 'BUTTON' },
+    });
     expect(keyOwner(keyFacts(onButton), RING)).toBe('control');
     const typingEscape = key({
       code: 'Escape',
@@ -70,16 +89,22 @@ describe('who owns a key', () => {
   });
 
   it('stays out of the browser way when a modifier is held', () => {
-    expect(keyOwner(keyFacts(key({ code: 'KeyR', key: 'r', metaKey: true })), ['KeyR'])).toBe(
-      'browser',
-    );
-    expect(keyOwner(keyFacts(key({ code: 'Tab', key: 'Tab', ctrlKey: true })), ['Tab'])).toBe(
-      'browser',
-    );
+    expect(
+      keyOwner(keyFacts(key({ code: 'KeyR', key: 'r', metaKey: true })), [
+        'KeyR',
+      ]),
+    ).toBe('browser');
+    expect(
+      keyOwner(keyFacts(key({ code: 'Tab', key: 'Tab', ctrlKey: true })), [
+        'Tab',
+      ]),
+    ).toBe('browser');
   });
 
   it('names a key the ring has no map for as the page own', () => {
-    expect(keyOwner(keyFacts(key({ code: 'KeyZ', key: 'z' })), RING)).toBe('page');
+    expect(keyOwner(keyFacts(key({ code: 'KeyZ', key: 'z' })), RING)).toBe(
+      'page',
+    );
   });
 
   it('works from a browser event whose target is not an element', () => {
@@ -92,26 +117,46 @@ describe('the keys a focused control keeps', () => {
   // The page's own shortcuts stop below these, so `Tab` still moves focus and
   // `Space` still presses the button the user is on.
   it('leaves the navigation keys to the control under focus', () => {
-    const onButton = key({ code: 'Tab', key: 'Tab', target: { tagName: 'BUTTON' } });
+    const onButton = key({
+      code: 'Tab',
+      key: 'Tab',
+      target: { tagName: 'BUTTON' },
+    });
     expect(belongsToControl(keyFacts(onButton))).toBe(true);
     const onLink = key({ code: 'Space', key: ' ', target: { tagName: 'A' } });
     expect(belongsToControl(keyFacts(onLink))).toBe(true);
-    const onSelect = key({ code: 'ArrowDown', key: 'ArrowDown', target: { tagName: 'SELECT' } });
+    const onSelect = key({
+      code: 'ArrowDown',
+      key: 'ArrowDown',
+      target: { tagName: 'SELECT' },
+    });
     expect(belongsToControl(keyFacts(onSelect))).toBe(true);
   });
 
   it('keeps letters and page-wide keys for the page', () => {
-    const letter = key({ code: 'KeyM', key: 'm', target: { tagName: 'BUTTON' } });
+    const letter = key({
+      code: 'KeyM',
+      key: 'm',
+      target: { tagName: 'BUTTON' },
+    });
     expect(belongsToControl(keyFacts(letter))).toBe(false);
-    expect(belongsToControl(keyFacts(key({ code: 'Tab', key: 'Tab' })))).toBe(false);
-    const onBody = key({ code: 'Space', key: ' ', target: { tagName: 'BODY' } });
+    expect(belongsToControl(keyFacts(key({ code: 'Tab', key: 'Tab' })))).toBe(
+      false,
+    );
+    const onBody = key({
+      code: 'Space',
+      key: ' ',
+      target: { tagName: 'BODY' },
+    });
     expect(belongsToControl(keyFacts(onBody))).toBe(false);
   });
 });
 
 describe('what an element is', () => {
   it('counts a contenteditable region as typing', () => {
-    expect(isInTextField({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(isInTextField({ tagName: 'DIV', isContentEditable: true })).toBe(
+      true,
+    );
     expect(isInTextField({ tagName: 'DIV' })).toBe(false);
   });
 
@@ -142,7 +187,9 @@ describe('the facts taken from an event', () => {
 
   it('uses the browser code when it has one, and the key name when it does not', () => {
     expect(keyFacts(key({ code: '', key: ' ' })).code).toBe('Space');
-    expect(keyFacts(key({ code: '', key: 'MediaPlayPause' })).code).toBe('MediaPlayPause');
+    expect(keyFacts(key({ code: '', key: 'MediaPlayPause' })).code).toBe(
+      'MediaPlayPause',
+    );
     expect(keyFacts(key({ code: 'Space', key: ' ' })).code).toBe('Space');
   });
 
@@ -185,7 +232,10 @@ describe('the profile this browser drives with', () => {
   });
 
   it('keeps the buttons that parse from a half-written custom map', () => {
-    const { profile, notices } = resolveProfile('custom', 'Enter  describe\nKeyZ  frobnicate');
+    const { profile, notices } = resolveProfile(
+      'custom',
+      'Enter  describe\nKeyZ  frobnicate',
+    );
     expect(profile).not.toBeNull();
     expect(Object.keys(profile?.keys ?? {})).toContain('Enter');
     expect(notices.join(' ')).toMatch(/frobnicate/);
@@ -205,7 +255,11 @@ describe('what a finished decision reads as', () => {
     const decision = {
       code: 'Enter',
       at: 0,
-      outcome: { accepted: true, command: { action: 'describe' }, cue: 'accept' },
+      outcome: {
+        accepted: true,
+        command: { action: 'describe' },
+        cue: 'accept',
+      },
     } as unknown as RemoteDecision;
     expect(describeDecision(decision)).toBe('Enter → describe now');
   });
@@ -214,7 +268,11 @@ describe('what a finished decision reads as', () => {
     const decision = {
       code: 'ArrowUp',
       at: 0,
-      outcome: { accepted: true, command: { action: 'mode', mode: 'read' }, cue: 'accept' },
+      outcome: {
+        accepted: true,
+        command: { action: 'mode', mode: 'read' },
+        cue: 'accept',
+      },
     } as unknown as RemoteDecision;
     expect(describeDecision(decision)).toBe('Up → mode read');
   });
@@ -230,7 +288,9 @@ describe('what a finished decision reads as', () => {
 });
 
 /** A host that is whatever a test needs it to be. */
-function fakeHost(over: Partial<CueHost> = {}): CueHost & { tones: number[]; buzzes: number[][] } {
+function fakeHost(
+  over: Partial<CueHost> = {},
+): CueHost & { tones: number[]; buzzes: number[][] } {
   const tones: number[] = [];
   const buzzes: number[][] = [];
   return {

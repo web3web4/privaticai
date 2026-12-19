@@ -258,7 +258,12 @@ export interface HealthDto {
   checkedAt: number;
   cached: boolean;
   problems: number;
-  items: { status: 'ok' | 'warn' | 'problem'; group: string; text: string; hint?: string }[];
+  items: {
+    status: 'ok' | 'warn' | 'problem';
+    group: string;
+    text: string;
+    hint?: string;
+  }[];
   /** Worth telling the user, but does not affect `ok` (e.g. who is speaking). */
   notes: string[];
   warnings: string[];

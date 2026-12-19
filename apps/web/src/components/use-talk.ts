@@ -147,7 +147,9 @@ export function useTalk(options: { on: boolean }): Talk {
     setLevel(0);
     if (outcome.kind === 'quiet') {
       setPhase('idle');
-      setError('Nothing was heard. Press Talk, say the sentence, and press again.');
+      setError(
+        'Nothing was heard. Press Talk, say the sentence, and press again.',
+      );
       return;
     }
     setPhase('sending');
@@ -168,7 +170,9 @@ export function useTalk(options: { on: boolean }): Talk {
     // The permission prompt belongs to this press: asking when the page opens
     // would spend a microphone on someone who only came to read the transcript.
     navigator.mediaDevices
-      .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      })
       .then((stream) => {
         opening.current = false;
         if (!mounted.current || abandoned.current) {
@@ -242,7 +246,10 @@ export function useTalk(options: { on: boolean }): Talk {
  */
 function listen(
   stream: MediaStream,
-  handlers: { onLevel: (value: number) => void; onPress: (outcome: Pressed) => void },
+  handlers: {
+    onLevel: (value: number) => void;
+    onPress: (outcome: Pressed) => void;
+  },
 ): Microphone {
   const recorder = new MediaRecorder(stream);
   const chunks: Blob[] = [];
@@ -313,7 +320,10 @@ function listen(
         timer = window.setTimeout(() => end(false), MAX_RECORD_MS);
       }
       lastVoiceAt = performance.now();
-    } else if (heardVoice && performance.now() - lastVoiceAt >= KEEP_LISTENING_MS) {
+    } else if (
+      heardVoice &&
+      performance.now() - lastVoiceAt >= KEEP_LISTENING_MS
+    ) {
       end(false);
       return;
     }

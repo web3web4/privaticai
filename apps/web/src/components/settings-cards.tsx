@@ -47,7 +47,8 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
     const kind = field(event, 'kind') as WebSourceKind;
     // Only the field that belongs to the chosen kind is sent; the server fills
     // in its own default when the device is left blank.
-    const device = kind === 'file' ? field(event, 'dir') : field(event, 'device');
+    const device =
+      kind === 'file' ? field(event, 'dir') : field(event, 'device');
     void hud.setSource(kind, device);
   }
 
@@ -60,7 +61,10 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         aria-describedby="device-note"
       >
         {sources.devices.map((device) => (
-          <option key={device.index} value={String(device.index)}>
+          <option
+            key={device.index}
+            value={String(device.index)}
+          >
             {device.name} (#{device.index})
           </option>
         ))}
@@ -81,8 +85,16 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       title="Picture source"
       description="What the system looks at. Switching stops the current source and opens the new one."
     >
-      <form onSubmit={submit} className="flex flex-col gap-3" key={runtime?.sourceKind}>
-        <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Picture source">
+      <form
+        onSubmit={submit}
+        className="flex flex-col gap-3"
+        key={runtime?.sourceKind}
+      >
+        <div
+          className="grid gap-2 sm:grid-cols-3"
+          role="radiogroup"
+          aria-label="Picture source"
+        >
           {WEB_SOURCE_KINDS.map((kind) => (
             <label
               key={kind}
@@ -97,7 +109,9 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
               />
               <span>
                 <span className="block font-[600]">{SOURCE_LABEL[kind]}</span>
-                <span className="block text-[0.8rem] text-muted">{SOURCE_HINT[kind]}</span>
+                <span className="block text-[0.8rem] text-muted">
+                  {SOURCE_HINT[kind]}
+                </span>
               </span>
             </label>
           ))}
@@ -105,11 +119,17 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
-            <label htmlFor="device" className="text-[0.8rem] font-[600]">
+            <label
+              htmlFor="device"
+              className="text-[0.8rem] font-[600]"
+            >
               Camera
             </label>
             {deviceSelect}
-            <span id="device-note" className="text-[0.8rem] text-muted">
+            <span
+              id="device-note"
+              className="text-[0.8rem] text-muted"
+            >
               {sources.devicesError
                 ? sources.devicesError
                 : sources.loading
@@ -120,7 +140,10 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
             </span>
           </div>
           <div className="flex flex-col gap-2">
-            <label htmlFor="dir" className="text-[0.8rem] font-[600]">
+            <label
+              htmlFor="dir"
+              className="text-[0.8rem] font-[600]"
+            >
               Picture folder
             </label>
             <input
@@ -128,7 +151,9 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
               name="dir"
               id="dir"
               placeholder="./frames"
-              defaultValue={runtime?.sourceKind === 'file' ? runtime.device : ''}
+              defaultValue={
+                runtime?.sourceKind === 'file' ? runtime.device : ''
+              }
             />
             <span className="text-[0.8rem] text-muted">
               Path the server can read: .jpg, .jpeg, .png or .webp files.
@@ -138,13 +163,16 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
 
         <div className="flex flex-wrap gap-2">
           <button type="submit">Switch source</button>
-          <button type="button" onClick={() => void sources.reload()}>
+          <button
+            type="button"
+            onClick={() => void sources.reload()}
+          >
             Reload list
           </button>
         </div>
         <Note>
-          A camera plugged in after this page opened appears after Reload list — the list is not
-          live.
+          A camera plugged in after this page opened appears after Reload list —
+          the list is not live.
         </Note>
       </form>
     </Section>
@@ -183,13 +211,21 @@ function EndpointForm({
     // rather than "delete it". Clearing takes the explicit button.
     const tokenField = new FormData(event.currentTarget).get('token');
     const authorization =
-      typeof tokenField === 'string' && tokenField ? tokenField.trim() : undefined;
+      typeof tokenField === 'string' && tokenField
+        ? tokenField.trim()
+        : undefined;
     onSubmit(next, authorization);
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2">
-      <label htmlFor="url" className="text-[0.8rem] font-[600]">
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-2"
+    >
+      <label
+        htmlFor="url"
+        className="text-[0.8rem] font-[600]"
+      >
         Model address
       </label>
       <input
@@ -202,7 +238,10 @@ function EndpointForm({
         onChange={(event) => setDraft(event.target.value)}
       />
       {advice && <Note tone="warn">{advice}</Note>}
-      <label htmlFor="token" className="mt-1 text-[0.8rem] font-[600]">
+      <label
+        htmlFor="token"
+        className="mt-1 text-[0.8rem] font-[600]"
+      >
         Access token
       </label>
       <input
@@ -211,16 +250,24 @@ function EndpointForm({
         id="token"
         autoComplete="off"
         spellCheck={false}
-        placeholder={token ? 'Saved in this tab — unchanged' : 'Only if the server needs one'}
+        placeholder={
+          token
+            ? 'Saved in this tab — unchanged'
+            : 'Only if the server needs one'
+        }
       />
       <Note>
-        Leave the address as it is to keep using the model this server started with. A token is
-        never sent back to the page: it stays in this browser tab and is gone when the tab closes.
+        Leave the address as it is to keep using the model this server started
+        with. A token is never sent back to the page: it stays in this browser
+        tab and is gone when the tab closes.
       </Note>
       <div className="flex gap-2">
         <button type="submit">Save</button>
         {token && (
-          <button type="button" onClick={() => onSubmit(draft, '')}>
+          <button
+            type="button"
+            onClick={() => onSubmit(draft, '')}
+          >
             Forget token
           </button>
         )}
@@ -246,7 +293,9 @@ export function ModelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
     if (model) void hud.setModel(model);
   }
 
-  const chosen = runtime?.model ? sources.models.find((m) => m.name === runtime.model) : undefined;
+  const chosen = runtime?.model
+    ? sources.models.find((m) => m.name === runtime.model)
+    : undefined;
 
   return (
     <Section
@@ -254,8 +303,15 @@ export function ModelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       description="Which local model answers, and where it lives. Both apply to the next frame."
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <form onSubmit={submit} className="flex flex-col gap-2" key={runtime?.model}>
-          <label htmlFor="model" className="text-[0.8rem] font-[600]">
+        <form
+          onSubmit={submit}
+          className="flex flex-col gap-2"
+          key={runtime?.model}
+        >
+          <label
+            htmlFor="model"
+            className="text-[0.8rem] font-[600]"
+          >
             Model
           </label>
           <input
@@ -271,18 +327,25 @@ export function ModelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
               <option
                 key={model.name}
                 value={model.name}
-                label={model.vision === false ? `${model.name} — cannot take an image` : undefined}
+                label={
+                  model.vision === false
+                    ? `${model.name} — cannot take an image`
+                    : undefined
+                }
               />
             ))}
           </datalist>
-          {sources.modelsError && <Note tone="warn">{sources.modelsError}</Note>}
+          {sources.modelsError && (
+            <Note tone="warn">{sources.modelsError}</Note>
+          )}
           {!sources.modelsError && sources.models.length === 0 && (
             <Note>No model is installed at this address yet.</Note>
           )}
           {chosen?.vision === false && (
             <Note tone="warn">
-              <code>{chosen.name}</code> is a text-only model: it cannot take an image, so every
-              frame fails. Choose a vision model, or use this one as the vowelling model on Voice.
+              <code>{chosen.name}</code> is a text-only model: it cannot take an
+              image, so every frame fails. Choose a vision model, or use this
+              one as the vowelling model on Voice.
             </Note>
           )}
           <div>
@@ -314,7 +377,8 @@ export function TimingCard({ hud }: { hud: Hud }) {
     event.preventDefault();
     const interval = Number(field(event, 'interval'));
     const hazard = Number(field(event, 'hazard'));
-    if (Number.isFinite(interval) && interval > 0) void hud.setIntervalSec(interval);
+    if (Number.isFinite(interval) && interval > 0)
+      void hud.setIntervalSec(interval);
     if (Number.isInteger(hazard) && hazard >= 0) void hud.setHazard(hazard);
   }
 
@@ -329,7 +393,10 @@ export function TimingCard({ hud }: { hud: Hud }) {
         key={`${runtime?.intervalSec}/${runtime?.hazardCheckEvery}`}
       >
         <div className="flex flex-col gap-2">
-          <label htmlFor="interval" className="text-[0.8rem] font-[600]">
+          <label
+            htmlFor="interval"
+            className="text-[0.8rem] font-[600]"
+          >
             Look every (seconds)
           </label>
           {/* `step="any"`: the seconds bound is the server's, not the field's. A
@@ -346,7 +413,10 @@ export function TimingCard({ hud }: { hud: Hud }) {
           />
         </div>
         <div className="flex flex-col gap-2">
-          <label htmlFor="hazard" className="text-[0.8rem] font-[600]">
+          <label
+            htmlFor="hazard"
+            className="text-[0.8rem] font-[600]"
+          >
             Hazard scan every N looks
           </label>
           <input
@@ -383,11 +453,16 @@ export function DedupCard({ hud }: { hud: Hud }) {
       <Switch
         checked={hud.runtime?.dedup ?? true}
         onChange={(on) => void hud.setDedup(on)}
-        label={hud.runtime?.dedup ? 'Do not repeat the same sentence' : 'Speak every look'}
+        label={
+          hud.runtime?.dedup
+            ? 'Do not repeat the same sentence'
+            : 'Speak every look'
+        }
       />
       <Note>
-        With repeats silenced, a quiet stretch means nothing changed — the caption and the terminal
-        say so too. It stays as you left it until the mode changes.
+        With repeats silenced, a quiet stretch means nothing changed — the
+        caption and the terminal say so too. It stays as you left it until the
+        mode changes.
       </Note>
     </Section>
   );
@@ -403,7 +478,11 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
   const runtime = hud.runtime;
 
   async function clearRecord() {
-    if (!window.confirm('Delete every picture and result in the record? This cannot be undone.')) {
+    if (
+      !window.confirm(
+        'Delete every picture and result in the record? This cannot be undone.',
+      )
+    ) {
       return;
     }
     await hud.clearRecord();
@@ -436,13 +515,17 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         onSubmit={(event) => {
           event.preventDefault();
           const rows = Number(field(event, 'rows'));
-          if (Number.isInteger(rows) && rows >= 1) void hud.setHistoryLimit(rows);
+          if (Number.isInteger(rows) && rows >= 1)
+            void hud.setHistoryLimit(rows);
         }}
         className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4"
         key={runtime?.historyLimit}
       >
         <div className="flex min-w-[9rem] flex-col gap-2">
-          <label htmlFor="rows" className="text-[0.8rem] font-[600]">
+          <label
+            htmlFor="rows"
+            className="text-[0.8rem] font-[600]"
+          >
             Keep the last N analyses
           </label>
           <input
@@ -457,9 +540,15 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         </div>
         <button type="submit">Save limit</button>
       </form>
-      <Note>Older analyses are dropped when the record passes this number.</Note>
+      <Note>
+        Older analyses are dropped when the record passes this number.
+      </Note>
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        <button type="button" onClick={() => void clearRecord()} disabled={!runtime?.recording}>
+        <button
+          type="button"
+          onClick={() => void clearRecord()}
+          disabled={!runtime?.recording}
+        >
           Delete the record
         </button>
         <span className="text-[0.8rem] text-muted">
@@ -501,14 +590,19 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
   function chooseEngine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = field(event, 'tashkeelEngine');
-    if (next === 'ichkil' || next === 'llm') void hud.setTashkeelEngine(next as TashkeelEngine);
+    if (next === 'ichkil' || next === 'llm')
+      void hud.setTashkeelEngine(next as TashkeelEngine);
   }
 
   return (
     <Section
       title="Arabic pronunciation"
       description="A second text-only pass adds the short vowels, shadda and hamza writing that make an Arabic sentence pronounceable."
-      aside={<span className="text-[0.8rem] text-muted">{enabled ? 'On for Arabic' : 'Off'}</span>}
+      aside={
+        <span className="text-[0.8rem] text-muted">
+          {enabled ? 'On for Arabic' : 'Off'}
+        </span>
+      }
     >
       <Switch
         checked={enabled}
@@ -516,12 +610,25 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         label="Vowel Arabic sentences"
       />
 
-      <form onSubmit={chooseEngine} className="mt-4 flex flex-col gap-2" key={engine}>
-        <label htmlFor="tashkeelEngine" className="text-[0.8rem] font-[600]">
+      <form
+        onSubmit={chooseEngine}
+        className="mt-4 flex flex-col gap-2"
+        key={engine}
+      >
+        <label
+          htmlFor="tashkeelEngine"
+          className="text-[0.8rem] font-[600]"
+        >
           Vowelled by
         </label>
-        <select name="tashkeelEngine" id="tashkeelEngine" defaultValue={engine}>
-          <option value="ichkil">Local vowelling model — no camera delay, no Ollama</option>
+        <select
+          name="tashkeelEngine"
+          id="tashkeelEngine"
+          defaultValue={engine}
+        >
+          <option value="ichkil">
+            Local vowelling model — no camera delay, no Ollama
+          </option>
           <option value="llm">Text model through Ollama</option>
         </select>
         <div>
@@ -529,11 +636,20 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         </div>
       </form>
 
-      <div className="mt-4 flex flex-col gap-2" key={model}>
-        <label htmlFor="tashkeelModel" className="text-[0.8rem] font-[600]">
+      <div
+        className="mt-4 flex flex-col gap-2"
+        key={model}
+      >
+        <label
+          htmlFor="tashkeelModel"
+          className="text-[0.8rem] font-[600]"
+        >
           {engine === 'ichkil' ? 'Fallback vowelling model' : 'Vowelling model'}
         </label>
-        <form onSubmit={submit} className="flex flex-col gap-2">
+        <form
+          onSubmit={submit}
+          className="flex flex-col gap-2"
+        >
           <input
             type="text"
             name="tashkeelModel"
@@ -544,7 +660,10 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
           />
           <datalist id="tashkeel-model-names">
             {installed.map((entry) => (
-              <option key={entry.name} value={entry.name} />
+              <option
+                key={entry.name}
+                value={entry.name}
+              />
             ))}
           </datalist>
           <div>
@@ -555,34 +674,38 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
 
       {!enabled && (
         <Note>
-          Arabic is spoken exactly as the vision model writes it. Turn the switch on to add the
-          pass; it then applies to the next Arabic sentence.
+          Arabic is spoken exactly as the vision model writes it. Turn the
+          switch on to add the pass; it then applies to the next Arabic
+          sentence.
         </Note>
       )}
 
       {enabled && engine === 'ichkil' && !local.installed && (
         <Note tone="warn">
-          The local vowelling model is not installed on this machine, so Arabic falls back to{' '}
-          <code>{model}</code>. Install it in the repo with{' '}
-          <code>pnpm --filter @web3web4/privatic-core add ichkil</code> and restart this server. The
-          first Arabic sentence after that downloads about 22 MB once.
+          The local vowelling model is not installed on this machine, so Arabic
+          falls back to <code>{model}</code>. Install it in the repo with{' '}
+          <code>pnpm --filter @web3web4/privatic-core add ichkil</code> and
+          restart this server. The first Arabic sentence after that downloads
+          about 22 MB once.
         </Note>
       )}
       {enabled && engine === 'ichkil' && local.installed && local.loading && (
         <Note>
-          The local vowelling model is loading; the first Arabic sentence may take a moment.
+          The local vowelling model is loading; the first Arabic sentence may
+          take a moment.
         </Note>
       )}
       {enabled && engine === 'ichkil' && local.failed && (
         <Note tone="warn">
-          The local vowelling model could not start{local.detail ? `: ${local.detail}` : ''}. Arabic
-          falls back to <code>{model}</code>.
+          The local vowelling model could not start
+          {local.detail ? `: ${local.detail}` : ''}. Arabic falls back to{' '}
+          <code>{model}</code>.
         </Note>
       )}
       {enabled && engine === 'ichkil' && local.ready && (
         <Note>
-          The local vowelling model is loaded and answers in a few milliseconds. Hazard warnings
-          skip the pass, so they stay fast.
+          The local vowelling model is loaded and answers in a few milliseconds.
+          Hazard warnings skip the pass, so they stay fast.
         </Note>
       )}
       {enabled && missing && (
@@ -591,22 +714,26 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
           {engine === 'ichkil' && local.ready
             ? ', so a sentence the local model cannot vowel is spoken as written.'
             : ', so every Arabic sentence is spoken as written.'}{' '}
-          Install it with <code>ollama pull {model}</code>, or choose a model you have.
+          Install it with <code>ollama pull {model}</code>, or choose a model
+          you have.
         </Note>
       )}
       {enabled && !missing && engine === 'ichkil' && local.ready && (
         <Note>
-          Applied to Arabic sentences before they are spoken, and the words are kept in place even
-          if the pass answers badly. Hazard warnings skip it, so they stay fast. Other languages are
-          unaffected. This model is only asked when the local vowelling model cannot answer.
+          Applied to Arabic sentences before they are spoken, and the words are
+          kept in place even if the pass answers badly. Hazard warnings skip it,
+          so they stay fast. Other languages are unaffected. This model is only
+          asked when the local vowelling model cannot answer.
         </Note>
       )}
       {enabled && !missing && !(engine === 'ichkil' && local.ready) && (
         <Note>
-          Applied to Arabic sentences before they are spoken, and the words are kept in place even
-          if the pass answers badly. Hazard warnings skip it, so they stay fast. Other languages are
-          unaffected. A model trained for Arabic, such as <code>command-r7b-arabic</code> or{' '}
-          <code>aya-expanse:8b</code>, vowels more accurately than a general one.
+          Applied to Arabic sentences before they are spoken, and the words are
+          kept in place even if the pass answers badly. Hazard warnings skip it,
+          so they stay fast. Other languages are unaffected. A model trained for
+          Arabic, such as <code>command-r7b-arabic</code> or{' '}
+          <code>aya-expanse:8b</code>, vowels more accurately than a general
+          one.
         </Note>
       )}
     </Section>
@@ -638,7 +765,9 @@ export function MemoryCard({ hud }: { hud: Hud }) {
 
   function clearBrowser() {
     if (
-      !window.confirm('Forget what this browser remembers: the voice choices and the endpoint?')
+      !window.confirm(
+        'Forget what this browser remembers: the voice choices and the endpoint?',
+      )
     ) {
       return;
     }
@@ -651,7 +780,11 @@ export function MemoryCard({ hud }: { hud: Hud }) {
       description="Every change made on these pages is kept on the machine that runs the server, so the next start behaves the same way."
     >
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={reset} disabled={!file}>
+        <button
+          type="button"
+          onClick={reset}
+          disabled={!file}
+        >
           Reset to server defaults
         </button>
         <span className="text-[0.8rem] text-muted">
@@ -660,14 +793,22 @@ export function MemoryCard({ hud }: { hud: Hud }) {
             : 'Remembering is switched off, so there is nothing to reset.'}
         </span>
       </div>
-      {file && <p className="mt-2 mb-0 break-all font-mono text-[0.8rem] text-muted">{file}</p>}
+      {file && (
+        <p className="mt-2 mb-0 break-all font-mono text-[0.8rem] text-muted">
+          {file}
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        <button type="button" onClick={clearBrowser}>
+        <button
+          type="button"
+          onClick={clearBrowser}
+        >
           Clear this browser&rsquo;s settings
         </button>
         <span className="text-[0.8rem] text-muted">
-          Forgets the voice choices and the model address and token held in this browser tab.
+          Forgets the voice choices and the model address and token held in this
+          browser tab.
         </span>
       </div>
     </Section>

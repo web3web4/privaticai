@@ -8,7 +8,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
-import { loadConfig, finishConfig, helpText, SOURCES, type Config } from '../src/config.js';
+import {
+  loadConfig,
+  finishConfig,
+  helpText,
+  SOURCES,
+  type Config,
+} from '../src/config.js';
 
 /** The instruct model the CLI defaults to; `*-thinking` variants behave differently. */
 const INSTRUCT_MODEL = 'qwen3-vl:2b-instruct';
@@ -37,7 +43,12 @@ const ENV_KEYS = [
 ];
 /** Names the config must never look at: OLLAMA_HOST is widely set for Ollama
  * itself, the rest are near-miss spellings of names we do read. */
-const UNRELATED_ENV_KEYS = ['OLLAMA_HOST', 'OLLAMA_MODELS', 'PRIVATE_QUESTION', 'PRIVATIC_VOICE'];
+const UNRELATED_ENV_KEYS = [
+  'OLLAMA_HOST',
+  'OLLAMA_MODELS',
+  'PRIVATE_QUESTION',
+  'PRIVATIC_VOICE',
+];
 beforeEach(() => {
   for (const k of [...ENV_KEYS, ...UNRELATED_ENV_KEYS]) delete process.env[k];
 });
@@ -65,7 +76,9 @@ describe('loadConfig: source and device', () => {
     for (const source of SOURCES) {
       // `file` needs a folder (checked by finishConfig), so pair it with one.
       const cfg = loadConfig(
-        source === 'file' ? ['--source', source, '--device', './shots'] : ['--source', source],
+        source === 'file'
+          ? ['--source', source, '--device', './shots']
+          : ['--source', source],
       );
       expect(cfg.source).toBe(source);
     }
@@ -80,7 +93,9 @@ describe('loadConfig: source and device', () => {
       expect(cfg.source).toBe('file');
       expect(cfg.device).toBe('./photos');
     }
-    expect(() => loadConfig(['--source', 'file', './photos'])).toThrowError(/Unknown option/);
+    expect(() => loadConfig(['--source', 'file', './photos'])).toThrowError(
+      /Unknown option/,
+    );
   });
 
   it('--demo is shorthand for --source demo', () => {
@@ -88,12 +103,18 @@ describe('loadConfig: source and device', () => {
   });
 
   it('rejects an unknown source', () => {
-    expect(() => loadConfig(['--source', 'helium'])).toThrowError(/Unknown --source/);
+    expect(() => loadConfig(['--source', 'helium'])).toThrowError(
+      /Unknown --source/,
+    );
   });
 
   it('--source file without a folder is a bad-flag error, not a silent fallback', () => {
-    expect(() => loadConfig(['--source', 'file'])).toThrowError(/needs a folder/);
-    expect(() => loadConfig(['--source', 'file', '--device', './shots'])).not.toThrow();
+    expect(() => loadConfig(['--source', 'file'])).toThrowError(
+      /needs a folder/,
+    );
+    expect(() =>
+      loadConfig(['--source', 'file', '--device', './shots']),
+    ).not.toThrow();
   });
 });
 
@@ -105,17 +126,30 @@ describe('loadConfig: modes and question', () => {
   });
 
   it('rejects an unknown mode', () => {
-    expect(() => loadConfig(['--mode', 'teleport'])).toThrowError(/Unknown --mode/);
+    expect(() => loadConfig(['--mode', 'teleport'])).toThrowError(
+      /Unknown --mode/,
+    );
   });
 
   it('keeps the question text verbatim', () => {
-    expect(loadConfig(['--question', 'Is the door open?']).question).toBe('Is the door open?');
+    expect(loadConfig(['--question', 'Is the door open?']).question).toBe(
+      'Is the door open?',
+    );
   });
 });
 
 describe('loadConfig: numbers', () => {
   it('parses the common numeric flags', () => {
-    const cfg = loadConfig(['--interval', '2', '--duration', '30', '--fps', '8', '--width', '512']);
+    const cfg = loadConfig([
+      '--interval',
+      '2',
+      '--duration',
+      '30',
+      '--fps',
+      '8',
+      '--width',
+      '512',
+    ]);
     expect(cfg.analyzeIntervalSec).toBe(2);
     expect(cfg.runSeconds).toBe(30);
     expect(cfg.captureFps).toBe(8);
@@ -141,11 +175,15 @@ describe('loadConfig: numbers', () => {
   });
 
   it('rejects an unknown flag instead of ignoring a typo', () => {
-    expect(() => loadConfig(['--nope'])).toThrowError(/Unknown option "--nope"/);
+    expect(() => loadConfig(['--nope'])).toThrowError(
+      /Unknown option "--nope"/,
+    );
   });
 
   it('never eats the following flag as a value', () => {
-    expect(() => loadConfig(['--question', '--demo'])).toThrowError(/needs a value/);
+    expect(() => loadConfig(['--question', '--demo'])).toThrowError(
+      /needs a value/,
+    );
   });
 });
 
@@ -195,7 +233,9 @@ describe('argv separator', () => {
   });
 
   it('still rejects a real typo next to a separator', () => {
-    expect(() => loadConfig(['--', '--nope'])).toThrowError(/Unknown option "--nope"/);
+    expect(() => loadConfig(['--', '--nope'])).toThrowError(
+      /Unknown option "--nope"/,
+    );
   });
 });
 
@@ -208,21 +248,30 @@ describe('finishConfig', () => {
   });
 
   it('still validates a mode it was handed', () => {
-    expect(() => finishConfig({ ...base(), mode: 'nope' as Config['mode'] })).toThrowError(
-      /Unknown --mode/,
-    );
+    expect(() =>
+      finishConfig({ ...base(), mode: 'nope' as Config['mode'] }),
+    ).toThrowError(/Unknown --mode/);
   });
 
   it('gives instruct models no chain-of-thought reserve', () => {
-    expect(finishConfig({ ...base(), model: INSTRUCT_MODEL }).thinkingReserve).toBe(0);
+    expect(
+      finishConfig({ ...base(), model: INSTRUCT_MODEL }).thinkingReserve,
+    ).toBe(0);
   });
 
   it('reserves headroom for reasoning models', () => {
-    expect(finishConfig({ ...base(), model: THINKING_MODEL }).thinkingReserve).toBeGreaterThan(0);
+    expect(
+      finishConfig({ ...base(), model: THINKING_MODEL }).thinkingReserve,
+    ).toBeGreaterThan(0);
   });
 
   it('leaves an explicit --thinking-reserve alone', () => {
-    const cfg = loadConfig(['--thinking-reserve', '128', '--model', THINKING_MODEL]);
+    const cfg = loadConfig([
+      '--thinking-reserve',
+      '128',
+      '--model',
+      THINKING_MODEL,
+    ]);
     expect(cfg.thinkingReserve).toBe(128);
   });
 });
@@ -305,7 +354,9 @@ describe('environment variables', () => {
 
   it('lets --token win over PRIVATIC_TOKEN', () => {
     process.env.PRIVATIC_TOKEN = 'Bearer env-token';
-    expect(loadConfig(['--token', 'Bearer flag-token']).authorization).toBe('Bearer flag-token');
+    expect(loadConfig(['--token', 'Bearer flag-token']).authorization).toBe(
+      'Bearer flag-token',
+    );
   });
 
   it('tolerates a broken numeric env value by using the default', () => {
@@ -395,13 +446,19 @@ describe('Arabic tashkeel flags', () => {
   });
 
   it('refuses an engine that does not exist', () => {
-    expect(() => loadConfig(['--tashkeel-engine', 'catt'])).toThrowError(/--tashkeel-engine/);
+    expect(() => loadConfig(['--tashkeel-engine', 'catt'])).toThrowError(
+      /--tashkeel-engine/,
+    );
   });
 
   it('switches off with the flag and names another model', () => {
     expect(loadConfig(['--no-tashkeel']).tashkeel).toBe(false);
-    expect(loadConfig(['--tashkeel-model', 'qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
-    expect(loadConfig(['--tashkeel-model=qwen3-vl:4b']).tashkeelModel).toBe('qwen3-vl:4b');
+    expect(loadConfig(['--tashkeel-model', 'qwen3-vl:4b']).tashkeelModel).toBe(
+      'qwen3-vl:4b',
+    );
+    expect(loadConfig(['--tashkeel-model=qwen3-vl:4b']).tashkeelModel).toBe(
+      'qwen3-vl:4b',
+    );
   });
 
   it('reads the engine from the environment, and ignores one it does not know', () => {
@@ -416,7 +473,10 @@ describe('Arabic tashkeel flags', () => {
   it('reads both from the environment', () => {
     process.env.PRIVATIC_TASHKEEL = '0';
     process.env.PRIVATIC_TASHKEEL_MODEL = 'qwen3-vl:4b';
-    expect([bare().tashkeel, bare().tashkeelModel]).toEqual([false, 'qwen3-vl:4b']);
+    expect([bare().tashkeel, bare().tashkeelModel]).toEqual([
+      false,
+      'qwen3-vl:4b',
+    ]);
     process.env.PRIVATIC_TASHKEEL = 'false';
     expect(bare().tashkeel).toBe(false);
     process.env.PRIVATIC_TASHKEEL = '1';
@@ -433,7 +493,9 @@ describe('history flags', () => {
   });
 
   it('a history file implies recording, with or without a path', () => {
-    expect(loadConfig(['--history-db', '/tmp/h.db']).historyDb).toBe('/tmp/h.db');
+    expect(loadConfig(['--history-db', '/tmp/h.db']).historyDb).toBe(
+      '/tmp/h.db',
+    );
     expect(loadConfig(['--history-db', '/tmp/h.db']).record).toBe(true);
     const bare2 = loadConfig(['--history-db']);
     expect([bare2.record, bare2.historyDb]).toEqual([true, '']);
@@ -446,16 +508,26 @@ describe('history flags', () => {
   });
 
   it('keeps the list count inside what the terminal can show', () => {
-    expect(() => loadConfig(['--history-list', '501'])).toThrowError(/--history-list/);
-    expect(() => loadConfig(['--history-list', '0'])).toThrowError(/--history-list/);
+    expect(() => loadConfig(['--history-list', '501'])).toThrowError(
+      /--history-list/,
+    );
+    expect(() => loadConfig(['--history-list', '0'])).toThrowError(
+      /--history-list/,
+    );
   });
 
   it('counts records as optional next to another flag', () => {
-    expect(loadConfig(['--history-list', '--history-db', '/tmp/h.db']).listHistory).toBe(20);
-    expect(loadConfig(['--history-list', '--history-db', '/tmp/h.db']).historyDb).toBe('/tmp/h.db');
+    expect(
+      loadConfig(['--history-list', '--history-db', '/tmp/h.db']).listHistory,
+    ).toBe(20);
+    expect(
+      loadConfig(['--history-list', '--history-db', '/tmp/h.db']).historyDb,
+    ).toBe('/tmp/h.db');
     expect(loadConfig(['--demo', '--history-list=5']).listHistory).toBe(5);
     // a required option still refuses to eat the following flag
-    expect(() => loadConfig(['--question', '--demo'])).toThrowError(/needs a value/);
+    expect(() => loadConfig(['--question', '--demo'])).toThrowError(
+      /needs a value/,
+    );
   });
 
   it('clears on request', () => {
@@ -464,8 +536,12 @@ describe('history flags', () => {
 
   it('rejects a retention count that would store nothing or everything', () => {
     expect(loadConfig(['--history-limit', '10']).historyLimit).toBe(10);
-    expect(() => loadConfig(['--history-limit', '0'])).toThrowError(/--history-limit/);
-    expect(() => loadConfig(['--history-limit', '100001'])).toThrowError(/--history-limit/);
+    expect(() => loadConfig(['--history-limit', '0'])).toThrowError(
+      /--history-limit/,
+    );
+    expect(() => loadConfig(['--history-limit', '100001'])).toThrowError(
+      /--history-limit/,
+    );
   });
 
   it('reads the record settings from the environment', () => {
@@ -473,7 +549,11 @@ describe('history flags', () => {
     process.env.PRIVATIC_HISTORY_DB = '/tmp/env.db';
     process.env.PRIVATIC_HISTORY_LIMIT = '50';
     const cfg = bare();
-    expect([cfg.record, cfg.historyDb, cfg.historyLimit]).toEqual([true, '/tmp/env.db', 50]);
+    expect([cfg.record, cfg.historyDb, cfg.historyLimit]).toEqual([
+      true,
+      '/tmp/env.db',
+      50,
+    ]);
   });
 
   it('ignores an env value that is not a number of records', () => {
@@ -502,22 +582,29 @@ describe('remote flags', () => {
   });
 
   it('will not start a custom map it has no file for', () => {
-    expect(() => loadConfig(['--remote', 'custom'])).toThrowError(/--remote-map/);
-    expect(loadConfig(['--remote', 'custom', '--remote-map', '/tmp/ring.map']).remoteMap).toBe(
-      '/tmp/ring.map',
+    expect(() => loadConfig(['--remote', 'custom'])).toThrowError(
+      /--remote-map/,
     );
+    expect(
+      loadConfig(['--remote', 'custom', '--remote-map', '/tmp/ring.map'])
+        .remoteMap,
+    ).toBe('/tmp/ring.map');
   });
 
   it('turns the key logger on without making anyone type a level', () => {
     expect(loadConfig(['--remote-log']).remoteLog).toBe('press');
     expect(loadConfig(['--remote-log', 'all']).remoteLog).toBe('all');
-    expect(loadConfig(['--demo', '--remote-log=press']).remoteLog).toBe('press');
+    expect(loadConfig(['--demo', '--remote-log=press']).remoteLog).toBe(
+      'press',
+    );
     // logging works with no map at all: that is how a map gets written
     expect(loadConfig(['--remote-log', 'all']).remote).toBe('off');
   });
 
   it('refuses a log level that prints nothing new', () => {
-    expect(() => loadConfig(['--remote-log', 'everything'])).toThrowError(/--remote-log/);
+    expect(() => loadConfig(['--remote-log', 'everything'])).toThrowError(
+      /--remote-log/,
+    );
   });
 
   it('reads the remote settings from the environment', () => {

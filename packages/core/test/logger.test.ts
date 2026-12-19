@@ -29,8 +29,12 @@ afterEach(() => {
 describe('log secrets', () => {
   it('scrubs a registered value out of a logged string', () => {
     addLogSecret('sk-against-my-lan-9f2');
-    createLogger('vision').warn('proxy rejected sk-against-my-lan-9f2 for /api/tags');
-    expect(records[0]?.args).toEqual(['proxy rejected [redacted] for /api/tags']);
+    createLogger('vision').warn(
+      'proxy rejected sk-against-my-lan-9f2 for /api/tags',
+    );
+    expect(records[0]?.args).toEqual([
+      'proxy rejected [redacted] for /api/tags',
+    ]);
   });
 
   it('scrubs the value wherever it appears, including inside an Error', () => {
@@ -74,8 +78,12 @@ describe('log timestamp', () => {
 
   it('is HH:MM:SS.mmm with zero padding', () => {
     process.env.TZ = 'UTC';
-    expect(logTimestamp(new Date(2026, 5, 1, 7, 5, 3, 42))).toBe('07:05:03.042');
-    expect(logTimestamp(new Date(2026, 5, 1, 23, 59, 59, 999))).toBe('23:59:59.999');
+    expect(logTimestamp(new Date(2026, 5, 1, 7, 5, 3, 42))).toBe(
+      '07:05:03.042',
+    );
+    expect(logTimestamp(new Date(2026, 5, 1, 23, 59, 59, 999))).toBe(
+      '23:59:59.999',
+    );
   });
 
   it('follows the process time zone', () => {

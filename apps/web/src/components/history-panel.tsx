@@ -9,7 +9,12 @@
 
 import Link from 'next/link';
 import type { HistoryEntryDto } from '../shared/protocol';
-import { entryTime, outcomeLabel, rowTextTag, type LanguageDirections } from './labels';
+import {
+  entryTime,
+  outcomeLabel,
+  rowTextTag,
+  type LanguageDirections,
+} from './labels';
 import { Section } from './ui';
 import { useRecentHistory } from './use-history';
 
@@ -43,13 +48,19 @@ export function HistoryPanel({
       {stored === null ? (
         <p className="m-0 text-[0.85rem] text-muted">
           Nothing is being written. Turn “Write every analysis” on under{' '}
-          <Link href="/record" className="text-accent underline">
+          <Link
+            href="/record"
+            className="text-accent underline"
+          >
             Record
           </Link>{' '}
           to keep every picture, prompt and answer in a local SQLite file.
         </p>
       ) : error ? (
-        <p role="alert" className="m-0 text-[1.05rem] text-error">
+        <p
+          role="alert"
+          className="m-0 text-[1.05rem] text-error"
+        >
           {error}
         </p>
       ) : !loaded && !newest ? (
@@ -60,8 +71,16 @@ export function HistoryPanel({
         </p>
       ) : (
         <>
-          <NewestRow entry={newest} directions={directions} />
-          {older.length > 0 ? <OlderRows entries={older} directions={directions} /> : null}
+          <NewestRow
+            entry={newest}
+            directions={directions}
+          />
+          {older.length > 0 ? (
+            <OlderRows
+              entries={older}
+              directions={directions}
+            />
+          ) : null}
         </>
       )}
     </Section>
@@ -157,7 +176,9 @@ function RowMeta({ entry }: { entry: HistoryEntryDto }) {
   return (
     <p className="flex flex-wrap gap-x-2 gap-y-1 text-[0.95rem] text-muted">
       <span className="font-mono">{entryTime(entry)}</span>
-      <span className="rounded-full bg-raised px-[0.7em] py-[0.1em] font-bold">{entry.mode}</span>
+      <span className="rounded-full bg-raised px-[0.7em] py-[0.1em] font-bold">
+        {entry.mode}
+      </span>
       <span className="rounded-full bg-raised px-[0.7em] py-[0.1em]">
         {outcomeLabel(entry.outcome)}
       </span>

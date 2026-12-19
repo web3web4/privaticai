@@ -50,15 +50,25 @@ export function FrameView({ seq, stats, connected, stored }: Props) {
         picture is what the model just described, and nothing of it may be cut.
         A snapshot refreshed by SSE is still not a Next image-optimisation case.
       */}
-      <div className="relative grid w-full place-items-center" style={{ aspectRatio: ratio }}>
+      <div
+        className="relative grid w-full place-items-center"
+        style={{ aspectRatio: ratio }}
+      >
         {/*
           Rendered whether or not there is something to say: a live region is
           only announced when its text changes inside a region that already
           existed, so a region that arrives with its words is read by luck. It
           comes before the picture so the picture paints over it.
         */}
-        <p className="m-0 p-8 text-center text-muted" role="status">
-          {seq ? '' : connected ? 'Waiting for the first frame…' : 'Connecting to the server…'}
+        <p
+          className="m-0 p-8 text-center text-muted"
+          role="status"
+        >
+          {seq
+            ? ''
+            : connected
+              ? 'Waiting for the first frame…'
+              : 'Connecting to the server…'}
         </p>
         {seq ? (
           <img
@@ -75,10 +85,17 @@ export function FrameView({ seq, stats, connected, stored }: Props) {
       <figcaption className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
         <span className="text-[0.85rem] font-bold">Last picture processed</span>
         <span className="font-mono text-[0.8rem] text-muted">{source}</span>
-        {seq ? <span className="font-mono text-[0.8rem] text-muted">frame #{seq}</span> : null}
+        {seq ? (
+          <span className="font-mono text-[0.8rem] text-muted">
+            frame #{seq}
+          </span>
+        ) : null}
         {stats?.runtime && stats.runtime.sourceKind !== 'demo' ? (
           <span className="flex items-center gap-[0.4em] rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.78rem] text-accent">
-            <span className="h-[0.45rem] w-[0.45rem] rounded-full bg-current" aria-hidden="true" />
+            <span
+              className="h-[0.45rem] w-[0.45rem] rounded-full bg-current"
+              aria-hidden="true"
+            />
             camera
           </span>
         ) : null}
@@ -99,7 +116,9 @@ export function FrameView({ seq, stats, connected, stored }: Props) {
             </span>
             {/* The reason is the whole point of the chip, and a `title` is
                 reachable by neither keyboard nor touch. */}
-            <span className="text-[0.78rem] text-error">{stats.sourceError}</span>
+            <span className="text-[0.78rem] text-error">
+              {stats.sourceError}
+            </span>
           </>
         ) : null}
         {stored !== null ? (

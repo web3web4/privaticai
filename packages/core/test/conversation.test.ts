@@ -58,7 +58,8 @@ class FakeText implements OllamaTextClient {
     this.calls.push(opts);
     const reply = this.replies[kindOf(opts.system)];
     if (reply instanceof Error) throw reply;
-    if (reply === undefined) throw new Error(`no ${kindOf(opts.system)} reply queued`);
+    if (reply === undefined)
+      throw new Error(`no ${kindOf(opts.system)} reply queued`);
     return reply;
   }
 
@@ -68,15 +69,24 @@ class FakeText implements OllamaTextClient {
 }
 
 /** The audio client as the conversation sees it: one method and a model name. */
-function microphone(heard: string | Error, model = 'gemma4:e4b'): OllamaTranscriber {
+function microphone(
+  heard: string | Error,
+  model = 'gemma4:e4b',
+): OllamaTranscriber {
   const transcribe = vi.fn(async () => {
     if (heard instanceof Error) throw heard;
     return heard;
   });
-  return { model, transcribe, update: () => {} } as unknown as OllamaTranscriber;
+  return {
+    model,
+    transcribe,
+    update: () => {},
+  } as unknown as OllamaTranscriber;
 }
 
-function settings(over: Partial<ConversationSettings> = {}): ConversationSettings {
+function settings(
+  over: Partial<ConversationSettings> = {},
+): ConversationSettings {
   return {
     languages: ['de', 'en'],
     transcribeModel: 'gemma4:e4b',
@@ -98,7 +108,11 @@ function talking(
 ) {
   const text = new FakeText(opts.replies ?? {});
   const speech = opts.heard === undefined ? null : microphone(opts.heard);
-  const conversation = new Conversation({ speech, text, settings: settings(opts.settings) });
+  const conversation = new Conversation({
+    speech,
+    text,
+    settings: settings(opts.settings),
+  });
   const turns: ConversationTurn[] = [];
   const silent: SilentTurn[] = [];
   const errors: { err: Error; ctx: TurnFailure }[] = [];
@@ -115,15 +129,27 @@ function talking(
 describe('detectLanguage', () => {
   it('reads Arabic off the letters and asks no one', async () => {
     const text = new FakeText({});
-    expect(await detectLanguage('أين الصيدلية؟', ['ar', 'tr'], text, 'm', 1_000)).toBe('ar');
+    expect(
+      await detectLanguage('أين الصيدلية؟', ['ar', 'tr'], text, 'm', 1_000),
+    ).toBe('ar');
     // Latin letters in an Arabic pair can only be the other person.
-    expect(await detectLanguage('Eczane nerede?', ['ar', 'tr'], text, 'm', 1_000)).toBe('tr');
+    expect(
+      await detectLanguage('Eczane nerede?', ['ar', 'tr'], text, 'm', 1_000),
+    ).toBe('tr');
     expect(text.calls).toEqual([]);
   });
 
   it('asks a model when both languages use the same letters', async () => {
     const text = new FakeText({ ask: 'Turkish' });
-    expect(await detectLanguage('Merhaba, nasılsın?', ['de', 'tr'], text, 'm', 1_000)).toBe('tr');
+    expect(
+      await detectLanguage(
+        'Merhaba, nasılsın?',
+        ['de', 'tr'],
+        text,
+        'm',
+        1_000,
+      ),
+    ).toBe('tr');
     expect(text.calls).toHaveLength(1);
     // One word is all the budget the question needs.
     expect(text.calls[0]?.numPredict).toBe(8);
@@ -131,22 +157,30 @@ describe('detectLanguage', () => {
 
   it('accepts a name with punctuation and the wrong case', async () => {
     const text = new FakeText({ ask: ' GERMAN.' });
-    expect(await detectLanguage('Wo ist die Tür?', ['de', 'tr'], text, 'm', 1_000)).toBe('de');
+    expect(
+      await detectLanguage('Wo ist die Tür?', ['de', 'tr'], text, 'm', 1_000),
+    ).toBe('de');
   });
 
   it('refuses to invent a language nobody in the conversation speaks', async () => {
     const text = new FakeText({ ask: 'French' });
-    expect(await detectLanguage('Où est la porte?', ['de', 'tr'], text, 'm', 1_000)).toBeNull();
+    expect(
+      await detectLanguage('Où est la porte?', ['de', 'tr'], text, 'm', 1_000),
+    ).toBeNull();
   });
 
   it('is null when the model cannot answer, rather than a coin toss', async () => {
     const text = new FakeText({ ask: new Error('Ollama 500') });
-    expect(await detectLanguage('Merhaba', ['de', 'tr'], text, 'm', 1_000)).toBeNull();
+    expect(
+      await detectLanguage('Merhaba', ['de', 'tr'], text, 'm', 1_000),
+    ).toBeNull();
   });
 
   it('is null on a sentence with no letters in it', async () => {
     const text = new FakeText({});
-    expect(await detectLanguage('123 …', ['de', 'tr'], text, 'm', 1_000)).toBeNull();
+    expect(
+      await detectLanguage('123 …', ['de', 'tr'], text, 'm', 1_000),
+    ).toBeNull();
     expect(text.calls).toEqual([]);
   });
 });
@@ -184,7 +218,12 @@ describe('translateSystem', () => {
 
 describe('checkTranslation', () => {
   it('accepts a sentence in the language that was asked for', () => {
-    const got = checkTranslation('Where is the door?', 'Wo ist die Tür?', 'en', 'de');
+    const got = checkTranslation(
+      'Where is the door?',
+      'Wo ist die Tür?',
+      'en',
+      'de',
+    );
     expect(got).toEqual({
       text: 'Wo ist die Tür?',
       outcome: 'ok',
@@ -194,21 +233,32 @@ describe('checkTranslation', () => {
 
   it('drops a label the model put in front of the sentence', () => {
     expect(
-      checkTranslation('Where is the door?', 'Translation: Wo ist die Tür?', 'en', 'de').text,
+      checkTranslation(
+        'Where is the door?',
+        'Translation: Wo ist die Tür?',
+        'en',
+        'de',
+      ).text,
     ).toBe('Wo ist die Tür?');
     expect(
-      checkTranslation('Where is the door?', 'Çeviri - Wo ist die Tür?', 'en', 'de').text,
+      checkTranslation(
+        'Where is the door?',
+        'Çeviri - Wo ist die Tür?',
+        'en',
+        'de',
+      ).text,
     ).toBe('Wo ist die Tür?');
   });
 
   it('refuses an answer that mixes the two languages', () => {
     // Measured on the vision model, which is why the conversation asks a text model.
-    expect(checkTranslation('Eczane nerede?', 'أينarmacy؟', 'tr', 'ar').outcome).toBe(
-      'language-mismatch',
-    );
-    expect(checkTranslation('أين الصيدلية؟', 'Where is الصيدلية؟', 'ar', 'en').outcome).toBe(
-      'language-mismatch',
-    );
+    expect(
+      checkTranslation('Eczane nerede?', 'أينarmacy؟', 'tr', 'ar').outcome,
+    ).toBe('language-mismatch');
+    expect(
+      checkTranslation('أين الصيدلية؟', 'Where is الصيدلية؟', 'ar', 'en')
+        .outcome,
+    ).toBe('language-mismatch');
   });
 
   it('is stricter than a caption about keeping the other language letters', () => {
@@ -216,34 +266,43 @@ describe('checkTranslation', () => {
     // the sign said — ANSWER_SCRIPTS allows Latin beside Arabic for exactly that. A
     // translated sentence is not a sign, and a voice reads those letters as broken
     // words, so a translation may keep none of them.
-    expect(checkTranslation('Eczane nerede?', 'أين pharmacy؟', 'tr', 'ar').outcome).toBe(
-      'language-mismatch',
-    );
+    expect(
+      checkTranslation('Eczane nerede?', 'أين pharmacy؟', 'tr', 'ar').outcome,
+    ).toBe('language-mismatch');
   });
 
   it('refuses a commentary instead of a translation', () => {
     const talkative =
       'This sentence asks where the pharmacy is. A pharmacy is a shop that sells ' +
       'medicine, and you can find one on almost any street in the city.';
-    expect(checkTranslation('Eczane nerede?', talkative, 'tr', 'en').outcome).toBe('too-much');
+    expect(
+      checkTranslation('Eczane nerede?', talkative, 'tr', 'en').outcome,
+    ).toBe('too-much');
   });
 
   it('is not a word count a correct answer can fail', () => {
     // A short Turkish or German sentence unfolds into more English words. The band is
     // wide so that a faithful answer is never rejected for being wordy.
     const longer = 'Where is the pharmacy that is nearest to us around here?';
-    expect(letters(longer)).toBeLessThanOrEqual(letters('Eczane nerede') * MAX_ANSWER_RATIO);
-    expect(checkTranslation('Eczane nerede?', longer, 'tr', 'en').outcome).toBe('ok');
-  });
-
-  it('treats the input returned unchanged as the model giving up', () => {
-    expect(checkTranslation('Where is the door?', 'Where is the door?', 'en', 'de').outcome).toBe(
-      'none',
+    expect(letters(longer)).toBeLessThanOrEqual(
+      letters('Eczane nerede') * MAX_ANSWER_RATIO,
+    );
+    expect(checkTranslation('Eczane nerede?', longer, 'tr', 'en').outcome).toBe(
+      'ok',
     );
   });
 
+  it('treats the input returned unchanged as the model giving up', () => {
+    expect(
+      checkTranslation('Where is the door?', 'Where is the door?', 'en', 'de')
+        .outcome,
+    ).toBe('none');
+  });
+
   it('does not call an answer a repeat when only the script changed', () => {
-    expect(checkTranslation('Where is the door?', 'أين الباب؟', 'en', 'ar').outcome).toBe('ok');
+    expect(
+      checkTranslation('Where is the door?', 'أين الباب؟', 'en', 'ar').outcome,
+    ).toBe('ok');
   });
 
   it('refuses a refusal in any language, an empty answer, and a bare marker', () => {
@@ -258,7 +317,10 @@ describe('checkTranslation', () => {
       'لا أستطيع الترجمة',
     ];
     for (const answer of answers) {
-      expect(checkTranslation('Wo ist die Tür?', answer, 'de', 'en').outcome, answer).toBe('none');
+      expect(
+        checkTranslation('Wo ist die Tür?', answer, 'de', 'en').outcome,
+        answer,
+      ).toBe('none');
     }
   });
 
@@ -306,7 +368,11 @@ describe('Conversation', () => {
     });
     await t.conversation.say({ audio: Buffer.from('wav') });
 
-    expect(t.turns[0]).toMatchObject({ heard: 'ar', answer: 'tr', speak: true });
+    expect(t.turns[0]).toMatchObject({
+      heard: 'ar',
+      answer: 'tr',
+      speak: true,
+    });
     // Arabic letters settle the direction, so the question is never asked.
     expect(t.text.callsOf('ask')).toEqual([]);
   });
@@ -359,11 +425,17 @@ describe('Conversation', () => {
   });
 
   it('takes typed words without touching the audio model', async () => {
-    const t = talking({ replies: { ask: 'German', translate: 'Where is the door?' } });
+    const t = talking({
+      replies: { ask: 'German', translate: 'Where is the door?' },
+    });
     await t.conversation.say({ text: 'Wo ist die Tür?' });
 
     expect(t.speech).toBeNull();
-    expect(t.turns[0]).toMatchObject({ via: 'text', heard: 'de', text: 'Wo ist die Tür?' });
+    expect(t.turns[0]).toMatchObject({
+      via: 'text',
+      heard: 'de',
+      text: 'Wo ist die Tür?',
+    });
   });
 
   it('numbers turns and keeps the last one', async () => {
@@ -385,7 +457,11 @@ describe('Conversation', () => {
     t.conversation.update({ languages: ['ar', 'tr'] });
     await t.conversation.say({ text: 'أين الباب؟' });
     // The same page, now holding the two people who opened it.
-    expect(t.turns[1]).toMatchObject({ heard: 'ar', answer: 'tr', translation: 'Eczane nerede?' });
+    expect(t.turns[1]).toMatchObject({
+      heard: 'ar',
+      answer: 'tr',
+      translation: 'Eczane nerede?',
+    });
     expect(t.conversation.settings.languages).toEqual(['ar', 'tr']);
   });
 
@@ -393,7 +469,11 @@ describe('Conversation', () => {
     const t = talking({ replies: { translate: 'two' } });
     await t.conversation.say({ text: '2' });
 
-    expect(t.turns[0]).toMatchObject({ heard: 'de', answer: 'en', translation: 'Two' });
+    expect(t.turns[0]).toMatchObject({
+      heard: 'de',
+      answer: 'en',
+      translation: 'Two',
+    });
     expect(t.text.callsOf('ask')).toEqual([]);
     expect(t.errors).toEqual([]);
   });
@@ -422,7 +502,11 @@ describe('Conversation without an answer', () => {
     await t.conversation.say({});
 
     expect(t.silent).toHaveLength(1);
-    expect(t.silent[0]).toMatchObject({ reason: 'silent', latencyMs: 0, via: 'voice' });
+    expect(t.silent[0]).toMatchObject({
+      reason: 'silent',
+      latencyMs: 0,
+      via: 'voice',
+    });
   });
 
   it('keeps a turn the model refused to answer, and does not speak it', async () => {
@@ -475,7 +559,11 @@ describe('Conversation without an answer', () => {
     });
     await t.conversation.say({ audio: Buffer.from('wav') });
 
-    expect(t.turns[0]).toMatchObject({ speak: false, outcome: 'too-much', translation: null });
+    expect(t.turns[0]).toMatchObject({
+      speak: false,
+      outcome: 'too-much',
+      translation: null,
+    });
   });
 });
 
@@ -486,10 +574,15 @@ describe('Conversation without an answer', () => {
 describe('Conversation failures', () => {
   it('reports a model that cannot listen, naming the stage', async () => {
     const t = talking({
-      heard: new TranscribeError('audio-unsupported', 'this model does not support audio input'),
+      heard: new TranscribeError(
+        'audio-unsupported',
+        'this model does not support audio input',
+      ),
       replies: { translate: 'unused' },
     });
-    await expect(t.conversation.say({ audio: Buffer.from('wav') })).resolves.toBeUndefined();
+    await expect(
+      t.conversation.say({ audio: Buffer.from('wav') }),
+    ).resolves.toBeUndefined();
 
     expect(t.turns).toEqual([]);
     expect(t.silent).toEqual([]);
@@ -507,7 +600,9 @@ describe('Conversation failures', () => {
     await t.conversation.say({ audio: Buffer.from('wav') });
 
     expect(t.turns).toEqual([]);
-    expect(t.errors[0]).toMatchObject({ ctx: { stage: 'translate', heard: 'tr', answer: 'de' } });
+    expect(t.errors[0]).toMatchObject({
+      ctx: { stage: 'translate', heard: 'tr', answer: 'de' },
+    });
   });
 
   it('refuses to guess a language it cannot place', async () => {
@@ -535,7 +630,9 @@ describe('Conversation failures', () => {
     });
     const running = t.conversation.say({ audio: Buffer.from('wav') });
     expect(t.conversation.busy).toBe(true);
-    await expect(t.conversation.say({ text: 'second' })).rejects.toThrow(/in progress/i);
+    await expect(t.conversation.say({ text: 'second' })).rejects.toThrow(
+      /in progress/i,
+    );
 
     await running;
     expect(t.conversation.busy).toBe(false);
@@ -547,7 +644,9 @@ describe('Conversation failures', () => {
 
   it('never lets a turn come back as a rejection', async () => {
     const t = talking({ heard: new Error('boom'), replies: {} });
-    await expect(t.conversation.say({ audio: Buffer.from('wav') })).resolves.toBeUndefined();
+    await expect(
+      t.conversation.say({ audio: Buffer.from('wav') }),
+    ).resolves.toBeUndefined();
     expect(t.errors).toHaveLength(1);
   });
 
@@ -557,7 +656,9 @@ describe('Conversation failures', () => {
       text: new FakeText({}),
       settings: settings(),
     });
-    await expect(conversation.say({ audio: Buffer.from('wav') })).resolves.toBeUndefined();
+    await expect(
+      conversation.say({ audio: Buffer.from('wav') }),
+    ).resolves.toBeUndefined();
   });
 });
 

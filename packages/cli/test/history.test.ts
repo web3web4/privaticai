@@ -9,7 +9,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { openHistory, type HistoryStore } from '@web3web4/privatic-history';
 import type { AnalysisRecord } from '@web3web4/privatic-core/types';
 import { loadConfig, type Config } from '../src/config.js';
-import { clearHistoryDb, historyPath, openHistoryStore, printHistoryList } from '../src/history.js';
+import {
+  clearHistoryDb,
+  historyPath,
+  openHistoryStore,
+  printHistoryList,
+} from '../src/history.js';
 
 let dir: string;
 const stores: HistoryStore[] = [];
@@ -46,7 +51,10 @@ async function storeFor(name: string): Promise<HistoryStore> {
   return opened.store;
 }
 
-async function seed(store: HistoryStore, rows: AnalysisRecord[]): Promise<void> {
+async function seed(
+  store: HistoryStore,
+  rows: AnalysisRecord[],
+): Promise<void> {
   for (const row of rows) await store.record(row);
 }
 
@@ -64,17 +72,23 @@ afterAll(async () => {
 
 describe('historyPath', () => {
   it('uses the file that was asked for', () => {
-    expect(historyPath(config({ historyDb: join(dir, 'given.db') }))).toBe(join(dir, 'given.db'));
+    expect(historyPath(config({ historyDb: join(dir, 'given.db') }))).toBe(
+      join(dir, 'given.db'),
+    );
   });
 
   it('falls back to the per-user default', () => {
-    expect(historyPath(config()).replace(/\\/g, '/')).toMatch(/\.privatic\/history\.db$/);
+    expect(historyPath(config()).replace(/\\/g, '/')).toMatch(
+      /\.privatic\/history\.db$/,
+    );
   });
 });
 
 describe('openHistoryStore', () => {
   it('opens the configured file', async () => {
-    const opened = await openHistoryStore(config({ historyDb: join(dir, 'open.db') }));
+    const opened = await openHistoryStore(
+      config({ historyDb: join(dir, 'open.db') }),
+    );
     if (!opened.ok) throw new Error(opened.reason);
     expect(opened.store.path).toBe(join(dir, 'open.db'));
     opened.store.close();
@@ -88,7 +102,10 @@ describe('openHistoryStore', () => {
 
 describe('printHistoryList', () => {
   it('says so when nothing is stored', async () => {
-    const out = await printHistoryList(config({ historyDb: join(dir, 'empty.db') }), 20);
+    const out = await printHistoryList(
+      config({ historyDb: join(dir, 'empty.db') }),
+      20,
+    );
     expect(out).toContain('is empty');
   });
 
@@ -111,7 +128,9 @@ describe('printHistoryList', () => {
     expect(lines[0]).toContain('3 in');
     expect(lines[0]).toContain(path);
     expect(out.indexOf('second')).toBeLessThan(out.indexOf('first'));
-    expect(lines.some((l) => l.includes('model not found') && l.includes('failed'))).toBe(true);
+    expect(
+      lines.some((l) => l.includes('model not found') && l.includes('failed')),
+    ).toBe(true);
   });
 
   it('honours the count the user asked for', async () => {
@@ -143,7 +162,9 @@ describe('clearHistoryDb', () => {
   });
 
   it('is not an error when the record is already empty', async () => {
-    const out = await clearHistoryDb(config({ historyDb: join(dir, 'clear-empty.db') }));
+    const out = await clearHistoryDb(
+      config({ historyDb: join(dir, 'clear-empty.db') }),
+    );
     expect(out).toContain('Deleted 0 stored records');
   });
 });

@@ -47,8 +47,12 @@ describe('Deduper', () => {
 
   it('suppresses a reworded sentence in fuzzy mode', () => {
     const d = makeDeduper(20_000, 0);
-    expect(d.check('A red mug and a black laptop are on the desk', true)).toBe(false);
-    expect(d.check('There is a red mug plus a black laptop on the desk', true)).toBe(true);
+    expect(d.check('A red mug and a black laptop are on the desk', true)).toBe(
+      false,
+    );
+    expect(
+      d.check('There is a red mug plus a black laptop on the desk', true),
+    ).toBe(true);
   });
 
   it('keeps rewordings when fuzzy matching is off (hazard wording)', () => {

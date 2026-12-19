@@ -36,7 +36,10 @@ function fakeStorage(initial: Record<string, string> = {}): Storage {
 
 function stored(connection: Partial<StoredConnection>): Storage {
   return fakeStorage({
-    [STORAGE_KEY]: JSON.stringify({ url: 'http://127.0.0.1:11434', ...connection }),
+    [STORAGE_KEY]: JSON.stringify({
+      url: 'http://127.0.0.1:11434',
+      ...connection,
+    }),
   });
 }
 
@@ -44,7 +47,9 @@ function stored(connection: Partial<StoredConnection>): Storage {
 
 describe('normalizeEndpoint', () => {
   it('drops the space and trailing slashes a paste usually brings', () => {
-    expect(normalizeEndpoint('  https://gpu.lan:11434///  ')).toBe('https://gpu.lan:11434');
+    expect(normalizeEndpoint('  https://gpu.lan:11434///  ')).toBe(
+      'https://gpu.lan:11434',
+    );
   });
 
   it('keeps a path, which is how a proxied endpoint is addressed', () => {
@@ -100,7 +105,9 @@ describe('readStoredConnection', () => {
 
   it('ignores anything unparseable instead of breaking the page', () => {
     for (const raw of ['not json', '[]', '"a string"', '{}', '{"url":"  "}']) {
-      expect(readStoredConnection(fakeStorage({ [STORAGE_KEY]: raw }), ORIGIN)).toBeNull();
+      expect(
+        readStoredConnection(fakeStorage({ [STORAGE_KEY]: raw }), ORIGIN),
+      ).toBeNull();
     }
   });
 
@@ -114,7 +121,10 @@ describe('readStoredConnection', () => {
   });
 
   it('withholds a credential saved by a different page', () => {
-    const storage = stored({ authorization: 'Bearer sk-abc', origin: 'https://evil.example' });
+    const storage = stored({
+      authorization: 'Bearer sk-abc',
+      origin: 'https://evil.example',
+    });
     const read = readStoredConnection(storage, ORIGIN);
     expect(read?.url).toBe('http://127.0.0.1:11434');
     expect(read?.authorization).toBeUndefined();
@@ -122,9 +132,14 @@ describe('readStoredConnection', () => {
 
   it('withholds a credential written before records carried an origin', () => {
     const storage = fakeStorage({
-      [STORAGE_KEY]: JSON.stringify({ url: 'http://127.0.0.1:11434', authorization: 'sk-abc' }),
+      [STORAGE_KEY]: JSON.stringify({
+        url: 'http://127.0.0.1:11434',
+        authorization: 'sk-abc',
+      }),
     });
-    expect(readStoredConnection(storage, ORIGIN)?.authorization).toBeUndefined();
+    expect(
+      readStoredConnection(storage, ORIGIN)?.authorization,
+    ).toBeUndefined();
   });
 
   it('survives a storage backend that refuses to be read', () => {
@@ -139,7 +154,10 @@ describe('readStoredConnection', () => {
 describe('writeStoredConnection', () => {
   it('stamps the record with the page that saved it', () => {
     const storage = fakeStorage();
-    writeStoredConnection(storage, { url: 'https://gpu.lan:11434', origin: ORIGIN });
+    writeStoredConnection(storage, {
+      url: 'https://gpu.lan:11434',
+      origin: ORIGIN,
+    });
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toEqual({
       url: 'https://gpu.lan:11434',
       origin: ORIGIN,
@@ -172,7 +190,10 @@ describe('writeStoredConnection', () => {
       throw new Error('quota');
     };
     expect(() =>
-      writeStoredConnection(throwing, { url: 'http://127.0.0.1:11434', origin: ORIGIN }),
+      writeStoredConnection(throwing, {
+        url: 'http://127.0.0.1:11434',
+        origin: ORIGIN,
+      }),
     ).not.toThrow();
   });
 });

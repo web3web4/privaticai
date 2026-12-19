@@ -101,7 +101,12 @@ class FakeSource implements FrameSource {
 
   /** Publish a new frame; `seq` increases like a real capture loop. */
   push(seq: number): Frame {
-    this.frame = { jpeg: Buffer.from(`jpeg-${seq}`), capturedAt: Date.now(), source: this.id, seq };
+    this.frame = {
+      jpeg: Buffer.from(`jpeg-${seq}`),
+      capturedAt: Date.now(),
+      source: this.id,
+      seq,
+    };
     return this.frame;
   }
 }
@@ -125,7 +130,11 @@ function listen(engine: Engine) {
 
 type EngineOpts = Partial<ConstructorParameters<typeof Engine>[2]>;
 
-function makeEngine(source: FakeSource, vision: FakeVision, opts: EngineOpts = {}) {
+function makeEngine(
+  source: FakeSource,
+  vision: FakeVision,
+  opts: EngineOpts = {},
+) {
   const engine = new Engine(source, vision as unknown as OllamaVision, {
     mode: 'guide',
     language: 'en',
@@ -152,8 +161,9 @@ async function runFor(ms: number): Promise<void> {
 function modeOf(call: { system: string } | undefined): AssistMode | 'unknown' {
   if (!call) return 'unknown';
   return (
-    (Object.keys(MODES) as AssistMode[]).find((m) => systemPrompt(m, 'en') === call.system) ??
-    'unknown'
+    (Object.keys(MODES) as AssistMode[]).find(
+      (m) => systemPrompt(m, 'en') === call.system,
+    ) ?? 'unknown'
   );
 }
 
@@ -398,7 +408,10 @@ describe('Engine.setLanguage', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine } = makeEngine(source, vision, { mode: 'guide', language: 'en' });
+    const { engine } = makeEngine(source, vision, {
+      mode: 'guide',
+      language: 'en',
+    });
 
     await engine.describeNow();
     engine.setLanguage('tr');
@@ -458,7 +471,10 @@ describe('Engine.description event', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.replies.push({ text: 'A doorway ahead at 2 oclock', advanceMs: 900 });
+    vision.replies.push({
+      text: 'A doorway ahead at 2 oclock',
+      advanceMs: 900,
+    });
     const { engine, events } = makeEngine(source, vision);
 
     await engine.describeNow();
@@ -547,7 +563,9 @@ describe('Engine.errors and backoff', () => {
     engine.start();
     await runFor(0);
     expect(events.errors).toHaveLength(1);
-    expect(events.errors[0]!.err.message).toBe('Ollama 500: cuda out of memory');
+    expect(events.errors[0]!.err.message).toBe(
+      'Ollama 500: cuda out of memory',
+    );
     expect(events.errors[0]!.frameSeq).toBe(12);
 
     source.push(13);
@@ -598,7 +616,9 @@ describe('Engine.errors and backoff', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.fail = new Error('pull model first: 404 model "qwen3-vl:9b" not found');
+    vision.fail = new Error(
+      'pull model first: 404 model "qwen3-vl:9b" not found',
+    );
     const { engine, events } = makeEngine(source, vision);
 
     engine.start();
@@ -614,7 +634,10 @@ describe('Engine.errors and backoff', () => {
     source.push(3);
     await runFor(1_000);
     expect(vision.calls).toHaveLength(2);
-    expect(events.errors, 'the same missing model is not reported twice').toHaveLength(1);
+    expect(
+      events.errors,
+      'the same missing model is not reported twice',
+    ).toHaveLength(1);
     engine.stop();
   });
 
@@ -622,7 +645,9 @@ describe('Engine.errors and backoff', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.fail = new Error('400 Bad Request: the model does not support images');
+    vision.fail = new Error(
+      '400 Bad Request: the model does not support images',
+    );
     const { engine, events } = makeEngine(source, vision);
 
     engine.start();
@@ -641,7 +666,9 @@ describe('Engine.errors and backoff', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.fail = new Error('400 Bad Request: the model does not support images');
+    vision.fail = new Error(
+      '400 Bad Request: the model does not support images',
+    );
     const { engine, events } = makeEngine(source, vision);
 
     engine.start();
@@ -650,7 +677,10 @@ describe('Engine.errors and backoff', () => {
 
     vision.fail = null;
     vision.text = 'A doorway ahead';
-    engine.updateVision({ url: 'http://127.0.0.1:11434', model: 'another-vl:test' } as never);
+    engine.updateVision({
+      url: 'http://127.0.0.1:11434',
+      model: 'another-vl:test',
+    } as never);
     expect(vision.updates).toHaveLength(1);
 
     source.push(2);
@@ -666,7 +696,9 @@ describe('Engine.errors and backoff', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.fail = new Error('400 Bad Request: the model does not support images');
+    vision.fail = new Error(
+      '400 Bad Request: the model does not support images',
+    );
     const saved: number[] = [];
     const { engine, events } = makeEngine(source, vision, {
       frameSink: (frame) => {
@@ -679,17 +711,25 @@ describe('Engine.errors and backoff', () => {
     await runFor(1_000);
     expect(events.unsupported).toEqual(['fake-vl:test']);
     expect(vision.calls).toHaveLength(1);
-    expect(events.errors, 'parked, not backed off as a retryable failure').toHaveLength(0);
+    expect(
+      events.errors,
+      'parked, not backed off as a retryable failure',
+    ).toHaveLength(0);
 
     source.push(2);
     await runFor(10_000);
-    expect(vision.calls, 'a model that cannot see is not re-queried every cycle').toHaveLength(1);
+    expect(
+      vision.calls,
+      'a model that cannot see is not re-queried every cycle',
+    ).toHaveLength(1);
     expect(saved, 'and its frames are not archived either').toEqual([1]);
 
     // Make the model work again and ask by hand: the forced path still lives.
     vision.fail = null;
     await engine.describeNow();
-    expect(vision.calls, 'describeNow can still recover the loop').toHaveLength(2);
+    expect(vision.calls, 'describeNow can still recover the loop').toHaveLength(
+      2,
+    );
     expect(events.descriptions).toHaveLength(1);
 
     // The recovery has to outlive the key-press. The first version of this fix
@@ -697,7 +737,9 @@ describe('Engine.errors and backoff', () => {
     vision.text = 'A green chair stands by the window';
     source.push(3);
     await runFor(4_000);
-    expect(vision.calls, 'a success un-parks the scheduled loop').toHaveLength(3);
+    expect(vision.calls, 'a success un-parks the scheduled loop').toHaveLength(
+      3,
+    );
     expect(events.descriptions).toHaveLength(2);
     engine.stop();
   });
@@ -708,7 +750,9 @@ describe('Engine.errors and backoff', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.fail = new Error('Ollama not reachable at http://127.0.0.1:11434: fetch failed');
+    vision.fail = new Error(
+      'Ollama not reachable at http://127.0.0.1:11434: fetch failed',
+    );
     const { engine, events } = makeEngine(source, vision);
 
     engine.start();
@@ -735,7 +779,9 @@ describe('Engine.dedup', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine, events } = makeEngine(source, vision, { dedupWindowMs: 20_000 });
+    const { engine, events } = makeEngine(source, vision, {
+      dedupWindowMs: 20_000,
+    });
 
     engine.start();
     await runFor(1_000);
@@ -755,7 +801,9 @@ describe('Engine.dedup', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine, events } = makeEngine(source, vision, { dedupWindowMs: 5_000 });
+    const { engine, events } = makeEngine(source, vision, {
+      dedupWindowMs: 5_000,
+    });
 
     await engine.describeNow();
     vi.setSystemTime(Date.now() + 6_000);
@@ -811,7 +859,9 @@ describe('Engine.dedup', () => {
       { text: 'A blue bicycle by the wall' }, // too soon to speak
       { text: 'A blue bicycle by the wall' }, // after the gap
     );
-    const { engine, events } = makeEngine(source, vision, { minSpeechGapMs: 2_500 });
+    const { engine, events } = makeEngine(source, vision, {
+      minSpeechGapMs: 2_500,
+    });
 
     await engine.describeNow();
     vi.setSystemTime(Date.now() + 1_000);
@@ -831,7 +881,10 @@ describe('Engine.hazardCheckEvery', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine, events } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 2 });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'guide',
+      hazardCheckEvery: 2,
+    });
 
     engine.start();
     await runFor(1_000); // analysis 1: guide only
@@ -840,7 +893,11 @@ describe('Engine.hazardCheckEvery', () => {
     vision.replies.push({ text: 'A step down just ahead of you' });
     source.push(2);
     await runFor(1_000); // analysis 2: hazard pass first, then guide
-    expect(vision.calls.map((c) => modeOf(c))).toEqual(['guide', 'hazard', 'guide']);
+    expect(vision.calls.map((c) => modeOf(c))).toEqual([
+      'guide',
+      'hazard',
+      'guide',
+    ]);
     expect(vision.calls[1]!.prompt).toBe(resolvePrompt('hazard', '', 'en'));
 
     // The hazard warning preempts the scene description and is urgent; the
@@ -857,7 +914,10 @@ describe('Engine.hazardCheckEvery', () => {
     source.push(1);
     const vision = new FakeVision();
     vision.replies.push({ text: 'none' }); // the hazard answer
-    const { engine, events } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 1 });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'guide',
+      hazardCheckEvery: 1,
+    });
 
     await engine.describeNow();
     expect(events.silents, '"no hazard" stays off the record').toHaveLength(0);
@@ -869,14 +929,19 @@ describe('Engine.hazardCheckEvery', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine } = makeEngine(source, vision, { mode: 'hazard', hazardCheckEvery: 1 });
+    const { engine } = makeEngine(source, vision, {
+      mode: 'hazard',
+      hazardCheckEvery: 1,
+    });
 
     engine.start();
     await runFor(0);
     source.push(2);
     await runFor(1_000);
     expect(vision.calls).toHaveLength(2);
-    expect(vision.calls.every((c) => c.system === systemPrompt('hazard', 'en'))).toBe(true);
+    expect(
+      vision.calls.every((c) => c.system === systemPrompt('hazard', 'en')),
+    ).toBe(true);
     engine.stop();
   });
 
@@ -884,7 +949,10 @@ describe('Engine.hazardCheckEvery', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 1 });
+    const { engine } = makeEngine(source, vision, {
+      mode: 'guide',
+      hazardCheckEvery: 1,
+    });
 
     await engine.describeNow('read');
     expect(vision.calls).toHaveLength(1);
@@ -898,8 +966,13 @@ describe('Engine.hazardCheckEvery', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    vision.replies.push({ error: new Error('Ollama not reachable: fetch failed') });
-    const { engine, events } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 1 });
+    vision.replies.push({
+      error: new Error('Ollama not reachable: fetch failed'),
+    });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'guide',
+      hazardCheckEvery: 1,
+    });
 
     engine.start();
     await runFor(0);
@@ -1023,7 +1096,13 @@ describe('Engine.stats', () => {
     await engine.describeNow();
     await runFor(0);
 
-    expect(engine.stats).toEqual({ analyses: 4, descriptions: 1, saved: 4, noResult: 1, empty: 1 });
+    expect(engine.stats).toEqual({
+      analyses: 4,
+      descriptions: 1,
+      saved: 4,
+      noResult: 1,
+      empty: 1,
+    });
   });
 });
 
@@ -1056,7 +1135,9 @@ describe('Engine.analysis', () => {
     // The record must reproduce the request exactly, not a paraphrase of it.
     expect(rec.system).toBe(vision.calls[0]!.system);
     expect(rec.prompt).toBe(vision.calls[0]!.prompt);
-    expect(rec.prompt).toBe(resolvePrompt('read', 'What is on the label?', 'en'));
+    expect(rec.prompt).toBe(
+      resolvePrompt('read', 'What is on the label?', 'en'),
+    );
     expect(rec.system).toBe(systemPrompt('read', 'en'));
     expect(Buffer.compare(rec.image, source.latest()!.jpeg)).toBe(0);
     expect(rec.spokenAt).toBeGreaterThan(0);
@@ -1067,7 +1148,10 @@ describe('Engine.analysis', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine, events } = makeEngine(source, vision, { mode: 'read', dedupWindowMs: 20_000 });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'read',
+      dedupWindowMs: 20_000,
+    });
 
     vision.replies.push(
       { text: 'STOP painted on a red octagon', advanceMs: 120 }, // description
@@ -1109,7 +1193,10 @@ describe('Engine.analysis', () => {
     source.push(1);
     const vision = new FakeVision();
     vision.replies.push({ text: 'none' }); // the hazard answer
-    const { engine, events } = makeEngine(source, vision, { mode: 'guide', hazardCheckEvery: 1 });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'guide',
+      hazardCheckEvery: 1,
+    });
 
     await engine.describeNow();
     await runFor(0);
@@ -1125,7 +1212,10 @@ describe('Engine.analysis', () => {
     const source = new FakeSource();
     source.push(1);
     const vision = new FakeVision();
-    const { engine, events } = makeEngine(source, vision, { mode: 'guide', language: 'de' });
+    const { engine, events } = makeEngine(source, vision, {
+      mode: 'guide',
+      language: 'de',
+    });
 
     await engine.describeNow();
     engine.setLanguage('tr');
@@ -1148,14 +1238,19 @@ describe('Engine Arabic tashkeel pass', () => {
     const vision = new FakeVision();
     vision.text = PLAIN;
     vision.textAnswer = VOWELED;
-    const { engine, events } = makeEngine(source, vision, { language: 'ar', ...over });
+    const { engine, events } = makeEngine(source, vision, {
+      language: 'ar',
+      ...over,
+    });
     return { engine, events, vision };
   }
 
   it('speaks the voweled sentence and reports the total latency', async () => {
     const { engine, events, vision } = arabic();
     await engine.describeNow();
-    expect(vision.textCalls).toEqual([{ prompt: PLAIN, model: 'qwen3-vl:4b-instruct' }]);
+    expect(vision.textCalls).toEqual([
+      { prompt: PLAIN, model: 'qwen3-vl:4b-instruct' },
+    ]);
     expect(events.descriptions[0]!.text).toBe(VOWELED);
     expect(events.records[0]!.text).toBe(VOWELED);
   });
@@ -1186,7 +1281,11 @@ describe('Engine Arabic tashkeel pass', () => {
     engine.setTashkeel(true);
     await engine.describeNow();
     expect(vision.textCalls).toHaveLength(2);
-    expect(events.descriptions.map((d) => d.text)).toEqual([VOWELED, PLAIN, VOWELED]);
+    expect(events.descriptions.map((d) => d.text)).toEqual([
+      VOWELED,
+      PLAIN,
+      VOWELED,
+    ]);
   });
 
   it('never asks for another language', async () => {
@@ -1271,7 +1370,11 @@ describe('Engine mixed-script answers', () => {
     expect(vision.calls).toHaveLength(2);
     expect(events.descriptions.map((d) => d.text)).toEqual([CLEAN]);
     expect(events.discarded).toHaveLength(1);
-    expect(events.discarded[0]).toMatchObject({ outcome: 'retried', spoken: CLEAN, raw: MIXED });
+    expect(events.discarded[0]).toMatchObject({
+      outcome: 'retried',
+      spoken: CLEAN,
+      raw: MIXED,
+    });
     expect(events.silents).toEqual([]);
   });
 
@@ -1286,7 +1389,10 @@ describe('Engine mixed-script answers', () => {
     const { engine, events } = mixed();
     await engine.describeNow();
     expect(events.descriptions.map((d) => d.text)).toEqual([PRUNED]);
-    expect(events.discarded[0]).toMatchObject({ outcome: 'pruned', spoken: PRUNED });
+    expect(events.discarded[0]).toMatchObject({
+      outcome: 'pruned',
+      spoken: PRUNED,
+    });
   });
 
   it('says nothing when no clause is clean', async () => {
@@ -1295,9 +1401,15 @@ describe('Engine mixed-script answers', () => {
     await engine.describeNow();
     expect(events.descriptions).toEqual([]);
     expect(events.silents.map((s) => s.reason)).toEqual(['empty']);
-    expect(events.discarded[0]).toMatchObject({ outcome: 'rejected', spoken: null });
+    expect(events.discarded[0]).toMatchObject({
+      outcome: 'rejected',
+      spoken: null,
+    });
     // The record is the only place the rejected answer survives.
-    expect(events.records[0]).toMatchObject({ outcome: 'empty', text: ALL_FOREIGN });
+    expect(events.records[0]).toMatchObject({
+      outcome: 'empty',
+      text: ALL_FOREIGN,
+    });
   });
 
   it('waits for the next frame in hazard mode, which neither retries nor trims', async () => {
@@ -1305,7 +1417,10 @@ describe('Engine mixed-script answers', () => {
     await engine.describeNow();
     expect(vision.calls).toHaveLength(1);
     expect(events.descriptions).toEqual([]);
-    expect(events.discarded[0]).toMatchObject({ outcome: 'rejected', mode: 'hazard' });
+    expect(events.discarded[0]).toMatchObject({
+      outcome: 'rejected',
+      mode: 'hazard',
+    });
   });
 
   it('will not trim an answer that is the one thing that was asked', async () => {
@@ -1327,7 +1442,10 @@ describe('Engine mixed-script answers', () => {
 
   it('treats a failed retry as a mixed answer, not as an engine error', async () => {
     const { engine, events, vision } = mixed();
-    vision.replies.push({ text: MIXED }, { error: new Error('model went away') });
+    vision.replies.push(
+      { text: MIXED },
+      { error: new Error('model went away') },
+    );
     await engine.describeNow();
     expect(events.errors).toEqual([]);
     expect(events.descriptions.map((d) => d.text)).toEqual([PRUNED]);
@@ -1340,14 +1458,19 @@ describe('Engine mixed-script answers', () => {
     expect(events.discarded).toHaveLength(1);
     vision.text = ALL_FOREIGN;
     await engine.describeNow();
-    expect(events.discarded.map((d) => d.outcome)).toEqual(['pruned', 'rejected']);
+    expect(events.discarded.map((d) => d.outcome)).toEqual([
+      'pruned',
+      'rejected',
+    ]);
   });
 
   it('reads visible text in any script, because that is what was asked for', async () => {
     const { engine, events, vision } = mixed({ mode: 'read' });
     vision.text = 'MEXIT 出口 عَلَى الْبَابِ';
     await engine.describeNow();
-    expect(events.descriptions.map((d) => d.text)).toEqual(['MEXIT 出口 عَلَى الْبَابِ']);
+    expect(events.descriptions.map((d) => d.text)).toEqual([
+      'MEXIT 出口 عَلَى الْبَابِ',
+    ]);
     expect(events.discarded).toEqual([]);
   });
 

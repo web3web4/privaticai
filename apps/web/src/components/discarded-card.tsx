@@ -37,7 +37,9 @@ export function DiscardedCard({ discarded, modes, language, rtl }: Props) {
         <span className="text-[0.8rem] font-bold uppercase tracking-[0.08em] text-warn">
           Not spoken
         </span>
-        <span className="text-[0.8rem] text-muted">{OUTCOME[discarded.outcome]}</span>
+        <span className="text-[0.8rem] text-muted">
+          {OUTCOME[discarded.outcome]}
+        </span>
       </header>
 
       <p
@@ -60,8 +62,8 @@ export function DiscardedCard({ discarded, modes, language, rtl }: Props) {
       ) : null}
 
       <p className="mt-2 mb-0 font-mono text-[0.8rem] text-muted">
-        {modeLabel(discarded.mode, modes)} · frame #{discarded.frameSeq} · repair{' '}
-        {Math.round(discarded.repairMs)} ms
+        {modeLabel(discarded.mode, modes)} · frame #{discarded.frameSeq} ·
+        repair {Math.round(discarded.repairMs)} ms
       </p>
     </section>
   );

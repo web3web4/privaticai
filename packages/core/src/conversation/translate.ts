@@ -34,7 +34,8 @@ export const MAX_ANSWER_RATIO = 4;
 const MIN_ANSWER_LETTERS = 2;
 
 /** A label a model puts in front of what it was asked for. */
-const LABEL_PREFIX = /^\s*(?:translation|übersetzung|çeviri|الترجمة|ترجمة)\s*[:=-]\s*/iu;
+const LABEL_PREFIX =
+  /^\s*(?:translation|übersetzung|çeviri|الترجمة|ترجمة)\s*[:=-]\s*/iu;
 
 /**
  * A model reporting that it cannot do the job, rather than doing it.
@@ -78,7 +79,10 @@ const LETTER = /\p{L}/gu;
  * small model asked to translate a question will answer it; the sentence the other
  * person needs is the question, so that reflex has to be closed off in words.
  */
-export function translateSystem(from: SpokenLanguage, to: SpokenLanguage): string {
+export function translateSystem(
+  from: SpokenLanguage,
+  to: SpokenLanguage,
+): string {
   return [
     `You translate one spoken sentence from ${LANGUAGE_NAMES[from]} to ${LANGUAGE_NAMES[to]}.`,
     'Rules:',
@@ -134,7 +138,8 @@ export function checkTranslation(
   const wanted = letters(source).length;
   if (wanted >= MIN_ANSWER_LETTERS) {
     const got = letters(text).length;
-    if (got > wanted * MAX_ANSWER_RATIO) return { text: null, outcome: 'too-much', raw };
+    if (got > wanted * MAX_ANSWER_RATIO)
+      return { text: null, outcome: 'too-much', raw };
     // The same letters in the same order is the model's own way of saying it gave
     // up. A person who dictated in the other language's script is unaffected: this
     // only fires when the two languages are written the same way.
@@ -158,7 +163,11 @@ export function checkTranslation(
  * model that mixes the two — measured as `أينarmacy؟` — comes out of a voice as
  * broken words, which is the failure this exists to stop.
  */
-function keepsSourceLetters(text: string, from: SpokenLanguage, to: SpokenLanguage): boolean {
+function keepsSourceLetters(
+  text: string,
+  from: SpokenLanguage,
+  to: SpokenLanguage,
+): boolean {
   if (WRITTEN_IN[from] === WRITTEN_IN[to]) return false;
   const source = SCRIPT[WRITTEN_IN[from]];
   for (const [letter] of text.matchAll(LETTER)) {
@@ -173,7 +182,9 @@ function refuses(text: string): boolean {
     .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim();
-  return WHOLE_ANSWER.test(words) || (CANNOT.test(words) && THE_JOB.test(words));
+  return (
+    WHOLE_ANSWER.test(words) || (CANNOT.test(words) && THE_JOB.test(words))
+  );
 }
 
 /** Letters only, so a length test counts words rather than their punctuation. */

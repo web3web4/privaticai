@@ -125,10 +125,21 @@ export function RingPad({
   const columns = (count: number) => `repeat(${count}, ${cell})`;
 
   return (
-    <div className="flex flex-col items-start gap-4" role="group" aria-label="Assist mode">
+    <div
+      className="flex flex-col items-start gap-4"
+      role="group"
+      aria-label="Assist mode"
+    >
       {RING_GROUPS.map((group) => (
-        <div key={group.id} className="flex flex-col gap-2" role="group" aria-label={group.title}>
-          <p className="m-0 text-[0.78rem] font-[650] text-muted uppercase">{group.title}</p>
+        <div
+          key={group.id}
+          className="flex flex-col gap-2"
+          role="group"
+          aria-label={group.title}
+        >
+          <p className="m-0 text-[0.78rem] font-[650] text-muted uppercase">
+            {group.title}
+          </p>
           <div
             className="grid gap-2"
             style={{
@@ -141,18 +152,27 @@ export function RingPad({
                 key={key.codes.join('+')}
                 style={{ gridColumnStart: key.column, gridRowStart: key.row }}
               >
-                <Cell view={viewFor(key, state)} showHint={showHint} />
+                <Cell
+                  view={viewFor(key, state)}
+                  showHint={showHint}
+                />
               </div>
             ))}
           </div>
           {showHint && (
-            <p className="m-0 max-w-[24ch] text-[0.74rem] leading-[1.4] text-muted">{group.note}</p>
+            <p className="m-0 max-w-[24ch] text-[0.74rem] leading-[1.4] text-muted">
+              {group.note}
+            </p>
           )}
         </div>
       ))}
 
       {withoutAButton.length > 0 && (
-        <div className="flex flex-col gap-2" role="group" aria-label="No button on the ring">
+        <div
+          className="flex flex-col gap-2"
+          role="group"
+          aria-label="No button on the ring"
+        >
           <p className="m-0 text-[0.78rem] font-[650] text-muted uppercase">
             No button on the ring
           </p>
@@ -186,8 +206,9 @@ export function RingPad({
 
       {showHint && (
         <p className="m-0 w-full text-[0.74rem] leading-[1.4] text-muted">
-          Inside each group the buttons are where the ring has them. A button’s tooltip names the
-          letters one press of it sends, in the order they arrive.
+          Inside each group the buttons are where the ring has them. A button’s
+          tooltip names the letters one press of it sends, in the order they
+          arrive.
         </p>
       )}
     </div>
@@ -203,8 +224,10 @@ export function RingPad({
 function viewFor(key: RingKey, state: CellState): CellView {
   const letters = ringLetters(key, state.controls);
   const ring = letters ? `ring ${letters}` : '';
-  const named = (...parts: (string | false)[]): string => parts.filter(Boolean).join(', ');
-  const tipped = (...parts: (string | false)[]): string => parts.filter(Boolean).join(' · ');
+  const named = (...parts: (string | false)[]): string =>
+    parts.filter(Boolean).join(', ');
+  const tipped = (...parts: (string | false)[]): string =>
+    parts.filter(Boolean).join(' · ');
   const upper = letters ? `Ring ${letters}` : '';
 
   if (key.cell.kind === 'mode') {
@@ -287,7 +310,9 @@ function Cell({ view, showHint }: { view: CellView; showHint: boolean }) {
         (showHint
           ? 'flex h-full min-h-[132px] w-full flex-col items-start gap-1 px-[0.9rem] py-3 text-left'
           : 'flex h-full min-h-[84px] w-full items-center justify-center px-[0.5rem] text-center') +
-        (view.active ? ' border-accent bg-[rgba(77,163,255,0.16)] font-[650]' : '')
+        (view.active
+          ? ' border-accent bg-[rgba(77,163,255,0.16)] font-[650]'
+          : '')
       }
       aria-label={view.name}
       aria-pressed={view.pressed}
@@ -298,11 +323,15 @@ function Cell({ view, showHint }: { view: CellView; showHint: boolean }) {
       <span className="flex items-center gap-[0.4em]">
         {view.text}
         {showHint && view.badge && view.active && (
-          <span className="text-[0.78rem] font-bold text-accent uppercase">now</span>
+          <span className="text-[0.78rem] font-bold text-accent uppercase">
+            now
+          </span>
         )}
       </span>
       {showHint && view.sub && (
-        <span className="text-[0.78rem] leading-[1.4] text-muted">{view.sub}</span>
+        <span className="text-[0.78rem] leading-[1.4] text-muted">
+          {view.sub}
+        </span>
       )}
     </button>
   );

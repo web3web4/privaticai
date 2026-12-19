@@ -12,3 +12,6 @@ next-env.d.ts
 
 # Vendored by `npx skills`; never reformatted here, or skills-drift fails.
 .agents/skills
+
+# board state is written by plans.mjs; no formatter rewrites it
+task-plans/board.json

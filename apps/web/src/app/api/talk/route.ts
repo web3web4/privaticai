@@ -16,7 +16,13 @@
  * is off or another recording is being read, 413 a recording over the cap,
  * 502 a model failed.
  */
-import { badRequest, crossOrigin, json, sameOrigin, serverError } from '@/server/http';
+import {
+  badRequest,
+  crossOrigin,
+  json,
+  sameOrigin,
+  serverError,
+} from '@/server/http';
 import { getSession } from '@/server/session';
 
 export const runtime = 'nodejs';
@@ -40,7 +46,8 @@ const MAX_TEXT_CHARS = 2000;
  */
 const MAX_BODY_BYTES = MAX_AUDIO_BYTES + 4096;
 
-const BODY_ERROR = 'Send an "audio" file, or a non-empty "text" field, as multipart/form-data.';
+const BODY_ERROR =
+  'Send an "audio" file, or a non-empty "text" field, as multipart/form-data.';
 const TOO_LONG = 'The recording is too long.';
 
 /** A declared size over the cap, or null when nothing usable was declared. */
@@ -73,10 +80,12 @@ export async function POST(req: Request): Promise<Response> {
 
   const audio = form.get('audio');
   const rawText = form.get('text');
-  const text = typeof rawText === 'string' ? rawText.trim().slice(0, MAX_TEXT_CHARS) : '';
+  const text =
+    typeof rawText === 'string' ? rawText.trim().slice(0, MAX_TEXT_CHARS) : '';
 
   if (audio instanceof Blob) {
-    if (text) return badRequest('Send a recording or a typed sentence, not both.');
+    if (text)
+      return badRequest('Send a recording or a typed sentence, not both.');
     if (audio.size === 0) return badRequest('The recording is empty.');
     if (audio.size > MAX_AUDIO_BYTES) {
       return json({ error: TOO_LONG }, { status: 413 });
@@ -89,7 +98,9 @@ export async function POST(req: Request): Promise<Response> {
   await session.ready();
   try {
     const result = await session.talkTurn({
-      ...(audio instanceof Blob ? { audio: Buffer.from(await audio.arrayBuffer()) } : {}),
+      ...(audio instanceof Blob
+        ? { audio: Buffer.from(await audio.arrayBuffer()) }
+        : {}),
       ...(text ? { text } : {}),
     });
     switch (result.state) {
@@ -103,7 +114,10 @@ export async function POST(req: Request): Promise<Response> {
           { status: 409 },
         );
       case 'refused':
-        return json({ state: 'refused', error: result.reason }, { status: 409 });
+        return json(
+          { state: 'refused', error: result.reason },
+          { status: 409 },
+        );
       case 'failed':
         return json({ state: 'failed', error: result.reason }, { status: 502 });
     }

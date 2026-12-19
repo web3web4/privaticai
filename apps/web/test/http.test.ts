@@ -23,28 +23,46 @@ import {
 const calls: string[] = [];
 const session = {
   setMode: vi.fn(async (mode: string) => calls.push(`setMode:${mode}`)),
-  describeNow: vi.fn(async (mode?: string) => calls.push(`describeNow:${mode ?? '-'}`)),
+  describeNow: vi.fn(async (mode?: string) =>
+    calls.push(`describeNow:${mode ?? '-'}`),
+  ),
   setQuestion: vi.fn(async (q: string) => calls.push(`setQuestion:${q}`)),
-  setLanguage: vi.fn(async (language: string) => calls.push(`setLanguage:${language}`)),
+  setLanguage: vi.fn(async (language: string) =>
+    calls.push(`setLanguage:${language}`),
+  ),
   setRunning: vi.fn(async (run: boolean) => calls.push(`setRunning:${run}`)),
-  refreshHealth: vi.fn(async (force?: boolean) => calls.push(`refreshHealth:${force}`)),
+  refreshHealth: vi.fn(async (force?: boolean) =>
+    calls.push(`refreshHealth:${force}`),
+  ),
   setSource: vi.fn(async (kind: string, device?: string) =>
     calls.push(`setSource:${kind}:${device ?? '-'}`),
   ),
-  setIntervalSec: vi.fn(async (intervalSec: number) => calls.push(`setIntervalSec:${intervalSec}`)),
-  setModel: vi.fn(async (model: string) => calls.push(`setModel:${model}`)),
-  setTashkeelModel: vi.fn(async (model: string) => calls.push(`setTashkeelModel:${model}`)),
-  setTashkeelEngine: vi.fn(async (engine: string) => calls.push(`setTashkeelEngine:${engine}`)),
-  setOllamaUrl: vi.fn(async (url: string, authorization?: string) =>
-    calls.push(`setOllamaUrl:${url}:${authorization === undefined ? '-' : authorization}`),
+  setIntervalSec: vi.fn(async (intervalSec: number) =>
+    calls.push(`setIntervalSec:${intervalSec}`),
   ),
-  setHazardCheckEvery: vi.fn(async (every: number) => calls.push(`setHazardCheckEvery:${every}`)),
+  setModel: vi.fn(async (model: string) => calls.push(`setModel:${model}`)),
+  setTashkeelModel: vi.fn(async (model: string) =>
+    calls.push(`setTashkeelModel:${model}`),
+  ),
+  setTashkeelEngine: vi.fn(async (engine: string) =>
+    calls.push(`setTashkeelEngine:${engine}`),
+  ),
+  setOllamaUrl: vi.fn(async (url: string, authorization?: string) =>
+    calls.push(
+      `setOllamaUrl:${url}:${authorization === undefined ? '-' : authorization}`,
+    ),
+  ),
+  setHazardCheckEvery: vi.fn(async (every: number) =>
+    calls.push(`setHazardCheckEvery:${every}`),
+  ),
   setDedup: vi.fn(async (on: boolean) => calls.push(`setDedup:${on}`)),
   setRecord: vi.fn(async (on: boolean) => calls.push(`setRecord:${on}`)),
   clearRecord: vi.fn(async () => calls.push('clearRecord')),
   setTashkeel: vi.fn(async (on: boolean) => calls.push(`setTashkeel:${on}`)),
   setSpeak: vi.fn(async (on: boolean) => calls.push(`setSpeak:${on}`)),
-  setHistoryLimit: vi.fn(async (rows: number) => calls.push(`setHistoryLimit:${rows}`)),
+  setHistoryLimit: vi.fn(async (rows: number) =>
+    calls.push(`setHistoryLimit:${rows}`),
+  ),
   resetSettings: vi.fn(async () => calls.push('resetSettings')),
   // Not a command: awaited before every one, so it must not appear in `calls`.
   ready: vi.fn(async () => undefined),
@@ -60,13 +78,18 @@ beforeEach(() => {
 describe('json helpers', () => {
   it('marks every response uncacheable (a stale caption is worse than none)', async () => {
     const res = json({ a: 1 });
-    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headers.get('content-type')).toBe(
+      'application/json; charset=utf-8',
+    );
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ a: 1 });
   });
 
   it('lets a caller override the status and headers', async () => {
-    const res = json({ a: 1 }, { status: 201, headers: { 'cache-control': 'max-age=5' } });
+    const res = json(
+      { a: 1 },
+      { status: 201, headers: { 'cache-control': 'max-age=5' } },
+    );
     expect(res.status).toBe(201);
     expect(res.headers.get('cache-control')).toBe('max-age=5');
   });
@@ -80,7 +103,9 @@ describe('json helpers', () => {
     expect(boom.status).toBe(500);
     expect(await boom.json()).toEqual({ error: 'ffmpeg missing' });
 
-    expect(await serverError('just a string').json()).toEqual({ error: 'just a string' });
+    expect(await serverError('just a string').json()).toEqual({
+      error: 'just a string',
+    });
   });
 });
 
@@ -94,7 +119,10 @@ describe('readJson', () => {
   });
 
   it('returns null for malformed JSON instead of throwing', async () => {
-    const req = new Request('http://x/api/command', { method: 'POST', body: '{oops' });
+    const req = new Request('http://x/api/command', {
+      method: 'POST',
+      body: '{oops',
+    });
     expect(await readJson(req)).toBeNull();
   });
 
@@ -112,7 +140,15 @@ describe('parseMode', () => {
   });
 
   it('rejects anything else with null, which the caller turns into a 400', () => {
-    for (const value of ['teleport', '', undefined, null, 7, { mode: 'guide' }, ['guide']]) {
+    for (const value of [
+      'teleport',
+      '',
+      undefined,
+      null,
+      7,
+      { mode: 'guide' },
+      ['guide'],
+    ]) {
       expect(parseMode(value)).toBeNull();
     }
   });
@@ -133,7 +169,9 @@ describe('validateCommand', () => {
   });
 
   it('rejects a bad one-shot mode instead of silently ignoring it', () => {
-    expect(validateCommand({ type: 'describe', mode: 'nope' })).toMatch(/mode/i);
+    expect(validateCommand({ type: 'describe', mode: 'nope' })).toMatch(
+      /mode/i,
+    );
   });
 
   it('accepts mode only with a valid mode, passing an optional question through', () => {
@@ -142,7 +180,9 @@ describe('validateCommand', () => {
       mode: 'social',
       question: undefined,
     });
-    expect(validateCommand({ type: 'mode', mode: 'ask', question: 'cup?' })).toEqual({
+    expect(
+      validateCommand({ type: 'mode', mode: 'ask', question: 'cup?' }),
+    ).toEqual({
       type: 'mode',
       mode: 'ask',
       question: 'cup?',
@@ -152,18 +192,30 @@ describe('validateCommand', () => {
   });
 
   it('requires a non-blank question', () => {
-    expect(validateCommand({ type: 'question', question: 'where am i' })).toEqual({
+    expect(
+      validateCommand({ type: 'question', question: 'where am i' }),
+    ).toEqual({
       type: 'question',
       question: 'where am i',
     });
     expect(validateCommand({ type: 'question' })).toMatch(/question/i);
-    expect(validateCommand({ type: 'question', question: '   ' })).toMatch(/question/i);
-    expect(validateCommand({ type: 'question', question: 5 })).toMatch(/question/i);
+    expect(validateCommand({ type: 'question', question: '   ' })).toMatch(
+      /question/i,
+    );
+    expect(validateCommand({ type: 'question', question: 5 })).toMatch(
+      /question/i,
+    );
   });
 
   it('requires a real boolean for run, so the string "false" cannot mean true', () => {
-    expect(validateCommand({ type: 'run', run: false })).toEqual({ type: 'run', run: false });
-    expect(validateCommand({ type: 'run', run: true })).toEqual({ type: 'run', run: true });
+    expect(validateCommand({ type: 'run', run: false })).toEqual({
+      type: 'run',
+      run: false,
+    });
+    expect(validateCommand({ type: 'run', run: true })).toEqual({
+      type: 'run',
+      run: true,
+    });
     expect(validateCommand({ type: 'run', run: 'false' })).toMatch(/run/i);
     expect(validateCommand({ type: 'run' })).toMatch(/run/i);
   });
@@ -173,10 +225,16 @@ describe('validateCommand', () => {
       type: 'language',
       language: 'de',
     });
-    expect(validateCommand({ type: 'language', language: 'EN' })).toMatch(/language/i);
-    expect(validateCommand({ type: 'language', language: 'english' })).toMatch(/language/i);
+    expect(validateCommand({ type: 'language', language: 'EN' })).toMatch(
+      /language/i,
+    );
+    expect(validateCommand({ type: 'language', language: 'english' })).toMatch(
+      /language/i,
+    );
     expect(validateCommand({ type: 'language' })).toMatch(/language/i);
-    expect(validateCommand({ type: 'language', language: 'de', extra: 1 })).toEqual({
+    expect(
+      validateCommand({ type: 'language', language: 'de', extra: 1 }),
+    ).toEqual({
       type: 'language',
       language: 'de',
     });
@@ -187,7 +245,9 @@ describe('validateCommand', () => {
   });
 
   it('accepts a source switch, with the device only when it is not blank', () => {
-    expect(validateCommand({ type: 'source', kind: 'webcam', device: ' 2 ' })).toEqual({
+    expect(
+      validateCommand({ type: 'source', kind: 'webcam', device: ' 2 ' }),
+    ).toEqual({
       type: 'source',
       kind: 'webcam',
       device: '2',
@@ -197,7 +257,9 @@ describe('validateCommand', () => {
       kind: 'demo',
     });
     // A blank device means "pick one for me"; passing '' would open device "".
-    expect(validateCommand({ type: 'source', kind: 'file', device: '   ' })).toEqual({
+    expect(
+      validateCommand({ type: 'source', kind: 'file', device: '   ' }),
+    ).toEqual({
       type: 'source',
       kind: 'file',
     });
@@ -210,10 +272,19 @@ describe('validateCommand', () => {
       type: 'interval',
       intervalSec: 0.2,
     });
-    expect(validateCommand({ type: 'interval', intervalSec: 0.1 })).toMatch(/intervalSec/i);
-    expect(validateCommand({ type: 'interval', intervalSec: 3601 })).toMatch(/intervalSec/i);
-    expect(validateCommand({ type: 'interval', intervalSec: '5' })).toMatch(/intervalSec/i);
-    expect(validateCommand({ type: 'hazard', every: 0 })).toEqual({ type: 'hazard', every: 0 });
+    expect(validateCommand({ type: 'interval', intervalSec: 0.1 })).toMatch(
+      /intervalSec/i,
+    );
+    expect(validateCommand({ type: 'interval', intervalSec: 3601 })).toMatch(
+      /intervalSec/i,
+    );
+    expect(validateCommand({ type: 'interval', intervalSec: '5' })).toMatch(
+      /intervalSec/i,
+    );
+    expect(validateCommand({ type: 'hazard', every: 0 })).toEqual({
+      type: 'hazard',
+      every: 0,
+    });
     expect(validateCommand({ type: 'hazard', every: 1.5 })).toMatch(/every/i);
     expect(validateCommand({ type: 'hazard', every: -1 })).toMatch(/every/i);
   });
@@ -224,51 +295,87 @@ describe('validateCommand', () => {
       model: 'gemma3:4b',
     });
     expect(validateCommand({ type: 'model', model: '  ' })).toMatch(/model/i);
-    expect(validateCommand({ type: 'tashkeelModel', model: ' aya-expanse:8b ' })).toEqual({
+    expect(
+      validateCommand({ type: 'tashkeelModel', model: ' aya-expanse:8b ' }),
+    ).toEqual({
       type: 'tashkeelModel',
       model: 'aya-expanse:8b',
     });
-    expect(validateCommand({ type: 'tashkeelModel', model: '' })).toMatch(/model/i);
+    expect(validateCommand({ type: 'tashkeelModel', model: '' })).toMatch(
+      /model/i,
+    );
     expect(validateCommand({ type: 'tashkeelEngine', engine: 'llm' })).toEqual({
       type: 'tashkeelEngine',
       engine: 'llm',
     });
-    expect(validateCommand({ type: 'tashkeelEngine', engine: 'catt' })).toMatch(/engine/i);
+    expect(validateCommand({ type: 'tashkeelEngine', engine: 'catt' })).toMatch(
+      /engine/i,
+    );
     expect(validateCommand({ type: 'tashkeelEngine' })).toMatch(/engine/i);
     // The trailing slash is stripped: the client appends /api/... itself.
-    expect(validateCommand({ type: 'ollama', url: 'http://127.0.0.1:11434/' })).toEqual({
+    expect(
+      validateCommand({ type: 'ollama', url: 'http://127.0.0.1:11434/' }),
+    ).toEqual({
       type: 'ollama',
       url: 'http://127.0.0.1:11434',
     });
-    expect(validateCommand({ type: 'ollama', url: '127.0.0.1:11434' })).toMatch(/url/i);
+    expect(validateCommand({ type: 'ollama', url: '127.0.0.1:11434' })).toMatch(
+      /url/i,
+    );
     // The credential is optional. A payload that carries no `authorization`
     // field must not look like an instruction to drop the one in use, so the
     // key stays absent rather than becoming ''.
-    expect(validateCommand({ type: 'ollama', url: 'http://a:1' })).not.toHaveProperty(
-      'authorization',
-    );
     expect(
-      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 'Bearer t' }),
+      validateCommand({ type: 'ollama', url: 'http://a:1' }),
+    ).not.toHaveProperty('authorization');
+    expect(
+      validateCommand({
+        type: 'ollama',
+        url: 'http://a:1',
+        authorization: 'Bearer t',
+      }),
     ).toEqual({ type: 'ollama', url: 'http://a:1', authorization: 'Bearer t' });
     expect(
-      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: '  tok  ' }),
+      validateCommand({
+        type: 'ollama',
+        url: 'http://a:1',
+        authorization: '  tok  ',
+      }),
     ).toEqual({ type: 'ollama', url: 'http://a:1', authorization: 'tok' });
     // Empty after trimming is an explicit "forget it", not "keep it".
-    expect(validateCommand({ type: 'ollama', url: 'http://a:1', authorization: '   ' })).toEqual({
+    expect(
+      validateCommand({
+        type: 'ollama',
+        url: 'http://a:1',
+        authorization: '   ',
+      }),
+    ).toEqual({
       type: 'ollama',
       url: 'http://a:1',
       authorization: '',
     });
-    expect(validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 42 })).toMatch(
-      /url/i,
-    );
     expect(
-      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 'x'.repeat(4097) }),
+      validateCommand({ type: 'ollama', url: 'http://a:1', authorization: 42 }),
     ).toMatch(/url/i);
-    expect(validateCommand({ type: 'dedup', on: false })).toEqual({ type: 'dedup', on: false });
+    expect(
+      validateCommand({
+        type: 'ollama',
+        url: 'http://a:1',
+        authorization: 'x'.repeat(4097),
+      }),
+    ).toMatch(/url/i);
+    expect(validateCommand({ type: 'dedup', on: false })).toEqual({
+      type: 'dedup',
+      on: false,
+    });
     expect(validateCommand({ type: 'dedup', on: 'false' })).toMatch(/on/i);
-    expect(validateCommand({ type: 'record', on: true })).toEqual({ type: 'record', on: true });
-    expect(validateCommand({ type: 'clearRecord' })).toEqual({ type: 'clearRecord' });
+    expect(validateCommand({ type: 'record', on: true })).toEqual({
+      type: 'record',
+      on: true,
+    });
+    expect(validateCommand({ type: 'clearRecord' })).toEqual({
+      type: 'clearRecord',
+    });
   });
 
   it('validates the stored-setting commands', () => {
@@ -276,7 +383,10 @@ describe('validateCommand', () => {
       type: 'tashkeel',
       on: false,
     });
-    expect(validateCommand({ type: 'speak', on: true })).toEqual({ type: 'speak', on: true });
+    expect(validateCommand({ type: 'speak', on: true })).toEqual({
+      type: 'speak',
+      on: true,
+    });
     expect(validateCommand({ type: 'tashkeel', on: 'false' })).toMatch(/on/i);
     expect(validateCommand({ type: 'speak', on: 1 })).toMatch(/on/i);
     expect(validateCommand({ type: 'historyLimit', rows: 500 })).toEqual({
@@ -290,15 +400,29 @@ describe('validateCommand', () => {
       rows: 100_000,
     });
     expect(validateCommand({ type: 'historyLimit', rows: 0 })).toMatch(/rows/i);
-    expect(validateCommand({ type: 'historyLimit', rows: 100_001 })).toMatch(/rows/i);
-    expect(validateCommand({ type: 'historyLimit', rows: 1.5 })).toMatch(/rows/i);
-    expect(validateCommand({ type: 'resetSettings' })).toEqual({ type: 'resetSettings' });
+    expect(validateCommand({ type: 'historyLimit', rows: 100_001 })).toMatch(
+      /rows/i,
+    );
+    expect(validateCommand({ type: 'historyLimit', rows: 1.5 })).toMatch(
+      /rows/i,
+    );
+    expect(validateCommand({ type: 'resetSettings' })).toEqual({
+      type: 'resetSettings',
+    });
   });
 
   it('hands the endpoint credential to the session only when the command carries one', async () => {
     await applyCommand({ type: 'ollama', url: 'http://box:11434' });
-    await applyCommand({ type: 'ollama', url: 'http://box:11434', authorization: 'Bearer t' });
-    await applyCommand({ type: 'ollama', url: 'http://box:11434', authorization: '' });
+    await applyCommand({
+      type: 'ollama',
+      url: 'http://box:11434',
+      authorization: 'Bearer t',
+    });
+    await applyCommand({
+      type: 'ollama',
+      url: 'http://box:11434',
+      authorization: '',
+    });
 
     expect(calls).toEqual([
       'setOllamaUrl:http://box:11434:-',
@@ -390,7 +514,9 @@ describe('parseHistoryQuery', () => {
   });
 
   it('treats an empty filter as no filter, which is what a cleared select sends', () => {
-    expect(parseHistoryQuery(new URLSearchParams('mode=&outcome=&limit=&before='))).toEqual({
+    expect(
+      parseHistoryQuery(new URLSearchParams('mode=&outcome=&limit=&before=')),
+    ).toEqual({
       query: {},
     });
   });
@@ -406,15 +532,27 @@ describe('parseHistoryQuery', () => {
         query: { mode },
       });
     }
-    for (const outcome of ['description', 'no-result', 'empty', 'deduped', 'error']) {
-      expect(parseHistoryQuery(new URLSearchParams(`outcome=${outcome}`))).toEqual({
+    for (const outcome of [
+      'description',
+      'no-result',
+      'empty',
+      'deduped',
+      'error',
+    ]) {
+      expect(
+        parseHistoryQuery(new URLSearchParams(`outcome=${outcome}`)),
+      ).toEqual({
         query: { outcome },
       });
     }
   });
 
   it('rejects a typo instead of answering with an empty list', () => {
-    for (const q of ['mode=teleport', 'outcome=failed', 'outcome=Description']) {
+    for (const q of [
+      'mode=teleport',
+      'outcome=failed',
+      'outcome=Description',
+    ]) {
       const res = parseHistoryQuery(new URLSearchParams(q));
       expect('error' in res).toBe(true);
     }
@@ -450,7 +588,17 @@ describe('parseId', () => {
   });
 
   it('rejects anything that is not a row id, so the route answers 400 not 500', () => {
-    for (const raw of ['0', '-1', 'abc', '', '1.5', 'NaN', '1e999', ' 2 ', '2x']) {
+    for (const raw of [
+      '0',
+      '-1',
+      'abc',
+      '',
+      '1.5',
+      'NaN',
+      '1e999',
+      ' 2 ',
+      '2x',
+    ]) {
       expect(parseId(raw)).toBeNull();
     }
   });

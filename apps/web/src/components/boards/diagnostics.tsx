@@ -18,11 +18,18 @@ import { useHud } from '../use-hud';
 export function DiagnosticsBoard() {
   const hud = useHud();
   const runtime = hud.runtime;
-  const link = hud.connected ? 'live' : hud.state ? 'reconnecting' : 'no server yet';
+  const link = hud.connected
+    ? 'live'
+    : hud.state
+      ? 'reconnecting'
+      : 'no server yet';
 
   return (
     <AppShell hud={hud}>
-      <HealthPanel health={hud.health} onRecheck={hud.recheckHealth} />
+      <HealthPanel
+        health={hud.health}
+        onRecheck={hud.recheckHealth}
+      />
 
       <Section
         title="Counters"
@@ -46,9 +53,18 @@ export function DiagnosticsBoard() {
             label="Source"
             value={runtime ? `${runtime.sourceKind} · ${runtime.device}` : '—'}
           />
-          <Stat label="Where" value={runtime?.ollamaUrl ?? '—'} />
-          <Stat label="Model" value={runtime?.model ?? '—'} />
-          <Stat label="Every" value={runtime ? `${runtime.intervalSec} s` : '—'} />
+          <Stat
+            label="Where"
+            value={runtime?.ollamaUrl ?? '—'}
+          />
+          <Stat
+            label="Model"
+            value={runtime?.model ?? '—'}
+          />
+          <Stat
+            label="Every"
+            value={runtime ? `${runtime.intervalSec} s` : '—'}
+          />
           <Stat
             label="Hazard scan"
             value={
@@ -59,21 +75,39 @@ export function DiagnosticsBoard() {
                 : '—'
             }
           />
-          <Stat label="Repeats" value={runtime ? (runtime.dedup ? 'silenced' : 'spoken') : '—'} />
+          <Stat
+            label="Repeats"
+            value={runtime ? (runtime.dedup ? 'silenced' : 'spoken') : '—'}
+          />
           <Stat
             label="Arabic vowels"
-            value={runtime ? (runtime.tashkeel ? runtime.tashkeelEngine : 'off') : '—'}
+            value={
+              runtime
+                ? runtime.tashkeel
+                  ? runtime.tashkeelEngine
+                  : 'off'
+                : '—'
+            }
           />
           <Stat
             label="Record"
-            value={runtime ? (runtime.recording ? `on, last ${runtime.historyLimit}` : 'off') : '—'}
+            value={
+              runtime
+                ? runtime.recording
+                  ? `on, last ${runtime.historyLimit}`
+                  : 'off'
+                : '—'
+            }
           />
-          <Stat label="Spoken by default" value={runtime ? (runtime.speak ? 'yes' : 'no') : '—'} />
+          <Stat
+            label="Spoken by default"
+            value={runtime ? (runtime.speak ? 'yes' : 'no') : '—'}
+          />
         </div>
         <p className="mb-0 mt-4 text-[0.78rem] text-muted">
-          Source, model and address are changed on Setup · the pace and repeats on Modes · the voice
-          and Arabic vowels on Voice · the record on Record · what a new browser does by default on
-          Voice.
+          Source, model and address are changed on Setup · the pace and repeats
+          on Modes · the voice and Arabic vowels on Voice · the record on Record
+          · what a new browser does by default on Voice.
         </p>
       </Section>
 
@@ -90,8 +124,8 @@ export function DiagnosticsBoard() {
           </KeyRow>
           <KeyRow keys={['m']}>Turn this tab’s voice on or off.</KeyRow>
           <KeyRow keys={['tab']}>
-            Move to the next control. The mode buttons choose a mode here; in the terminal the same
-            key cycles it.
+            Move to the next control. The mode buttons choose a mode here; in
+            the terminal the same key cycles it.
           </KeyRow>
         </ul>
       </Section>

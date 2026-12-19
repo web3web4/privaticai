@@ -16,11 +16,14 @@ export interface SourcesFetchResult {
 export async function fetchSources(): Promise<SourcesFetchResult> {
   let res: Response;
   try {
-    res = await fetch('/api/sources', { headers: { accept: 'application/json' } });
+    res = await fetch('/api/sources', {
+      headers: { accept: 'application/json' },
+    });
   } catch {
     return { sources: null, error: 'Could not reach the server.' };
   }
-  const body = (await res.json().catch(() => null)) as (SourcesDto & { error?: string }) | null;
+  const body = (await res.json().catch(() => null)) as
+    (SourcesDto & { error?: string }) | null;
   if (!res.ok || !body || typeof body.sourceKind !== 'string') {
     return {
       sources: null,

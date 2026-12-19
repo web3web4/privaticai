@@ -18,8 +18,12 @@ import {
 
 describe('redactEndpoint', () => {
   it('keeps host and port', () => {
-    expect(redactEndpoint('http://192.168.1.9:11434')).toBe('192.168.1.9:11434');
-    expect(redactEndpoint('https://u:p@ai.example.com:8443/v1/x?y=1')).toBe('ai.example.com:8443');
+    expect(redactEndpoint('http://192.168.1.9:11434')).toBe(
+      '192.168.1.9:11434',
+    );
+    expect(redactEndpoint('https://u:p@ai.example.com:8443/v1/x?y=1')).toBe(
+      'ai.example.com:8443',
+    );
   });
 
   it('works on a bare host:port with no scheme', () => {
@@ -53,13 +57,17 @@ describe('authHeaders', () => {
   });
 
   it('sends a value that already names a scheme untouched', () => {
-    expect(authHeaders('Basic abc123')).toEqual({ authorization: 'Basic abc123' });
+    expect(authHeaders('Basic abc123')).toEqual({
+      authorization: 'Basic abc123',
+    });
   });
 });
 
 describe('httpError', () => {
   it('names the status and redacts a token in the body', async () => {
-    const res = new Response('failed: authorization: Bearer sk-secret', { status: 401 });
+    const res = new Response('failed: authorization: Bearer sk-secret', {
+      status: 401,
+    });
     const err = await httpError(res);
     expect(err.message).toContain('Ollama 401');
     expect(err.message).toContain('[redacted]');
@@ -74,7 +82,14 @@ describe('httpError', () => {
 
 describe('isPrivateNetworkAddress', () => {
   it('accepts the addresses that stay on this machine or this network', () => {
-    for (const host of ['localhost', 'box.local', '127.0.0.1', '::1', '10.1.2.3', '192.168.0.9']) {
+    for (const host of [
+      'localhost',
+      'box.local',
+      '127.0.0.1',
+      '::1',
+      '10.1.2.3',
+      '192.168.0.9',
+    ]) {
       expect(isPrivateNetworkAddress(host)).toBe(true);
     }
   });

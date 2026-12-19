@@ -44,7 +44,10 @@ import {
   type LogRecord,
   type TashkeelEngine,
 } from '@web3web4/privatic-core';
-import type { ConversationTurn, ModelInfo } from '@web3web4/privatic-core/types';
+import type {
+  ConversationTurn,
+  ModelInfo,
+} from '@web3web4/privatic-core/types';
 import {
   DEFAULT_LIST_LIMIT,
   defaultHistoryPath,
@@ -129,7 +132,8 @@ const DISPLAY_QUALITY = 70;
 function makeThumbnailSink(onFrame: (frame: FrameJpeg) => void) {
   return async (frame: Frame): Promise<void> => {
     const webp = await encodeWebp(frame.jpeg, DISPLAY_WIDTH, DISPLAY_QUALITY);
-    if (webp) onFrame({ seq: frame.seq, capturedAt: frame.capturedAt, jpeg: webp });
+    if (webp)
+      onFrame({ seq: frame.seq, capturedAt: frame.capturedAt, jpeg: webp });
   };
 }
 
@@ -234,7 +238,9 @@ function visionConfig(live: LiveConfig): OllamaConfig {
     numPredict: 64,
     // A `-thinking` model is given room to think and is then cut off before
     // the answer begins.
-    thinkingReserve: isReasoningModel(live.model) ? THINKING_RESERVE_TOKENS : undefined,
+    thinkingReserve: isReasoningModel(live.model)
+      ? THINKING_RESERVE_TOKENS
+      : undefined,
     thinkingBudget: 0,
     keepAlive: '5m',
   };
@@ -443,11 +449,17 @@ export class WebSession {
     try {
       loaded = await store.load();
     } catch (err) {
-      this.pushLog('warn', `settings: could not read ${store.path}: ${this.reason(err)}`);
+      this.pushLog(
+        'warn',
+        `settings: could not read ${store.path}: ${this.reason(err)}`,
+      );
       return;
     }
     for (const key of loaded.invalid) {
-      this.pushLog('warn', `settings: the stored ${key} is not a valid value, so it was ignored`);
+      this.pushLog(
+        'warn',
+        `settings: the stored ${key} is not a valid value, so it was ignored`,
+      );
     }
     this.applyStored(loaded.values);
   }
@@ -467,7 +479,10 @@ export class WebSession {
       if (WEB_SOURCE_KINDS.includes(kind as WebSourceKind)) {
         live.sourceKind = kind as WebSourceKind;
       } else {
-        this.pushLog('warn', `settings: this build has no ${kind} source, so it was ignored`);
+        this.pushLog(
+          'warn',
+          `settings: this build has no ${kind} source, so it was ignored`,
+        );
       }
     }
     if (values.device !== undefined) live.device = values.device;
@@ -485,13 +500,19 @@ export class WebSession {
     const tashkeel = storedBool(values.tashkeel);
     if (tashkeel !== undefined) live.tashkeel = tashkeel;
     if (values.tashkeelModel) live.tashkeelModel = values.tashkeelModel;
-    if (isTashkeelEngine(values.tashkeelEngine)) live.tashkeelEngine = values.tashkeelEngine;
+    if (isTashkeelEngine(values.tashkeelEngine))
+      live.tashkeelEngine = values.tashkeelEngine;
     const recording = storedBool(values.recording);
     if (recording !== undefined) live.recording = recording;
-    if (values.historyLimit !== undefined) live.historyLimit = Number(values.historyLimit);
+    if (values.historyLimit !== undefined)
+      live.historyLimit = Number(values.historyLimit);
     if (values.mode) {
       if (isAssistMode(values.mode)) this.mode = values.mode;
-      else this.pushLog('warn', `settings: there is no ${values.mode} mode, so it was ignored`);
+      else
+        this.pushLog(
+          'warn',
+          `settings: there is no ${values.mode} mode, so it was ignored`,
+        );
     }
     if (values.question !== undefined) this.question = values.question;
     if (values.language) {
@@ -510,7 +531,8 @@ export class WebSession {
       if (talkOn !== undefined) live.talkOn = talkOn;
     }
     if (values.talkMyLanguage) {
-      if (isSpokenLanguage(values.talkMyLanguage)) live.talkMy = values.talkMyLanguage;
+      if (isSpokenLanguage(values.talkMyLanguage))
+        live.talkMy = values.talkMyLanguage;
       else
         this.pushLog(
           'warn',
@@ -518,7 +540,8 @@ export class WebSession {
         );
     }
     if (values.talkTheirLanguage) {
-      if (isSpokenLanguage(values.talkTheirLanguage)) live.talkTheir = values.talkTheirLanguage;
+      if (isSpokenLanguage(values.talkTheirLanguage))
+        live.talkTheir = values.talkTheirLanguage;
       else
         this.pushLog(
           'warn',
@@ -572,7 +595,9 @@ export class WebSession {
   async resetSettings(): Promise<void> {
     const store = await this.openSettingsStore();
     if (!store)
-      throw new RefusedError('the settings file is not in use, so there is nothing to reset');
+      throw new RefusedError(
+        'the settings file is not in use, so there is nothing to reset',
+      );
     await this.settingsWrite.catch(() => undefined);
     await store.clear();
     this.applyEnvDefaults();
@@ -606,7 +631,10 @@ export class WebSession {
     await this.ensureSettings();
     this.visionCfg = visionConfig(this.live);
 
-    this.source = await this.openSourceOrDemo(this.live.sourceKind, this.device);
+    this.source = await this.openSourceOrDemo(
+      this.live.sourceKind,
+      this.device,
+    );
     const source = this.source;
 
     await this.openRecord();
@@ -630,9 +658,7 @@ export class WebSession {
     // Every analysis is recorded. The store must never block or fail the
     // assistive loop, so the shared forwarder writes in the background and
     // reports the first failure only.
-    if (this.history) {
-      this.forwardAll = forwardAnalyses(this.history, (message) => this.pushLog('warn', message));
-    }
+    if (this.history) this.attachRecorder();
     this.relay(engine);
 
     this.engine = engine;
@@ -673,7 +699,11 @@ export class WebSession {
       this.broadcast({ type: 'discarded', discarded: info });
     });
     engine.on('error', (err, frameSeq) => {
-      this.broadcast({ type: 'log', level: 'error', text: `frame ${frameSeq}: ${err.message}` });
+      this.broadcast({
+        type: 'log',
+        level: 'error',
+        text: `frame ${frameSeq}: ${err.message}`,
+      });
       this.broadcast({ type: 'stats', stats: this.stats() });
     });
     engine.on('vision-unsupported', (model) => {
@@ -703,7 +733,10 @@ export class WebSession {
    * source has been stopped. A source that starts but never delivers is stopped
    * again, so a stalled ffmpeg does not stay holding the camera.
    */
-  private async openSource(kind: WebSourceKind, device: string): Promise<FrameSource> {
+  private async openSource(
+    kind: WebSourceKind,
+    device: string,
+  ): Promise<FrameSource> {
     const intervalSec = Math.max(1, this.live.intervalSec);
     const source: FrameSource =
       kind === 'file'
@@ -720,7 +753,9 @@ export class WebSession {
     const first = await source.waitForFirstFrame(FIRST_FRAME_TIMEOUT_MS);
     if (!first) {
       await source.stop().catch(() => undefined);
-      const why = source.lastErrorMessage ? ` Last error: ${source.lastErrorMessage}` : '';
+      const why = source.lastErrorMessage
+        ? ` Last error: ${source.lastErrorMessage}`
+        : '';
       throw new Error(
         `No frames arrived from ${source.id}. Check the camera index and the OS camera permission.${why}`,
       );
@@ -733,14 +768,20 @@ export class WebSession {
    * warning instead of a dead session. The web app is also the demo, and a
    * visitor whose camera is busy or unauthorised still needs a picture.
    */
-  private async openSourceOrDemo(kind: WebSourceKind, device: string): Promise<FrameSource> {
+  private async openSourceOrDemo(
+    kind: WebSourceKind,
+    device: string,
+  ): Promise<FrameSource> {
     if (kind === 'demo') return this.openSource('demo', device);
     try {
       return await this.openSource(kind, device);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.warn(`${kind} source failed: ${message}`);
-      this.pushLog('warn', `${kind} source failed: ${message} Showing demo frames instead.`);
+      this.pushLog(
+        'warn',
+        `${kind} source failed: ${message} Showing demo frames instead.`,
+      );
       return this.openSource('demo', device);
     }
   }
@@ -753,7 +794,9 @@ export class WebSession {
       encodeDisplay: (jpeg) => encodeWebp(jpeg, DISPLAY_WIDTH, DISPLAY_QUALITY),
     });
     if ('failure' in opened) {
-      log.warn(`recording is on but the store stayed closed: ${opened.failure.reason}`);
+      log.warn(
+        `recording is on but the store stayed closed: ${opened.failure.reason}`,
+      );
       this.pushLog('warn', `Recording disabled: ${opened.failure.reason}`);
       return null;
     }
@@ -806,7 +849,9 @@ export class WebSession {
     if (this.logsForwarded) return;
     this.logsForwarded = true;
     setLogSink((record: LogRecord) => {
-      const text = record.args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+      const text = record.args
+        .map((a) => (a instanceof Error ? a.message : String(a)))
+        .join(' ');
       const line = `[${record.ns}] ${text}`;
       if (record.level === 'error') console.error(line);
       else if (record.level === 'warn') console.warn(line);
@@ -855,7 +900,8 @@ export class WebSession {
     const s = this.engine?.stats;
     return {
       running: this.running && Boolean(this.engine),
-      source: this.source?.id ?? `${this.settings.sourceKind} ${SOURCE_PENDING}`,
+      source:
+        this.source?.id ?? `${this.settings.sourceKind} ${SOURCE_PENDING}`,
       sourceError: this.source?.lastErrorMessage ?? null,
       analyses: s?.analyses ?? 0,
       descriptions: s?.descriptions ?? 0,
@@ -921,7 +967,10 @@ export class WebSession {
   async sources(): Promise<SourcesDto> {
     await this.ready();
     const runtime = this.runtime();
-    const [devices, models] = await Promise.all([this.listDevices(), this.listModels()]);
+    const [devices, models] = await Promise.all([
+      this.listDevices(),
+      this.listModels(),
+    ]);
     return {
       sourceKind: runtime.sourceKind,
       device: runtime.device,
@@ -937,21 +986,39 @@ export class WebSession {
     };
   }
 
-  private async listDevices(): Promise<{ devices: DeviceDto[]; error: string | null }> {
+  private async listDevices(): Promise<{
+    devices: DeviceDto[];
+    error: string | null;
+  }> {
     try {
       const bin = await findFfmpeg();
       const devices = await listVideoDevices(bin);
-      return { devices: devices.map((d) => ({ index: d.index, name: d.name })), error: null };
+      return {
+        devices: devices.map((d) => ({ index: d.index, name: d.name })),
+        error: null,
+      };
     } catch (err) {
-      return { devices: [], error: err instanceof Error ? err.message : String(err) };
+      return {
+        devices: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
-  private async listModels(): Promise<{ models: ModelInfo[]; error: string | null }> {
+  private async listModels(): Promise<{
+    models: ModelInfo[];
+    error: string | null;
+  }> {
     try {
-      return { models: await new OllamaVision(this.visionCfg).listModels(), error: null };
+      return {
+        models: await new OllamaVision(this.visionCfg).listModels(),
+        error: null,
+      };
     } catch (err) {
-      return { models: [], error: err instanceof Error ? err.message : String(err) };
+      return {
+        models: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
@@ -970,11 +1037,17 @@ export class WebSession {
    * whether a turn happened, because the sentences travel as an event and a page
    * must never hear the same exchange twice.
    */
-  async talkTurn(input: { audio?: Buffer; text?: string }): Promise<TalkResult> {
+  async talkTurn(input: {
+    audio?: Buffer;
+    text?: string;
+  }): Promise<TalkResult> {
     if (this.turnBusy) return { state: 'busy' };
     const conversation = this.conversationFor();
     if (!conversation) {
-      return { state: 'refused', reason: this.talkRefusal() ?? 'the conversation is off' };
+      return {
+        state: 'refused',
+        reason: this.talkRefusal() ?? 'the conversation is off',
+      };
     }
 
     // The browser records Opus or AAC; the speech model is measured on 16 kHz
@@ -983,7 +1056,10 @@ export class WebSession {
     if (input.audio) {
       const ffmpeg = await this.ffmpegPath();
       if (!ffmpeg) {
-        return { state: 'refused', reason: 'this machine has no ffmpeg to read a recording with' };
+        return {
+          state: 'refused',
+          reason: 'this machine has no ffmpeg to read a recording with',
+        };
       }
       try {
         audio = (await decodeToWav16kMono(input.audio, ffmpeg)).wav;
@@ -1008,7 +1084,10 @@ export class WebSession {
       return { state: 'turn', turn: this.lastTurn };
     }
     if (this.talkEvents.silent > before.silent) return { state: 'silent' };
-    return { state: 'failed', reason: this.lastTalkError || 'the models did not answer' };
+    return {
+      state: 'failed',
+      reason: this.lastTalkError || 'the models did not answer',
+    };
   }
 
   /** The newest exchange, or null before the first. A late page starts from this. */
@@ -1026,7 +1105,9 @@ export class WebSession {
    * nothing is being kept: that is not an empty conversation, and a page that
    * showed an empty list would say nobody said anything.
    */
-  async listTurns(query: TurnQuery): Promise<{ turns: ConversationTurn[]; total: number } | null> {
+  async listTurns(
+    query: TurnQuery,
+  ): Promise<{ turns: ConversationTurn[]; total: number } | null> {
     const store = await this.openRecord();
     if (!store) return null;
     const { rows, total } = store.listTurns(query);
@@ -1043,7 +1124,9 @@ export class WebSession {
    */
   async setTalk(on: boolean): Promise<void> {
     if (!this.settings.talk) {
-      throw new RefusedError('the conversation is switched off on this server (PRIVATIC_TALK=0)');
+      throw new RefusedError(
+        'the conversation is switched off on this server (PRIVATIC_TALK=0)',
+      );
     }
     if (on === this.live.talkOn) return;
     this.live.talkOn = on;
@@ -1053,7 +1136,8 @@ export class WebSession {
 
   /** The two languages, kept as the pair they are. */
   async setTalkPair(my: SpokenLanguage, their: SpokenLanguage): Promise<void> {
-    if (my === their) throw new RefusedError('a conversation needs two different languages');
+    if (my === their)
+      throw new RefusedError('a conversation needs two different languages');
     if (my === this.live.talkMy && their === this.live.talkTheir) return;
     this.live.talkMy = my;
     this.live.talkTheir = their;
@@ -1068,8 +1152,13 @@ export class WebSession {
   async setTalkModels(speechModel: string, textModel: string): Promise<void> {
     const speech = speechModel.trim();
     const text = textModel.trim();
-    if (!speech || !text) throw new RefusedError('a conversation needs a model for each half');
-    if (speech === this.live.talkSpeechModel && text === this.live.talkTextModel) return;
+    if (!speech || !text)
+      throw new RefusedError('a conversation needs a model for each half');
+    if (
+      speech === this.live.talkSpeechModel &&
+      text === this.live.talkTextModel
+    )
+      return;
     this.live.talkSpeechModel = speech;
     this.live.talkTextModel = text;
     await Promise.all([
@@ -1094,16 +1183,20 @@ export class WebSession {
    */
   async clearTurns(): Promise<{ count: number }> {
     const store = await this.openRecord();
-    if (!store) throw new RefusedError('recording is off, so there is nothing to erase');
+    if (!store)
+      throw new RefusedError('recording is off, so there is nothing to erase');
     const erased = store.clearTurns();
-    if (!erased.ok) throw new Error(erased.error ?? 'the turns could not be erased');
+    if (!erased.ok)
+      throw new Error(erased.error ?? 'the turns could not be erased');
     return { count: erased.removed };
   }
 
   /** Why no turn can be taken right now, in the words a page shows, or null. */
   private talkRefusal(): string | null {
-    if (!this.settings.talk) return 'the conversation is switched off on this server';
-    if (!this.live.talkOn) return 'the conversation is switched off on this page';
+    if (!this.settings.talk)
+      return 'the conversation is switched off on this server';
+    if (!this.live.talkOn)
+      return 'the conversation is switched off on this page';
     if (this.live.talkMy === this.live.talkTheir) {
       return 'both languages are the same — choose two different ones';
     }
@@ -1129,7 +1222,8 @@ export class WebSession {
       timeoutMs: TALK_TIMEOUT_MS,
     };
     const key = JSON.stringify(settings);
-    if (this.conversation && this.conversationKey === key) return this.conversation;
+    if (this.conversation && this.conversationKey === key)
+      return this.conversation;
 
     const conversation = new Conversation({
       speech: new OllamaTranscriber({
@@ -1202,7 +1296,10 @@ export class WebSession {
     const store = await this.openRecord();
     if (!store) return null;
     const limit = Math.max(1, Math.min(500, query.limit ?? DEFAULT_LIST_LIMIT));
-    const [rows, total] = await Promise.all([store.list(query), store.total(query)]);
+    const [rows, total] = await Promise.all([
+      store.list(query),
+      store.total(query),
+    ]);
     const full = rows.length >= limit && rows.length > 0;
     return {
       entries: rows.map(toEntryDto),
@@ -1220,7 +1317,9 @@ export class WebSession {
   }
 
   /** Picture of a stored analysis, small copy preferred. */
-  async historyImage(id: number): Promise<{ body: Buffer; mime: string } | null> {
+  async historyImage(
+    id: number,
+  ): Promise<{ body: Buffer; mime: string } | null> {
     const store = await this.openRecord();
     return store ? store.image(id) : null;
   }
@@ -1399,7 +1498,10 @@ export class WebSession {
     engine.setSource(next);
     if (old) await old.stop().catch(() => undefined);
     log.info(`source -> ${next.id}`);
-    await Promise.all([this.persist('sourceKind', kind), this.persist('device', this.live.device)]);
+    await Promise.all([
+      this.persist('sourceKind', kind),
+      this.persist('device', this.live.device),
+    ]);
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -1523,11 +1625,7 @@ export class WebSession {
     if (this.history) {
       await this.closeRecord();
       const store = await this.openRecord();
-      if (store && !this.forwardAll) {
-        this.forwardAll = forwardAnalyses(store, (message) => this.pushLog('warn', message));
-        const engine = this.engine;
-        if (engine) engine.on('analysis', (record) => this.forwardAll?.(record));
-      }
+      if (store) this.attachRecorder();
     }
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });
@@ -1577,13 +1675,26 @@ export class WebSession {
       return;
     }
     const store = await this.openRecord();
-    if (store && !this.forwardAll) {
-      this.forwardAll = forwardAnalyses(store, (message) => this.pushLog('warn', message));
-      const engine = this.engine;
-      if (engine) engine.on('analysis', (record) => this.forwardAll?.(record));
-    }
+    if (store) this.attachRecorder();
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * Point the record writer at the open file.
+   *
+   * `relay()` subscribes to `analysis` exactly once, for the life of the engine,
+   * and calls whatever forwarder is standing at that moment. So a file opened
+   * later — recording switched on, or the limit changed — only needs a
+   * forwarder, never a second subscription: a second one writes every frame
+   * twice into the same file.
+   */
+  private attachRecorder(): void {
+    const store = this.history;
+    if (!store) return;
+    this.forwardAll = forwardAnalyses(store, (message) =>
+      this.pushLog('warn', message),
+    );
   }
 
   /** Flush and close the record file without ending the session. */
@@ -1595,7 +1706,9 @@ export class WebSession {
     this.forwardAll = null;
     this.storedCount = null;
     if (!store) return;
-    await (forwarder ? forwarder.flush() : this.storeRefresh).catch(() => undefined);
+    await (forwarder ? forwarder.flush() : this.storeRefresh).catch(
+      () => undefined,
+    );
     await this.storeRefresh.catch(() => undefined);
     store.close();
     log.info('recording stopped');
@@ -1607,7 +1720,8 @@ export class WebSession {
    */
   async clearRecord(): Promise<void> {
     const store = await this.openRecord();
-    if (!store) throw new RefusedError('recording is off, so there is nothing to clear');
+    if (!store)
+      throw new RefusedError('recording is off, so there is nothing to clear');
     await store.clear();
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });

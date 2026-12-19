@@ -32,7 +32,12 @@ const TERMINAL = {
 type Controller = ReturnType<typeof createRemoteController>;
 
 /** One press, as a page sees it: two letters a millisecond apart, then both let go. */
-function press(c: Controller, at: number, codes: readonly string[], release = true): RemoteResult {
+function press(
+  c: Controller,
+  at: number,
+  codes: readonly string[],
+  release = true,
+): RemoteResult {
   let last: RemoteResult = { type: 'none' };
   for (const [i, code] of codes.entries()) {
     last = c.feed({ code, kind: 'press', at: at + i });
@@ -45,11 +50,14 @@ function press(c: Controller, at: number, codes: readonly string[], release = tr
 
 function outcome(result: RemoteResult): RemoteCommand | string {
   if (result.type !== 'accepted') {
-    const decided = result.type === 'ignored' ? result.decision.outcome : undefined;
+    const decided =
+      result.type === 'ignored' ? result.decision.outcome : undefined;
     return decided && !decided.accepted ? decided.reason : result.type;
   }
   const { command } = result.accepted;
-  return command.action === 'mode' ? { action: 'mode', mode: command.mode } : command;
+  return command.action === 'mode'
+    ? { action: 'mode', mode: command.mode }
+    : command;
 }
 
 describe('every button of the shipped keyboard map', () => {
@@ -70,7 +78,10 @@ describe('every button of the shipped keyboard map', () => {
         [1_000, [first, second]],
         [5_000, [second, first]],
       ] as const) {
-        const controller = createRemoteController({ profile: KEYS, capabilities: BROWSER });
+        const controller = createRemoteController({
+          profile: KEYS,
+          capabilities: BROWSER,
+        });
         expect(outcome(press(controller, at, codes))).toEqual(want);
         // One press is one decision: the releases and the wait after it owe nothing.
         expect(controller.tick(at + 9_000)).toEqual([]);
@@ -87,20 +98,38 @@ describe('every button of the shipped keyboard map', () => {
   });
 
   it('opens the microphone from either letter order, and refuses it where nothing can record', () => {
-    const page = createRemoteController({ profile: KEYS, capabilities: BROWSER });
-    expect(outcome(press(page, 0, ['KeyO', 'KeyG']))).toEqual({ action: 'listen' });
+    const page = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
+    expect(outcome(press(page, 0, ['KeyO', 'KeyG']))).toEqual({
+      action: 'listen',
+    });
     // The same button in the other order, because the firmware decides which letter a
     // press sends and nobody outside the device knows that order.
-    const other = createRemoteController({ profile: KEYS, capabilities: BROWSER });
-    expect(outcome(press(other, 0, ['KeyG', 'KeyO']))).toEqual({ action: 'listen' });
+    const other = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
+    expect(outcome(press(other, 0, ['KeyG', 'KeyO']))).toEqual({
+      action: 'listen',
+    });
     // The terminal reads a sentence through the page, so the button is refused with a
     // reason there rather than doing nothing at all.
-    const terminal = createRemoteController({ profile: KEYS, capabilities: TERMINAL });
-    expect(outcome(press(terminal, 0, ['KeyO', 'KeyG']))).toBe('command-unavailable');
+    const terminal = createRemoteController({
+      profile: KEYS,
+      capabilities: TERMINAL,
+    });
+    expect(outcome(press(terminal, 0, ['KeyO', 'KeyG']))).toBe(
+      'command-unavailable',
+    );
   });
 
   it('takes a half press as a half press, rather than running a page shortcut', () => {
-    const controller = createRemoteController({ profile: KEYS, capabilities: BROWSER });
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
     // W is the letter a person presses first; the map line names the button by its
     // partner, E.
     expect(press(controller, 0, ['KeyW'], false).type).toBe('pending');
@@ -117,9 +146,14 @@ describe('every button of the shipped keyboard map', () => {
 
 describe('the two buttons whose meaning follows the app', () => {
   it('holds a sentence on one press and gives it back on the next', () => {
-    const controller = createRemoteController({ profile: KEYS, capabilities: BROWSER });
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
     controller.setState({ speech: 'idle', running: true });
-    expect(outcome(press(controller, 0, ['KeyV', 'KeyL']))).toEqual({ action: 'describe' });
+    expect(outcome(press(controller, 0, ['KeyV', 'KeyL']))).toEqual({
+      action: 'describe',
+    });
 
     controller.setState({ speech: 'speaking' });
     expect(outcome(press(controller, 4_000, ['KeyL', 'KeyV']))).toEqual({
@@ -133,10 +167,15 @@ describe('the two buttons whose meaning follows the app', () => {
   });
 
   it('says the last sentence again when that button is held', () => {
-    const controller = createRemoteController({ profile: KEYS, capabilities: BROWSER });
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
     controller.setState({ speech: 'idle', running: true });
     controller.feed({ code: 'KeyV', kind: 'press', at: 0 });
-    expect(outcome(controller.feed({ code: 'KeyL', kind: 'press', at: 1_000 }))).toEqual({
+    expect(
+      outcome(controller.feed({ code: 'KeyL', kind: 'press', at: 1_000 })),
+    ).toEqual({
       action: 'repeat-last',
     });
     controller.feed({ code: 'KeyL', kind: 'release', at: 1_400 });
@@ -144,34 +183,50 @@ describe('the two buttons whose meaning follows the app', () => {
   });
 
   it('starts a stopped app and holds a running one', () => {
-    const controller = createRemoteController({ profile: KEYS, capabilities: BROWSER });
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: BROWSER,
+    });
     controller.setState({ speech: 'idle', running: false });
-    expect(outcome(press(controller, 0, ['KeyJ', 'KeyN']))).toEqual({ action: 'run' });
+    expect(outcome(press(controller, 0, ['KeyJ', 'KeyN']))).toEqual({
+      action: 'run',
+    });
 
     controller.setState({ running: true });
-    expect(outcome(press(controller, 4_000, ['KeyN', 'KeyJ']))).toEqual({ action: 'pause' });
+    expect(outcome(press(controller, 4_000, ['KeyN', 'KeyJ']))).toEqual({
+      action: 'pause',
+    });
   });
 
   it('gives a terminal the same answers as a page, with no release to help', () => {
     // A terminal never sees a letter let go, so a held press would be out of reach —
     // except that a paired button measures its own hold between its two letters.
-    const controller = createRemoteController({ profile: KEYS, capabilities: TERMINAL });
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: TERMINAL,
+    });
     controller.setState({ speech: 'idle', running: true });
     expect(outcome(press(controller, 0, ['KeyE', 'KeyW'], false))).toEqual({
       action: 'mode',
       mode: 'find',
     });
-    expect(outcome(press(controller, 5_000, ['KeyN', 'KeyJ'], false))).toEqual({ action: 'pause' });
+    expect(outcome(press(controller, 5_000, ['KeyN', 'KeyJ'], false))).toEqual({
+      action: 'pause',
+    });
 
     controller.setState({ speech: 'idle' });
     controller.feed({ code: 'KeyL', kind: 'press', at: 10_000 });
-    expect(outcome(controller.feed({ code: 'KeyV', kind: 'press', at: 11_000 }))).toEqual({
+    expect(
+      outcome(controller.feed({ code: 'KeyV', kind: 'press', at: 11_000 })),
+    ).toEqual({
       action: 'repeat-last',
     });
     // The same held press while a sentence is in the air is the emergency end of it.
     controller.setState({ speech: 'speaking' });
     controller.feed({ code: 'KeyL', kind: 'press', at: 20_000 });
-    expect(outcome(controller.feed({ code: 'KeyV', kind: 'press', at: 21_000 }))).toEqual({
+    expect(
+      outcome(controller.feed({ code: 'KeyV', kind: 'press', at: 21_000 })),
+    ).toEqual({
       action: 'stop',
     });
     expect(controller.tick(30_000)).toEqual([]);

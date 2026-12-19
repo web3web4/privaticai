@@ -701,7 +701,10 @@ dependency (S4).
 **What stays out, and why.** Supabase and Vercel are not rejected: they are the
 org's account, database and deployment layers, and the product has no account,
 no cloud database and no deployment — the requirements forbid a network
-dependency in the shipped path. The analysis record (D32) is a local file, not a
+dependency in the shipped path. The rule binds that path, not the org stack
+itself: a hosted web service built on this engine may use Supabase, Next.js and
+Vercel, while the local path stays offline-capable and the library dependency
+counts (S4) stay untouched. The analysis record (D32) is a local file, not a
 service: `node:sqlite` in-process, nothing to deploy and nothing to log into. Playwright (e2e) needs a deployed target, so it has nothing to
 drive; the current surface is covered by vitest plus manual curl checks. Husky
 pre-commit hooks are optional in the org standard, and CI enforces the same

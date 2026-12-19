@@ -10,7 +10,8 @@ import { describe, it, expect } from 'vitest';
 import { decodeTerminalKeys, flushTerminalKeys } from '../src/terminal-keys.js';
 
 /** Codes in the order a chunk produced them. */
-const codes = (chunk: string): string[] => decodeTerminalKeys(chunk, 0).keys.map((k) => k.code);
+const codes = (chunk: string): string[] =>
+  decodeTerminalKeys(chunk, 0).keys.map((k) => k.code);
 
 /** The code and exact bytes of the first key in a chunk. */
 function first(chunk: string): { code: string; text: string; raw: string } {
@@ -41,7 +42,13 @@ describe('decodeTerminalKeys: plain keys', () => {
 
   it('takes every key out of one read, in order', () => {
     // A burst lands in a single chunk: the settle window needs all of them.
-    expect(codes('g\r\x1b[A m')).toEqual(['KeyG', 'Enter', 'ArrowUp', 'Space', 'KeyM']);
+    expect(codes('g\r\x1b[A m')).toEqual([
+      'KeyG',
+      'Enter',
+      'ArrowUp',
+      'Space',
+      'KeyM',
+    ]);
   });
 });
 
@@ -49,7 +56,11 @@ describe('decodeTerminalKeys: escape sequences', () => {
   it('names arrows from both spellings a device sends', () => {
     expect(first('\x1b[A').code).toBe('ArrowUp'); // CSI, what a terminal writes
     expect(first('\x1bOA').code).toBe('ArrowUp'); // SS3, what many dongles send
-    expect(codes('\x1b[B\x1b[C\x1b[D')).toEqual(['ArrowDown', 'ArrowRight', 'ArrowLeft']);
+    expect(codes('\x1b[B\x1b[C\x1b[D')).toEqual([
+      'ArrowDown',
+      'ArrowRight',
+      'ArrowLeft',
+    ]);
   });
 
   it('names Home, End and Shift+Tab', () => {
@@ -77,7 +88,9 @@ describe('decodeTerminalKeys: escape sequences', () => {
     expect(partial.keys).toEqual([]);
     expect(partial.rest).toBe('\x1b');
     expect(partial.restDeadlineMs).toBeGreaterThan(0);
-    expect(flushTerminalKeys(partial.rest, 0).map((k) => k.code)).toEqual(['Escape']);
+    expect(flushTerminalKeys(partial.rest, 0).map((k) => k.code)).toEqual([
+      'Escape',
+    ]);
   });
 
   it('hands back a sequence split across two reads and finishes it on the next', () => {

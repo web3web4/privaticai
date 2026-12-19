@@ -139,7 +139,9 @@ export function useHud() {
   useEffect(() => () => stopSpeaking(), []);
 
   const notice = useCallback((text: string) => {
-    setNotices((prev) => [...prev.filter((p) => p !== text), text].slice(-MAX_NOTICES));
+    setNotices((prev) =>
+      [...prev.filter((p) => p !== text), text].slice(-MAX_NOTICES),
+    );
   }, []);
 
   useEffect(() => {
@@ -181,10 +183,17 @@ export function useHud() {
           // A sentence from a later frame is the last word on the refused one; the
           // replacement the repair spoke for that same frame is not.
           setDiscarded((current) =>
-            spokenRetiresDiscarded(current, event.caption.frameSeq) ? null : current,
+            spokenRetiresDiscarded(current, event.caption.frameSeq)
+              ? null
+              : current,
           );
           lastSpokenRef.current = event.caption.text;
-          speak(event.caption.text, event.caption.priority, speechRef.current, languageRef.current);
+          speak(
+            event.caption.text,
+            event.caption.priority,
+            speechRef.current,
+            languageRef.current,
+          );
           break;
         case 'frame':
           setFrameSeq(event.seq);
@@ -204,17 +213,22 @@ export function useHud() {
           break;
         case 'mode':
           setState((prev) =>
-            prev ? { ...prev, mode: event.mode, question: event.question } : prev,
+            prev
+              ? { ...prev, mode: event.mode, question: event.question }
+              : prev,
           );
           break;
         case 'language':
-          setState((prev) => (prev ? { ...prev, language: event.language } : prev));
+          setState((prev) =>
+            prev ? { ...prev, language: event.language } : prev,
+          );
           break;
         case 'health':
           setHealth(event.health);
           break;
         case 'log':
-          if (event.level === 'error' || event.level === 'warn') notice(event.text);
+          if (event.level === 'error' || event.level === 'warn')
+            notice(event.text);
           break;
         case 'turn':
           // The sentences of an exchange arrive here and nowhere else, so a second
@@ -224,7 +238,12 @@ export function useHud() {
           for (const line of turnSpeech(event.turn, speakTheirsRef.current)) {
             // The saved voice was chosen for one language; an exchange has two, so
             // the voice for these lines is picked per line instead.
-            speak(line.text, 'normal', { ...speechRef.current, voice: '' }, line.language);
+            speak(
+              line.text,
+              'normal',
+              { ...speechRef.current, voice: '' },
+              line.language,
+            );
           }
           break;
       }
@@ -250,7 +269,9 @@ export function useHud() {
           body: JSON.stringify(command),
         });
         if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { error?: string } | null;
+          const body = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
           notice(body?.error ?? `Command failed (HTTP ${res.status}).`);
         } else {
           setNotices([]);
@@ -296,8 +317,14 @@ export function useHud() {
     [send],
   );
 
-  const setRunning = useCallback((run: boolean) => void send({ type: 'run', run }), [send]);
-  const recheckHealth = useCallback(() => void send({ type: 'health' }), [send]);
+  const setRunning = useCallback(
+    (run: boolean) => void send({ type: 'run', run }),
+    [send],
+  );
+  const recheckHealth = useCallback(
+    () => void send({ type: 'health' }),
+    [send],
+  );
 
   /**
    * Runtime settings the page may change while the server runs.
@@ -308,14 +335,18 @@ export function useHud() {
    * and `send()` surfaces the reason as a notice.
    */
   const setSource = useCallback(
-    (kind: WebSourceKind, device = '') => void send({ type: 'source', kind, device }),
+    (kind: WebSourceKind, device = '') =>
+      void send({ type: 'source', kind, device }),
     [send],
   );
   const setIntervalSec = useCallback(
     (intervalSec: number) => void send({ type: 'interval', intervalSec }),
     [send],
   );
-  const setModel = useCallback((model: string) => void send({ type: 'model', model }), [send]);
+  const setModel = useCallback(
+    (model: string) => void send({ type: 'model', model }),
+    [send],
+  );
   const setTashkeelModel = useCallback(
     (model: string) => void send({ type: 'tashkeelModel', model }),
     [send],
@@ -336,7 +367,8 @@ export function useHud() {
     (url: string, authorization?: string) => {
       const normalized = normalizeEndpoint(url);
       if (!normalized) return;
-      const token = authorization === undefined ? endpointToken : authorization.trim();
+      const token =
+        authorization === undefined ? endpointToken : authorization.trim();
       writeStoredConnection(window.sessionStorage, {
         url: normalized,
         authorization: token || undefined,
@@ -351,18 +383,37 @@ export function useHud() {
     },
     [endpointToken, send],
   );
-  const setHazard = useCallback((every: number) => void send({ type: 'hazard', every }), [send]);
-  const setDedup = useCallback((on: boolean) => void send({ type: 'dedup', on }), [send]);
-  const setRecord = useCallback((on: boolean) => void send({ type: 'record', on }), [send]);
-  const clearRecord = useCallback(() => void send({ type: 'clearRecord' }), [send]);
-  const setTashkeel = useCallback((on: boolean) => void send({ type: 'tashkeel', on }), [send]);
+  const setHazard = useCallback(
+    (every: number) => void send({ type: 'hazard', every }),
+    [send],
+  );
+  const setDedup = useCallback(
+    (on: boolean) => void send({ type: 'dedup', on }),
+    [send],
+  );
+  const setRecord = useCallback(
+    (on: boolean) => void send({ type: 'record', on }),
+    [send],
+  );
+  const clearRecord = useCallback(
+    () => void send({ type: 'clearRecord' }),
+    [send],
+  );
+  const setTashkeel = useCallback(
+    (on: boolean) => void send({ type: 'tashkeel', on }),
+    [send],
+  );
   const setHistoryLimit = useCallback(
     (rows: number) => void send({ type: 'historyLimit', rows }),
     [send],
   );
-  const setTalk = useCallback((on: boolean) => void send({ type: 'talk', on }), [send]);
+  const setTalk = useCallback(
+    (on: boolean) => void send({ type: 'talk', on }),
+    [send],
+  );
   const setTalkPair = useCallback(
-    (my: SpokenLanguage, their: SpokenLanguage) => void send({ type: 'talkPair', my, their }),
+    (my: SpokenLanguage, their: SpokenLanguage) =>
+      void send({ type: 'talkPair', my, their }),
     [send],
   );
   const setTalkModels = useCallback(
@@ -380,7 +431,10 @@ export function useHud() {
     setLastTurn(null);
     void send({ type: 'clearTurns' });
   }, [send]);
-  const resetStoredSettings = useCallback(() => void send({ type: 'resetSettings' }), [send]);
+  const resetStoredSettings = useCallback(
+    () => void send({ type: 'resetSettings' }),
+    [send],
+  );
 
   // The server starts from its own env; a connection saved in this tab is the
   // user's later choice, so it wins. Pushed up once on the first snapshot, and
@@ -389,13 +443,20 @@ export function useHud() {
   useEffect(() => {
     if (connectionRestored.current || serverEndpoint === undefined) return;
     connectionRestored.current = true;
-    const stored = readStoredConnection(window.sessionStorage, window.location.origin);
+    const stored = readStoredConnection(
+      window.sessionStorage,
+      window.location.origin,
+    );
     if (!stored) return;
     setEndpointToken(stored.authorization ?? '');
     // Sent even when the address already matches: after a reload the server
     // has no credential, and the address alone does not say so.
     if (stored.url !== serverEndpoint || stored.authorization) {
-      void send({ type: 'ollama', url: stored.url, authorization: stored.authorization });
+      void send({
+        type: 'ollama',
+        url: stored.url,
+        authorization: stored.authorization,
+      });
     }
   }, [serverEndpoint, send]);
 
@@ -455,7 +516,8 @@ export function useHud() {
   );
   const language = state?.language ?? 'en';
   const languageRtl =
-    state?.languages.some((option) => option.code === language && option.rtl) ?? false;
+    state?.languages.some((option) => option.code === language && option.rtl) ??
+    false;
 
   /**
    * The microphone, held here rather than on the conversation page: the ring's
@@ -553,7 +615,15 @@ export function useHud() {
           break;
       }
     },
-    [describeNow, repeatLast, toggleMute, setRunning, cycleMode, stepModeBack, setMode],
+    [
+      describeNow,
+      repeatLast,
+      toggleMute,
+      setRunning,
+      cycleMode,
+      stepModeBack,
+      setMode,
+    ],
   );
 
   /**

@@ -97,7 +97,9 @@ interface Pair {
  * A controller for one input surface: one host feeds it, in order, on its own
  * clock.
  */
-export function createRemoteController(options: RemoteControllerOptions): RemoteController {
+export function createRemoteController(
+  options: RemoteControllerOptions,
+): RemoteController {
   const tuning: RemoteTuning = { ...DEFAULT_TUNING, ...options.tuning };
   /** One wait per code: the second press of a code is part of the first. */
   const waits = new Map<string, Wait>();
@@ -107,9 +109,12 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
   let lastFired: { code: string; at: number } | undefined;
   let state: RemoteAppState = { ...INITIAL_APP_STATE, ...options.state };
 
-  const isDirection = (code: string): boolean => options.profile.directions.includes(code);
-  const bindingFor = (code: string): RemoteBinding | undefined => options.profile.keys[code];
-  const closeTogether = (a: number, b: number): boolean => Math.abs(a - b) <= tuning.settleMs;
+  const isDirection = (code: string): boolean =>
+    options.profile.directions.includes(code);
+  const bindingFor = (code: string): RemoteBinding | undefined =>
+    options.profile.keys[code];
+  const closeTogether = (a: number, b: number): boolean =>
+    Math.abs(a - b) <= tuning.settleMs;
   /** A burst that never stops is a held key; this is where patience ends. */
   const holdCeiling = tuning.settleMs * 5;
 
@@ -128,7 +133,8 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
     const [first, second] = control.codes;
     if (!first || !second) continue;
     const partner = control.code === first ? second : first;
-    for (const code of control.codes) pairs.set(code, { control: control.code, partner });
+    for (const code of control.codes)
+      pairs.set(code, { control: control.code, partner });
   }
 
   /**
@@ -189,14 +195,23 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
    * terminal has no way to record a sentence, and a page only gains one when the
    * browser hands it out.
    */
-  function decide(code: string, command: RemoteCommand, first: number, at: number): Finished {
+  function decide(
+    code: string,
+    command: RemoteCommand,
+    first: number,
+    at: number,
+  ): Finished {
     const runCommand = resolveCommand(command, state, options.capabilities);
     if (!available(runCommand)) return ignore(code, at, 'command-unavailable');
     const cue: RemoteCue = cueFor(runCommand);
     lastFired = { code, at };
     return {
       type: 'accepted',
-      decision: { code, at, outcome: { accepted: true, command: runCommand, cue } },
+      decision: {
+        code,
+        at,
+        outcome: { accepted: true, command: runCommand, cue },
+      },
       accepted: { command: runCommand, cue, waitMs: at - first },
     };
   }
@@ -204,7 +219,10 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
   /** What this host cannot do, whatever the map binds. */
   function available(command: RemoteRunCommand): boolean {
     if (command.action === 'quit') return options.capabilities.quit;
-    if (command.action === 'speech-pause' || command.action === 'speech-resume') {
+    if (
+      command.action === 'speech-pause' ||
+      command.action === 'speech-resume'
+    ) {
       return options.capabilities.speechPause;
     }
     if (command.action === 'listen' || command.action === 'send') {
@@ -218,11 +236,18 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
     at: number,
     reason: IgnoreReason,
   ): { type: 'ignored'; decision: RemoteDecision } {
-    return { type: 'ignored', decision: { code, at, outcome: { accepted: false, reason } } };
+    return {
+      type: 'ignored',
+      decision: { code, at, outcome: { accepted: false, reason } },
+    };
   }
 
   function pending(wait: Wait, at: number): RemoteResult {
-    return { type: 'pending', code: wait.code, retryInMs: Math.max(0, wait.deadline - at) };
+    return {
+      type: 'pending',
+      code: wait.code,
+      retryInMs: Math.max(0, wait.deadline - at),
+    };
   }
 
   function start(wait: Wait, at: number): RemoteResult {
@@ -282,8 +307,14 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
 
     waits.delete(wait.code);
 
-    if (lastFired && isDirection(lastFired.code) && closeTogether(lastFired.at, wait.first)) {
-      const reason: IgnoreReason = areOpposite(lastFired.code, wait.code) ? 'jitter' : 'diagonal';
+    if (
+      lastFired &&
+      isDirection(lastFired.code) &&
+      closeTogether(lastFired.at, wait.first)
+    ) {
+      const reason: IgnoreReason = areOpposite(lastFired.code, wait.code)
+        ? 'jitter'
+        : 'diagonal';
       return [ignore(wait.code, at, reason).decision];
     }
 
@@ -341,7 +372,8 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
     if (wait.kind !== 'hold') return { type: 'none' };
     const binding = bindingFor(code);
     waits.delete(code);
-    const command = at - wait.first >= tuning.longPressMs ? binding?.long : binding?.single;
+    const command =
+      at - wait.first >= tuning.longPressMs ? binding?.long : binding?.single;
     if (!command) return ignore(code, at, 'nothing-pending');
     return decide(code, command, wait.first, at);
   }
@@ -353,7 +385,8 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
       if (code === '') return ignore('', at, 'unsupported');
 
       if (input.kind === 'release') {
-        if (!options.capabilities.release) return ignore(code, at, 'unsupported');
+        if (!options.capabilities.release)
+          return ignore(code, at, 'unsupported');
         // The coming-up of either half of a paired button says nothing the pair does
         // not already know, and it is not a release of a control by itself.
         if (pairs.has(code)) return { type: 'none' };
@@ -379,12 +412,28 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
       if (existing) return refresh(existing, at);
 
       if (isDirection(code)) {
-        return start({ code, kind: 'direction', first: at, deadline: at + tuning.settleMs }, at);
+        return start(
+          {
+            code,
+            kind: 'direction',
+            first: at,
+            deadline: at + tuning.settleMs,
+          },
+          at,
+        );
       }
 
       if (options.capabilities.release) {
         if (binding.long) {
-          return start({ code, kind: 'hold', first: at, deadline: at + tuning.longPressMs }, at);
+          return start(
+            {
+              code,
+              kind: 'hold',
+              first: at,
+              deadline: at + tuning.longPressMs,
+            },
+            at,
+          );
         }
         if (!binding.single) return ignore(code, at, 'no-binding');
         return decide(code, binding.single, at, at);
@@ -395,7 +444,10 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
       if (binding.long && !binding.single) {
         return ignore(code, at, 'long-press-unavailable');
       }
-      return start({ code, kind: 'burst', first: at, deadline: at + tuning.settleMs }, at);
+      return start(
+        { code, kind: 'burst', first: at, deadline: at + tuning.settleMs },
+        at,
+      );
     },
 
     tick(at: number): RemoteDecision[] {
@@ -411,7 +463,10 @@ export function createRemoteController(options: RemoteControllerOptions): Remote
     },
 
     get pending(): RemotePending[] {
-      return [...waits.values()].map((wait) => ({ code: wait.code, at: wait.deadline }));
+      return [...waits.values()].map((wait) => ({
+        code: wait.code,
+        at: wait.deadline,
+      }));
     },
 
     get state(): RemoteAppState {

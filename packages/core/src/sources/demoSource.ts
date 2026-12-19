@@ -31,17 +31,29 @@ class Canvas {
     this.data[i + 1] = g;
     this.data[i + 2] = b;
   }
-  fillRect(x0: number, y0: number, w: number, h: number, rgb: [number, number, number]) {
+  fillRect(
+    x0: number,
+    y0: number,
+    w: number,
+    h: number,
+    rgb: [number, number, number],
+  ) {
     for (let y = Math.max(0, y0 | 0); y < Math.min(this.h, y0 + h); y++) {
       for (let x = Math.max(0, x0 | 0); x < Math.min(this.w, x0 + w); x++) {
         this.set(x, y, rgb[0], rgb[1], rgb[2]);
       }
     }
   }
-  fillCircle(cx: number, cy: number, rad: number, rgb: [number, number, number]) {
+  fillCircle(
+    cx: number,
+    cy: number,
+    rad: number,
+    rgb: [number, number, number],
+  ) {
     for (let y = cy - rad; y <= cy + rad; y++) {
       for (let x = cx - rad; x <= cx + rad; x++) {
-        if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad) this.set(x, y, rgb[0], rgb[1], rgb[2]);
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad)
+          this.set(x, y, rgb[0], rgb[1], rgb[2]);
       }
     }
   }
@@ -57,7 +69,10 @@ class Canvas {
       chunk('IDAT', deflateSync(raw, { level: 6 })),
       chunk('IEND', Buffer.alloc(0)),
     ];
-    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...chunks]);
+    return Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      ...chunks,
+    ]);
   }
 }
 
@@ -75,7 +90,10 @@ function chunk(type: string, body: Buffer): Buffer {
   out.writeUInt32BE(body.length, 0);
   out.write(type, 4, 'ascii');
   body.copy(out, 8);
-  out.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'ascii'), body])), 8 + body.length);
+  out.writeUInt32BE(
+    crc32(Buffer.concat([Buffer.from(type, 'ascii'), body])),
+    8 + body.length,
+  );
   return out;
 }
 
@@ -119,7 +137,13 @@ const SCENES: Scene[] = [
     name: 'doorway-ahead',
     draw: (cv) => {
       cv.fillRect(0, 0, cv.w, cv.h, [210, 205, 198]); // wall
-      cv.fillRect(cv.w * 0.38, cv.h * 0.12, cv.w * 0.26, cv.h * 0.88, [78, 54, 36]); // door
+      cv.fillRect(
+        cv.w * 0.38,
+        cv.h * 0.12,
+        cv.w * 0.26,
+        cv.h * 0.88,
+        [78, 54, 36],
+      ); // door
       cv.fillCircle(cv.w * 0.59, cv.h * 0.56, 12, [212, 180, 60]); // brass knob
       cv.fillRect(0, cv.h * 0.9, cv.w, cv.h * 0.1, [150, 145, 140]); // floor
     },
@@ -139,7 +163,13 @@ const SCENES: Scene[] = [
     draw: (cv) => {
       cv.fillRect(0, 0, cv.w, cv.h * 0.55, [224, 224, 224]); // wall
       cv.fillRect(0, cv.h * 0.55, cv.w, cv.h * 0.45, [158, 152, 148]); // floor
-      cv.fillRect(cv.w * 0.45, cv.h * 0.7, cv.w * 0.34, cv.h * 0.16, [188, 40, 40]); // red box hazard
+      cv.fillRect(
+        cv.w * 0.45,
+        cv.h * 0.7,
+        cv.w * 0.34,
+        cv.h * 0.16,
+        [188, 40, 40],
+      ); // red box hazard
       cv.fillRect(cv.w * 0.45, cv.h * 0.7, cv.w * 0.34, 8, [230, 120, 120]);
     },
   },
@@ -147,7 +177,13 @@ const SCENES: Scene[] = [
     name: 'sign-text',
     draw: (cv) => {
       cv.fillRect(0, 0, cv.w, cv.h, [240, 240, 240]);
-      cv.fillRect(cv.w * 0.2, cv.h * 0.3, cv.w * 0.6, cv.h * 0.3, [10, 90, 200]); // blue sign
+      cv.fillRect(
+        cv.w * 0.2,
+        cv.h * 0.3,
+        cv.w * 0.6,
+        cv.h * 0.3,
+        [10, 90, 200],
+      ); // blue sign
       cv.fillRect(cv.w * 0.24, cv.h * 0.38, cv.w * 0.52, 26, [255, 255, 255]); // text line 1
       cv.fillRect(cv.w * 0.24, cv.h * 0.46, cv.w * 0.34, 26, [255, 255, 255]); // text line 2
     },
@@ -172,7 +208,9 @@ export class DemoSource implements FrameSource {
 
   async start() {
     this.stopped = false;
-    log.info(`rendering ${SCENES.length} synthetic scenes every ${this.opts.intervalSec}s`);
+    log.info(
+      `rendering ${SCENES.length} synthetic scenes every ${this.opts.intervalSec}s`,
+    );
     this.tick();
   }
 

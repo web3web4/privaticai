@@ -39,7 +39,11 @@ import { helpText, parseFlags, type Config } from './config.js';
 import { resolveSpokenLanguage } from './language.js';
 import { installCliLogger } from './logger.js';
 import { directoryFrameSink } from './frames.js';
-import { clearHistoryDb, openHistoryStore, printHistoryList } from './history.js';
+import {
+  clearHistoryDb,
+  openHistoryStore,
+  printHistoryList,
+} from './history.js';
 import { clearSettingsDb, withStoredSettings } from './settings.js';
 import { Hud } from './ui/hud.js';
 import { installKeyboard } from './ui/keyboard.js';
@@ -112,7 +116,11 @@ async function main(): Promise<void> {
 
   if (cfg.listLanguages) {
     const voices = detectSpeechEngine()?.voices ?? [];
-    printLanguages(languageOptions(cfg.model, voices), cfg.model, defaultLanguage(voices) ?? 'en');
+    printLanguages(
+      languageOptions(cfg.model, voices),
+      cfg.model,
+      defaultLanguage(voices) ?? 'en',
+    );
     return;
   }
 
@@ -216,7 +224,9 @@ async function main(): Promise<void> {
     hud.said(d);
     remote.remember(d);
   });
-  engine.on('error', (err, frameSeq) => hud.fail(`frame ${frameSeq}: ${err.message}`));
+  engine.on('error', (err, frameSeq) =>
+    hud.fail(`frame ${frameSeq}: ${err.message}`),
+  );
   engine.on('silent', (info) => hud.silent(info));
   engine.on('discarded', (info) => hud.discarded(info));
   engine.on('vision-unsupported', (model) => {
@@ -235,7 +245,9 @@ async function main(): Promise<void> {
       remoteBanner.push(`  cues    ${cue.description}`);
     }
     if (cfg.remoteLog !== 'off') {
-      remoteBanner.push(`  keys    logging (${cfg.remoteLog}) — press a button to read its code`);
+      remoteBanner.push(
+        `  keys    logging (${cfg.remoteLog}) — press a button to read its code`,
+      );
     }
   }
   hud.banner([
@@ -248,21 +260,36 @@ async function main(): Promise<void> {
     `  mode    ${cfg.mode}`,
     `  keys    ${MODE_KEYS} mode · tab next · space now · m mute · q quit`,
     ...(history
-      ? ['', `  record  ${paint('green', 'on')} — ${history.path} (camera images are stored)`]
-      : ['', `  record  ${paint('dim', 'off')} — --record keeps every picture, prompt and answer`]),
+      ? [
+          '',
+          `  record  ${paint('green', 'on')} — ${history.path} (camera images are stored)`,
+        ]
+      : [
+          '',
+          `  record  ${paint('dim', 'off')} — --record keeps every picture, prompt and answer`,
+        ]),
     ...remoteBanner,
     ...(notice ? ['', `  ${paint('yellow', notice)}`] : []),
     '',
   ]);
 
-  hud.info(cfg.source === 'webcam' ? 'opening camera…' : `starting ${cfg.source} source…`);
+  hud.info(
+    cfg.source === 'webcam'
+      ? 'opening camera…'
+      : `starting ${cfg.source} source…`,
+  );
   await source.start();
   const first = await source.waitForFirstFrame(15_000);
   if (!first) {
-    hud.fail('No frames arrived. Check the camera index/URL and OS camera permission.');
-    if (source.lastErrorMessage) hud.info(`  last error: ${source.lastErrorMessage}`);
+    hud.fail(
+      'No frames arrived. Check the camera index/URL and OS camera permission.',
+    );
+    if (source.lastErrorMessage)
+      hud.info(`  last error: ${source.lastErrorMessage}`);
     if (process.platform === 'darwin') {
-      hud.info('  macOS: System Settings → Privacy & Security → Camera → allow your terminal app');
+      hud.info(
+        '  macOS: System Settings → Privacy & Security → Camera → allow your terminal app',
+      );
     }
     await source.stop();
     process.exit(1);
@@ -327,7 +354,10 @@ async function main(): Promise<void> {
 }
 
 /** Row count, once the writes already accepted have landed. */
-async function countStored(store: HistoryStore, flush: (() => Promise<void>) | null) {
+async function countStored(
+  store: HistoryStore,
+  flush: (() => Promise<void>) | null,
+) {
   await flush?.();
   return store.count().catch(() => 0);
 }
@@ -346,11 +376,16 @@ function engineOptions(cfg: Config, language: SpokenLanguage): EngineOptions {
     tashkeel: cfg.tashkeel,
     tashkeelEngine: cfg.tashkeelEngine,
     tashkeelModel: cfg.tashkeelModel,
-    frameSink: cfg.saveFramesDir ? directoryFrameSink(cfg.saveFramesDir) : undefined,
+    frameSink: cfg.saveFramesDir
+      ? directoryFrameSink(cfg.saveFramesDir)
+      : undefined,
   };
 }
 
-async function buildSource(cfg: Config, bin: Binaries | null): Promise<FrameSource> {
+async function buildSource(
+  cfg: Config,
+  bin: Binaries | null,
+): Promise<FrameSource> {
   const ffmpegPath = bin?.ffmpeg ?? 'ffmpeg';
   switch (cfg.source) {
     case 'demo':
@@ -381,15 +416,18 @@ function printLanguages(
   preferred: SpokenLanguage,
 ): void {
   const head = options.map(
-    (o) => `  ${o.code}  ${o.name}${o.nativeName === o.name ? '' : ` \u00b7 ${o.nativeName}`}`,
+    (o) =>
+      `  ${o.code}  ${o.name}${o.nativeName === o.name ? '' : ` \u00b7 ${o.nativeName}`}`,
   );
   const width = Math.max(...head.map((h) => stripAnsi(h).length));
   process.stdout.write('Spoken languages:\n');
   for (const [i, o] of options.entries()) {
     const notes: string[] = [];
-    if (!o.voice) notes.push('no voice installed \u2014 docs/SPEECH-LANGUAGES.md');
+    if (!o.voice)
+      notes.push('no voice installed \u2014 docs/SPEECH-LANGUAGES.md');
     if (!o.supports) notes.push(`${model} cannot answer in ${o.name}`);
-    else if (!o.known) notes.push(`${model} is untested here, and may answer in English`);
+    else if (!o.known)
+      notes.push(`${model} is untested here, and may answer in English`);
     if (o.code === preferred) notes.push('default here');
     const tail = notes.map((n, k) => (k === 0 ? '' : '; ') + n).join('');
     process.stdout.write(

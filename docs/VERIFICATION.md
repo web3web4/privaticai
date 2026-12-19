@@ -90,7 +90,10 @@ GET / 200                  the same tab asks for the document again
   {
     "type": "turbopack-message",
     "data": [
-      { "resource": { "path": "static/chunks/apps_web_1anvha4rlo79g._.js" }, "type": "restart" }
+      {
+        "resource": { "path": "static/chunks/apps_web_1anvha4rlo79g._.js" },
+        "type": "restart"
+      }
     ]
   }
   ```
@@ -211,7 +214,7 @@ client`. The production build keeps no message for the same mismatch — the onl
   hydrated one nine, so the header grows from one row to four and `div.app-body`
   drops 43 px. This is the "one-time load jump" the 2026-12-09 section left
   untouched. Reserving the status line's height is its own change; the finding is in
-  `task-plans/todo/scratch.md`.
+  `task-plans/todo/notes.md`.
 - **Quality gates, all green:** `pnpm typecheck` 10/10, `pnpm build` 6/6,
   `pnpm test` 1155 passed, `pnpm lint`, `pnpm format:check`, `pnpm lint:md` 0
   issues, `pnpm run once -- --demo --plain --mute` exit 0.

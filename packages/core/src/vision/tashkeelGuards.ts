@@ -102,7 +102,9 @@ export function isFaithful(raw: string, voweled: string): boolean {
   const wanted = words(raw);
   const given = words(voweled);
   if (wanted.length === 0 || given.length !== wanted.length) return false;
-  const kept = wanted.filter((w, i) => canonical(w) === canonical(given[i] ?? '')).length;
+  const kept = wanted.filter(
+    (w, i) => canonical(w) === canonical(given[i] ?? ''),
+  ).length;
   const marked = given.filter((w) => TASHKEEL_MARKS.test(wordBody(w))).length;
   return (
     kept * 2 >= wanted.length &&
@@ -133,7 +135,8 @@ export function wordNeedsTashkeel(word: string): boolean {
     const next = letters[i + 1]?.[1] ?? '';
     const nextMarks = letters[i + 1]?.[2] ?? '';
     if (ALEF.test(next)) return false;
-    if (LONG_VOWEL.test(letter) && (i >= last - 2 || ALEF.test(next))) return false;
+    if (LONG_VOWEL.test(letter) && (i >= last - 2 || ALEF.test(next)))
+      return false;
     // وَالنَّافِذَة: the article's lam is silent before the sun letter it
     // merges into, so the missing mark there is correct spelling. A doubled
     // lam of the root itself carries the shadda, not the letter after it.

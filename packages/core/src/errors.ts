@@ -7,7 +7,10 @@
  * chasing the wrong thing.
  */
 export function explainError(e: unknown): string {
-  const err = e as { message?: string; cause?: { message?: string; code?: string } };
+  const err = e as {
+    message?: string;
+    cause?: { message?: string; code?: string };
+  };
   const msg = err?.message ?? String(e);
   const detail =
     !/fetch failed|network error/i.test(msg) || !err.cause

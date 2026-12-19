@@ -16,9 +16,21 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { isReasoningModel, redactEndpoint, redactSecrets } from '../src/llm/endpoint.js';
-import { OllamaVision, PREFERRED_MODEL, type OllamaConfig } from '../src/vision/ollama.js';
-import { MODE_ORDER, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
+import {
+  isReasoningModel,
+  redactEndpoint,
+  redactSecrets,
+} from '../src/llm/endpoint.js';
+import {
+  OllamaVision,
+  PREFERRED_MODEL,
+  type OllamaConfig,
+} from '../src/vision/ollama.js';
+import {
+  MODE_ORDER,
+  resolvePrompt,
+  systemPrompt,
+} from '../src/vision/prompts.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
 /* ------------------------------------------------------------------------ *
@@ -46,7 +58,11 @@ interface GenerateRequest {
   stream?: boolean;
   think?: boolean;
   keep_alive?: string;
-  options?: { temperature?: number; num_predict?: number; thinking_budget?: number };
+  options?: {
+    temperature?: number;
+    num_predict?: number;
+    thinking_budget?: number;
+  };
 }
 
 class StubOllama {
@@ -66,7 +82,9 @@ class StubOllama {
 
   static async start(): Promise<StubOllama> {
     const stub = new StubOllama();
-    await new Promise<void>((resolve) => stub.server.listen(0, '127.0.0.1', () => resolve()));
+    await new Promise<void>((resolve) =>
+      stub.server.listen(0, '127.0.0.1', () => resolve()),
+    );
     return stub;
   }
 
@@ -107,7 +125,10 @@ class StubOllama {
       : (this.replies[0] ?? { body: { response: '' } });
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks).toString('utf8');
@@ -132,7 +153,10 @@ class StubOllama {
     if (reply.delayMs) await new Promise((r) => setTimeout(r, reply.delayMs));
 
     const status = reply.status ?? 200;
-    const body = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body ?? {});
+    const body =
+      typeof reply.body === 'string'
+        ? reply.body
+        : JSON.stringify(reply.body ?? {});
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(body);
   }
@@ -225,13 +249,22 @@ describe('request shape', () => {
 
   it('honours maxTokens for a single request', async () => {
     stub.answer('ok');
-    await client().describe({ system: 'sys', prompt: 'p', jpeg: JPEG, maxTokens: 12 });
+    await client().describe({
+      system: 'sys',
+      prompt: 'p',
+      jpeg: JPEG,
+      maxTokens: 12,
+    });
     expect(stub.lastGenerate().options?.num_predict).toBe(12 + DEFAULT_RESERVE);
   });
 
   it('passes through keepAlive, temperature and thinkingBudget overrides', async () => {
     stub.answer('ok');
-    await describeFrame({ keepAlive: '10m', temperature: 0.8, thinkingBudget: 40 });
+    await describeFrame({
+      keepAlive: '10m',
+      temperature: 0.8,
+      thinkingBudget: 40,
+    });
     const body = stub.lastGenerate();
     expect(body.keep_alive).toBe('10m');
     expect(body.options?.temperature).toBe(0.8);
@@ -296,7 +329,9 @@ describe('answer handling', () => {
   });
 
   it('keeps the answer clean when the model also emitted chain-of-thought', async () => {
-    stub.answer('A chair.', { thinking: 'I am considering the shape of the object...' });
+    stub.answer('A chair.', {
+      thinking: 'I am considering the shape of the object...',
+    });
     const result = await describeFrame();
     // Nothing the model thought may ever be spoken (DESIGN-DECISIONS D3/D4).
     expect(result.text).toBe('A chair.');
@@ -328,7 +363,9 @@ describe('reasoning overflow', () => {
 
     expect(result.text).toBe('A kettle on the stove.');
     expect(stub.generateCount).toBe(2);
-    const requests = stub.requests.filter((r) => r.url === '/api/generate').map((r) => r.body);
+    const requests = stub.requests
+      .filter((r) => r.url === '/api/generate')
+      .map((r) => r.body);
     expect(requests[0]?.options?.num_predict).toBe(64 + 256);
     expect(requests[1]?.options?.num_predict).toBe(64 + 512);
     // same turn, only the budget changed
@@ -354,9 +391,9 @@ describe('reasoning overflow', () => {
   it('skips the retry when there is no time left for it', async () => {
     // A timeout under the 8s retry floor leaves no room for a second request.
     stub.thinkingOnly();
-    await expect(describeFrame({ timeoutMs: 6_000, thinkingReserve: 256 })).rejects.toThrow(
-      /Raise --thinking-reserve/,
-    );
+    await expect(
+      describeFrame({ timeoutMs: 6_000, thinkingReserve: 256 }),
+    ).rejects.toThrow(/Raise --thinking-reserve/);
     expect(stub.generateCount).toBe(1);
   });
 });
@@ -371,7 +408,9 @@ describe('transport failures', () => {
       status: 400,
       body: 'Multimodal data provided, but the model does not support images',
     });
-    await expect(describeFrame()).rejects.toThrow(/Ollama 400: Multimodal data provided/);
+    await expect(describeFrame()).rejects.toThrow(
+      /Ollama 400: Multimodal data provided/,
+    );
   });
 
   it('truncates a huge error body', async () => {
@@ -386,9 +425,9 @@ describe('transport failures', () => {
   it('names the server when it cannot be reached', async () => {
     // Port 9 (discard) is never listening; nothing else is contacted.
     const dead = new OllamaVision(config({ baseUrl: 'http://127.0.0.1:9' }));
-    await expect(dead.describe({ system: 's', prompt: 'p', jpeg: JPEG })).rejects.toThrow(
-      /Ollama not reachable at 127\.0\.0\.1:9/,
-    );
+    await expect(
+      dead.describe({ system: 's', prompt: 'p', jpeg: JPEG }),
+    ).rejects.toThrow(/Ollama not reachable at 127\.0\.0\.1:9/);
   });
 
   it('reports its own timeout instead of an abort', async () => {
@@ -413,14 +452,20 @@ describe('transport failures', () => {
 
     expect(message).toMatch(/^Ollama timed out after 0\.\ds$/);
     expect(message).not.toBe('Ollama timed out after 0s');
-    expect(elapsedMs, 'must not round the deadline up to a one-second minimum').toBeLessThan(900);
+    expect(
+      elapsedMs,
+      'must not round the deadline up to a one-second minimum',
+    ).toBeLessThan(900);
   }, 10_000);
 
   it('stops retrying instead of overruning the deadline', async () => {
     // The thinking-retry only happens while at least 8s remain, so the retry
     // can never inherit a fresh full timeout; pin that contract so a future
     // change to the guard cannot silently allow a late second attempt.
-    stub.queue({ delayMs: 1_600, body: { response: '', thinking: 'hmm', done_reason: 'length' } });
+    stub.queue({
+      delayMs: 1_600,
+      body: { response: '', thinking: 'hmm', done_reason: 'length' },
+    });
     stub.queue({ hang: true });
     const started = Date.now();
     const message = await describeFrame({ timeoutMs: 2_000 }).then(
@@ -428,7 +473,10 @@ describe('transport failures', () => {
       (e: Error) => e.message,
     );
 
-    expect(stub.generateCount, 'no second attempt once the budget is nearly gone').toBe(1);
+    expect(
+      stub.generateCount,
+      'no second attempt once the budget is nearly gone',
+    ).toBe(1);
     expect(message).toMatch(/Raise --thinking-reserve/);
     expect(Date.now() - started).toBeLessThan(6_000);
   }, 15_000);
@@ -467,8 +515,14 @@ describe('listModels', () => {
     stub.queue({
       body: {
         models: [
-          { name: 'qwen3-vl:2b-instruct', capabilities: ['completion', 'vision'] },
-          { name: 'gemma4:e4b', capabilities: ['completion', 'vision', 'audio'] },
+          {
+            name: 'qwen3-vl:2b-instruct',
+            capabilities: ['completion', 'vision'],
+          },
+          {
+            name: 'gemma4:e4b',
+            capabilities: ['completion', 'vision', 'audio'],
+          },
           { name: 'aya-expanse:8b', capabilities: ['completion', 'tools'] },
         ],
       },
@@ -495,10 +549,15 @@ describe('listModels', () => {
   it('drops an entry without a name', async () => {
     stub.queue({
       body: {
-        models: [{ capabilities: ['vision'] }, { name: 'llava:7b', capabilities: ['vision'] }],
+        models: [
+          { capabilities: ['vision'] },
+          { name: 'llava:7b', capabilities: ['vision'] },
+        ],
       },
     });
-    expect(await client().listModels()).toEqual([{ name: 'llava:7b', vision: true, audio: false }]);
+    expect(await client().listModels()).toEqual([
+      { name: 'llava:7b', vision: true, audio: false },
+    ]);
   });
 
   it('fails loudly on an error status', async () => {
@@ -538,7 +597,9 @@ describe('OllamaVision', () => {
 
   it('names its server by host and port only', () => {
     expect(
-      new OllamaVision(config({ baseUrl: 'https://me:s3cret@box.lan:11434/ollama' })).endpoint,
+      new OllamaVision(
+        config({ baseUrl: 'https://me:s3cret@box.lan:11434/ollama' }),
+      ).endpoint,
     ).toBe('box.lan:11434');
   });
 
@@ -577,8 +638,12 @@ describe('OllamaVision', () => {
 
 describe('redactEndpoint', () => {
   it('keeps host and port and drops scheme, credentials and path', () => {
-    expect(redactEndpoint('http://192.168.1.9:11434')).toBe('192.168.1.9:11434');
-    expect(redactEndpoint('https://u:p@ai.example.com:8443/v1/x?y=1')).toBe('ai.example.com:8443');
+    expect(redactEndpoint('http://192.168.1.9:11434')).toBe(
+      '192.168.1.9:11434',
+    );
+    expect(redactEndpoint('https://u:p@ai.example.com:8443/v1/x?y=1')).toBe(
+      'ai.example.com:8443',
+    );
   });
 
   it('still strips credentials from a value that is not a valid URL', () => {

@@ -21,8 +21,14 @@ export function SetupBoard() {
 
   return (
     <AppShell hud={hud}>
-      <SourceCard hud={hud} sources={sources} />
-      <ModelCard hud={hud} sources={sources} />
+      <SourceCard
+        hud={hud}
+        sources={sources}
+      />
+      <ModelCard
+        hud={hud}
+        sources={sources}
+      />
       <MemoryCard hud={hud} />
 
       <Section
@@ -30,14 +36,16 @@ export function SetupBoard() {
         description="A value typed as a flag when the server was started, a value stored by these pages, and a value in the environment file — in that order."
       >
         <ul className="m-0 flex list-disc flex-col gap-2 pl-4 text-[0.85rem] text-muted">
-          <li>A flag the command line was started with wins over everything else.</li>
           <li>
-            Next, the value stored on this machine by these pages. It is written the first time a
-            control is used here.
+            A flag the command line was started with wins over everything else.
           </li>
           <li>
-            Last, the environment file the server was launched with. It is the starting point, not
-            the current answer.
+            Next, the value stored on this machine by these pages. It is written
+            the first time a control is used here.
+          </li>
+          <li>
+            Last, the environment file the server was launched with. It is the
+            starting point, not the current answer.
           </li>
         </ul>
         <Note>

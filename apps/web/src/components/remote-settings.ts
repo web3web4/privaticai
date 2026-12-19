@@ -28,7 +28,11 @@ export interface RemoteSettings {
   map: string;
 }
 
-export const DEFAULT_REMOTE: RemoteSettings = { profile: 'off', log: 'off', map: '' };
+export const DEFAULT_REMOTE: RemoteSettings = {
+  profile: 'off',
+  log: 'off',
+  map: '',
+};
 
 const STORE_KEY = 'privatic.remote';
 
@@ -38,7 +42,8 @@ export function loadRemoteSettings(): RemoteSettings {
   if (raw === null) return DEFAULT_REMOTE;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return DEFAULT_REMOTE;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return DEFAULT_REMOTE;
     const row = parsed as Partial<RemoteSettings>;
     return {
       profile: isRemoteProfileId(row.profile) ? row.profile : 'off',
@@ -91,10 +96,12 @@ export function onRemoteSettingsChanged(handler: () => void): () => void {
   const onStorage = (event: StorageEvent): void => {
     if (event.key === null || event.key === STORE_KEY) handler();
   };
-  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  if (typeof window !== 'undefined')
+    window.addEventListener('storage', onStorage);
   return () => {
     readers.delete(handler);
-    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+    if (typeof window !== 'undefined')
+      window.removeEventListener('storage', onStorage);
   };
 }
 

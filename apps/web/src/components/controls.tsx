@@ -47,7 +47,11 @@ export function DescribeButton({
   onDescribe: () => void;
 }) {
   return (
-    <button type="button" onClick={onDescribe} disabled={disabled}>
+    <button
+      type="button"
+      onClick={onDescribe}
+      disabled={disabled}
+    >
       Describe now
     </button>
   );
@@ -89,8 +93,14 @@ export function AskBox({ hud }: { hud: Hud }) {
   }
 
   return (
-    <form className="flex w-full items-center gap-2" onSubmit={submit}>
-      <label htmlFor="question" className="shrink-0 text-[0.85rem] font-[600]">
+    <form
+      className="flex w-full items-center gap-2"
+      onSubmit={submit}
+    >
+      <label
+        htmlFor="question"
+        className="shrink-0 text-[0.85rem] font-[600]"
+      >
         Ask
       </label>
       <input
@@ -101,7 +111,10 @@ export function AskBox({ hud }: { hud: Hud }) {
         placeholder={hud.state?.question ?? 'What is directly in front of me?'}
         onChange={(event) => setQuestion(event.target.value)}
       />
-      <button type="submit" disabled={!question.trim() || !hud.connected}>
+      <button
+        type="submit"
+        disabled={!question.trim() || !hud.connected}
+      >
         Ask
       </button>
     </form>
@@ -112,7 +125,10 @@ export function AskBox({ hud }: { hud: Hud }) {
 export function LanguagePicker({ hud }: { hud: Hud }) {
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor="language" className="text-[0.8rem] font-[600]">
+      <label
+        htmlFor="language"
+        className="text-[0.8rem] font-[600]"
+      >
         Spoken language
       </label>
       <select
@@ -120,22 +136,35 @@ export function LanguagePicker({ hud }: { hud: Hud }) {
         value={hud.language}
         disabled={!hud.connected}
         onChange={(event) => {
-          const chosen = hud.languageChoices.find((option) => option.code === event.target.value);
+          const chosen = hud.languageChoices.find(
+            (option) => option.code === event.target.value,
+          );
           if (chosen) hud.setLanguage(chosen.code);
         }}
       >
         {hud.languageChoices.map((option) => (
-          <option key={option.code} value={option.code} disabled={!option.supports}>
+          <option
+            key={option.code}
+            value={option.code}
+            disabled={!option.supports}
+          >
             {option.nativeName} ({option.name})
             {option.supports && !option.known ? ' — untested' : ''}
-            {option.supports && hud.speechSupported && !hud.speakable.has(option.code)
+            {option.supports &&
+            hud.speechSupported &&
+            !hud.speakable.has(option.code)
               ? ' — captions only'
               : ''}
           </option>
         ))}
       </select>
       <p className="m-0 text-[0.78rem] text-muted">
-        {languageNote(hud.languageChoices, hud.language, hud.speechSupported, hud.speakable)}
+        {languageNote(
+          hud.languageChoices,
+          hud.language,
+          hud.speechSupported,
+          hud.speakable,
+        )}
       </p>
     </div>
   );
@@ -155,7 +184,8 @@ function languageNote(
 ): string {
   const option = options.find((o) => o.code === current);
   if (!option) return '';
-  if (!option.supports) return `The selected model cannot answer in ${option.name}.`;
+  if (!option.supports)
+    return `The selected model cannot answer in ${option.name}.`;
   if (!option.known) {
     return `${option.name} is untested with this model — it may answer in English. See docs/SPEECH-LANGUAGES.md.`;
   }
@@ -174,8 +204,8 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
   if (!hud.speechSupported) {
     return (
       <p className="m-0 text-[0.85rem] text-muted">
-        This browser has no speech engine, so sentences appear as captions only. Everything else on
-        this page still works.
+        This browser has no speech engine, so sentences appear as captions only.
+        Everything else on this page still works.
       </p>
     );
   }
@@ -189,9 +219,13 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
           max={2}
           step={0.05}
           value={hud.speech.rate}
-          onChange={(event) => hud.updateSpeech({ rate: Number(event.target.value) })}
+          onChange={(event) =>
+            hud.updateSpeech({ rate: Number(event.target.value) })
+          }
         />
-        <span className="font-mono text-[0.8rem] text-muted">{hud.speech.rate.toFixed(2)}×</span>
+        <span className="font-mono text-[0.8rem] text-muted">
+          {hud.speech.rate.toFixed(2)}×
+        </span>
       </label>
       <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
         Pitch
@@ -201,9 +235,13 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
           max={1.8}
           step={0.05}
           value={hud.speech.pitch}
-          onChange={(event) => hud.updateSpeech({ pitch: Number(event.target.value) })}
+          onChange={(event) =>
+            hud.updateSpeech({ pitch: Number(event.target.value) })
+          }
         />
-        <span className="font-mono text-[0.8rem] text-muted">{hud.speech.pitch.toFixed(2)}</span>
+        <span className="font-mono text-[0.8rem] text-muted">
+          {hud.speech.pitch.toFixed(2)}
+        </span>
       </label>
       <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
         Voice
@@ -213,7 +251,10 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
         >
           <option value="">System default</option>
           {hud.voices.map((voice) => (
-            <option key={voice.name} value={voice.name}>
+            <option
+              key={voice.name}
+              value={voice.name}
+            >
               {voice.name} ({voice.lang})
             </option>
           ))}

@@ -21,5 +21,8 @@ export class RefusedError extends Error {
  * and mistaking one for a crash would tell the user the server broke.
  */
 export function isRefusal(err: unknown): err is RefusedError {
-  return (err instanceof RefusedError || err instanceof Error) && err.name === 'RefusedError';
+  return (
+    (err instanceof RefusedError || err instanceof Error) &&
+    err.name === 'RefusedError'
+  );
 }

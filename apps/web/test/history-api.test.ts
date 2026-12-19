@@ -49,7 +49,9 @@ afterEach(() => {
 describe('buildHistoryUrl', () => {
   it('sends no query at all when nothing was chosen', () => {
     expect(buildHistoryUrl()).toBe('/api/history');
-    expect(buildHistoryUrl({ mode: '', outcome: '', before: null })).toBe('/api/history');
+    expect(buildHistoryUrl({ mode: '', outcome: '', before: null })).toBe(
+      '/api/history',
+    );
   });
 
   it('keeps only the params that have a value', () => {
@@ -57,7 +59,9 @@ describe('buildHistoryUrl', () => {
     expect(buildHistoryUrl({ mode: 'hazard', outcome: 'error' })).toBe(
       '/api/history?mode=hazard&outcome=error',
     );
-    expect(buildHistoryUrl({ before: 41, limit: 20 })).toBe('/api/history?limit=20&before=41');
+    expect(buildHistoryUrl({ before: 41, limit: 20 })).toBe(
+      '/api/history?limit=20&before=41',
+    );
   });
 });
 
@@ -67,7 +71,12 @@ describe('fetchHistoryPage', () => {
       'fetch',
       vi.fn(async (url: string) => {
         requested.push(url);
-        return jsonResponse({ entries: [entry], total: 3, path: '/tmp/h.db', next: 4 });
+        return jsonResponse({
+          entries: [entry],
+          total: 3,
+          path: '/tmp/h.db',
+          next: 4,
+        });
       }),
     );
 
@@ -137,7 +146,11 @@ describe('fetchHistoryPage', () => {
 
 describe('fetchHistoryDetail', () => {
   it('returns the row with its verbatim prompts', async () => {
-    const detail = { ...entry, system: 'You are terse.', prompt: 'Describe the frame.' };
+    const detail = {
+      ...entry,
+      system: 'You are terse.',
+      prompt: 'Describe the frame.',
+    };
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -153,7 +166,9 @@ describe('fetchHistoryDetail', () => {
   it('returns the error text for an unknown row', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse({ error: 'No stored analysis with id 9.' }, 404)),
+      vi.fn(async () =>
+        jsonResponse({ error: 'No stored analysis with id 9.' }, 404),
+      ),
     );
     expect(await fetchHistoryDetail(9)).toBe('No stored analysis with id 9.');
   });

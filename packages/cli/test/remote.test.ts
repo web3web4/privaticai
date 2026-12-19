@@ -13,7 +13,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AssistMode, Description, Engine, Speech } from '@web3web4/privatic-core';
+import type {
+  AssistMode,
+  Description,
+  Engine,
+  Speech,
+} from '@web3web4/privatic-core';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
 import {
   parseRemoteMap,
@@ -21,7 +26,11 @@ import {
   type RemoteCapabilities,
   type RemoteProfile,
 } from '@web3web4/privatic-remote';
-import { createRemoteLayer, prepareRemote, TERMINAL_CAPABILITIES } from '../src/remote.js';
+import {
+  createRemoteLayer,
+  prepareRemote,
+  TERMINAL_CAPABILITIES,
+} from '../src/remote.js';
 import { decodeTerminalKeys, type TerminalKey } from '../src/terminal-keys.js';
 import type { Config } from '../src/config.js';
 import type { CuePlayer } from '../src/cue.js';
@@ -35,7 +44,10 @@ const KEYS = REMOTE_PROFILES['r1-keys'];
 
 /** One temp file per test id, so parallel runs cannot read each other's maps. */
 function mapFile(name: string, text: string): string {
-  const path = join(tmpdir(), `privatic-remote-test-${name}-${process.pid}.map`);
+  const path = join(
+    tmpdir(),
+    `privatic-remote-test-${name}-${process.pid}.map`,
+  );
   writeFileSync(path, text);
   return path;
 }
@@ -44,7 +56,8 @@ function mapFile(name: string, text: string): string {
 function key(chunk: string, kind: TerminalKey['kind'] = 'press'): TerminalKey {
   const decoded = decodeTerminalKeys(chunk, Date.now());
   const first = decoded.keys[0];
-  if (!first) throw new Error(`test input decoded to nothing: ${JSON.stringify(chunk)}`);
+  if (!first)
+    throw new Error(`test input decoded to nothing: ${JSON.stringify(chunk)}`);
   return { ...first, kind };
 }
 
@@ -141,7 +154,10 @@ function harness(
     },
   } as unknown as Speech;
 
-  const cue = { play: (name: string) => cues.push(name), close: () => {} } as unknown as CuePlayer;
+  const cue = {
+    play: (name: string) => cues.push(name),
+    close: () => {},
+  } as unknown as CuePlayer;
 
   const layer = createRemoteLayer({
     profile,
@@ -178,7 +194,11 @@ function harness(
 function written(text: string): RemoteProfile {
   const parsed = parseRemoteMap(text, { modes: MODE_ORDER });
   expect(parsed.errors).toEqual([]);
-  return { ...REMOTE_PROFILES.custom, directions: parsed.directions, keys: parsed.keys };
+  return {
+    ...REMOTE_PROFILES.custom,
+    directions: parsed.directions,
+    keys: parsed.keys,
+  };
 }
 
 const sentence: Description = {
@@ -206,7 +226,11 @@ describe('prepareRemote', () => {
     ({ remote: 'off', remoteMap: '', remoteLog: 'off', ...over }) as Config;
 
   it('has nothing to say when the remote is off', () => {
-    expect(prepareRemote(config({}))).toEqual({ profile: null, problems: [], notes: [] });
+    expect(prepareRemote(config({}))).toEqual({
+      profile: null,
+      problems: [],
+      notes: [],
+    });
   });
 
   it('says plainly that a shipped map has not been read off the device', () => {
@@ -219,7 +243,9 @@ describe('prepareRemote', () => {
   it('says nothing of the kind about the mode that has', () => {
     const setup = prepareRemote(config({ remote: 'r1-keys' }));
     expect(setup.profile?.id).toBe('r1-keys');
-    expect(setup.notes.join(' ')).not.toContain('has not been read off the device');
+    expect(setup.notes.join(' ')).not.toContain(
+      'has not been read off the device',
+    );
     // A paired button times its own hold between the two halves of one press, so a
     // terminal that never sees a release has nothing to warn about.
     expect(setup.notes.filter((n) => n.includes('held press'))).toEqual([]);
@@ -232,15 +258,20 @@ describe('prepareRemote', () => {
     expect(notes).toContain('the ring takes');
     expect(notes).toContain('Ctrl+C ends the run');
     // The stick mode binds no letter, so it says nothing of the kind.
-    expect(prepareRemote(config({ remote: 'r1-stick' })).notes.join(' ')).not.toContain(
-      'the ring takes',
-    );
+    expect(
+      prepareRemote(config({ remote: 'r1-stick' })).notes.join(' '),
+    ).not.toContain('the ring takes');
   });
 
   it('names the buttons a terminal cannot receive before the run starts', () => {
-    const path = mapFile('unreachable', 'MediaPlayPause  stop-or-describe\nKeyC  quit hold\n');
+    const path = mapFile(
+      'unreachable',
+      'MediaPlayPause  stop-or-describe\nKeyC  quit hold\n',
+    );
     try {
-      const setup = prepareRemote(config({ remote: 'custom', remoteMap: path }));
+      const setup = prepareRemote(
+        config({ remote: 'custom', remoteMap: path }),
+      );
       const notes = setup.notes.join(' ');
       expect(notes).toContain('MediaPlayPause');
       expect(notes).toContain('KeyC');
@@ -251,7 +282,10 @@ describe('prepareRemote', () => {
 
   it('refuses a mapping file that is not there, and says how to get one', () => {
     const setup = prepareRemote(
-      config({ remote: 'custom', remoteMap: join(tmpdir(), 'privatic-no-such-ring.map') }),
+      config({
+        remote: 'custom',
+        remoteMap: join(tmpdir(), 'privatic-no-such-ring.map'),
+      }),
     );
     expect(setup.profile).toBeNull();
     expect(setup.problems).toHaveLength(1);
@@ -262,7 +296,9 @@ describe('prepareRemote', () => {
   it('refuses a mapping file with a bad line and names the line', () => {
     const path = mapFile('bad', 'Enter describe\nNope nonsense\n');
     try {
-      const setup = prepareRemote(config({ remote: 'custom', remoteMap: path }));
+      const setup = prepareRemote(
+        config({ remote: 'custom', remoteMap: path }),
+      );
       expect(setup.profile).toBeNull();
       expect(setup.problems[0]).toContain('line 2');
     } finally {
@@ -273,7 +309,9 @@ describe('prepareRemote', () => {
   it('refuses a mapping file with no keys in it', () => {
     const path = mapFile('empty', '# my ring, still learning\n');
     try {
-      const setup = prepareRemote(config({ remote: 'custom', remoteMap: path }));
+      const setup = prepareRemote(
+        config({ remote: 'custom', remoteMap: path }),
+      );
       expect(setup.problems[0]).toContain('No key found');
     } finally {
       rmSync(path, { force: true });
@@ -286,9 +324,13 @@ describe('prepareRemote', () => {
       '# my ring\nF13   stop-or-describe\nKeyV  mute\narrow:up mode-next\n',
     );
     try {
-      const setup = prepareRemote(config({ remote: 'custom', remoteMap: path }));
+      const setup = prepareRemote(
+        config({ remote: 'custom', remoteMap: path }),
+      );
       expect(setup.problems).toEqual([]);
-      expect(setup.profile?.keys.F13?.single).toEqual({ action: 'stop-or-describe' });
+      expect(setup.profile?.keys.F13?.single).toEqual({
+        action: 'stop-or-describe',
+      });
       expect(setup.profile?.directions).toEqual(['ArrowUp']);
       expect(setup.notes[0]).toContain('Your own mapping');
     } finally {
@@ -512,7 +554,10 @@ describe('remote layer: the key logger', () => {
     const h = harness(STICK, 'all');
     h.layer.claim(key('\r'));
     vi.advanceTimersByTime(SETTLED);
-    expect(h.lines).toEqual(['remote  Enter press raw \\r', 'remote  Enter → describe now']);
+    expect(h.lines).toEqual([
+      'remote  Enter press raw \\r',
+      'remote  Enter → describe now',
+    ]);
   });
 
   it('at level press prints the command for a bound key and the code for any other', () => {
@@ -520,7 +565,10 @@ describe('remote layer: the key logger', () => {
     h.layer.claim(key('\r'));
     vi.advanceTimersByTime(SETTLED);
     h.layer.claim(key('g'));
-    expect(h.lines).toEqual(['remote  Enter → describe now', 'remote  G (KeyG) press raw g']);
+    expect(h.lines).toEqual([
+      'remote  Enter → describe now',
+      'remote  G (KeyG) press raw g',
+    ]);
   });
 
   it('off prints nothing at all', () => {

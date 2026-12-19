@@ -512,12 +512,19 @@ The web app has **no authentication** on purpose (PoC). The mitigation is that
 outbound beyond the configured Ollama URL. Do not expose it to a network until
 authentication and a per-user session exist. A microphone turns this from
 "someone can watch my camera page" into "someone can make my machine listen",
-so the route that takes a recording is same-origin-only and caps the body at
-2 MB. That guard sits in the route, not in `readJson()`, so the other mutating
-routes answer any origin: a page the person happens to have open can write to
-them (start the camera, change a model, erase the record). It cannot read the
-answer — no CORS headers — and the binding to `127.0.0.1` is what keeps the
-whole surface off the network.
+so both write routes — `/api/command` and `/api/talk` — are same-origin-only, and
+`/api/talk` caps the body at 2 MB. `sameOrigin()` (`server/http.ts`) compares the
+request's `Origin` with the address the request came to, and treats the loopback
+spellings `localhost`, `127.0.0.1` and `::1` as one host: the server is bound to
+`127.0.0.1`, so `req.url` always names that address even when the page was opened
+as `http://localhost:3000`. The port must still match, and a page with no `Origin`
+at all (the CLI, a health probe) is allowed. A foreign site cannot forge the
+header — `Origin` is a forbidden request header, and an opaque cross-origin
+request may not carry one — so only the address the browser was really loaded
+from ever passes. The rest of the routes answer any origin: a page the person
+happens to have open can write to them. It cannot read the answer — no CORS
+headers — and the binding to `127.0.0.1` is what keeps the whole surface off the
+network.
 
 ---
 

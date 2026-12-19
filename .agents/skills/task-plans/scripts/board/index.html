@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>task-plans</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/board.css">
+<script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header>
+  <h1>task-plans <span id="live" class="live" title="live: the board follows changes on disk"></span></h1>
+  <select id="repo" aria-label="repository" title="repository ( g )"></select>
+  <input type="search" id="q" placeholder="filter: text, slug, owner, category  ( / )" aria-label="filter">
+  <nav class="chips" id="cats" aria-label="category"></nav>
+  <nav class="chips" id="prios" aria-label="priority"></nav>
+  <button type="button" class="chip" id="only-blocked" aria-pressed="false">blocked or waiting</button>
+  <button type="button" id="clear" hidden>clear filters</button>
+  <span class="spacer"></span>
+  <button type="button" id="new" class="w primary" title="new card (n)">+ new card</button>
+  <button type="button" id="stats-btn" class="repo-only">stats</button>
+  <button type="button" id="validate" class="repo-only">validate</button>
+</header>
+<p class="meta counts" id="counts"></p>
+<main class="board" id="board"></main>
+<details id="logbox" class="repo-only"><summary>plans.mjs check</summary><pre id="log"></pre></details>
+<aside id="drawer" data-open="false" aria-label="card"><div id="dhead"></div><div id="dbody"></div></aside>
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form id="new-form">
+    <h2 id="new-title">New card</h2>
+    <label>summary <input id="n-summary" required maxlength="200" placeholder="one line: what the task is"></label>
+    <div class="grid">
+      <label>category <select id="n-category"></select></label>
+      <label>priority <select id="n-priority"></select></label>
+      <label id="n-status-row">column <select id="n-status"><option>todo</option><option>doing</option></select></label>
+      <label>slug <input id="n-slug" placeholder="from the summary" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+    </div>
+    <label>context <textarea id="n-context" rows="6" placeholder="why this task exists"></textarea></label>
+    <div class="row"><button class="primary">create</button><button type="button" id="new-cancel">cancel</button></div>
+  </form>
+</dialog>
+<dialog id="stats-dialog" aria-label="stats">
+  <h2>Flow</h2>
+  <div id="stats-body"></div>
+  <div class="row"><button type="button" id="stats-close" autofocus>close</button></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

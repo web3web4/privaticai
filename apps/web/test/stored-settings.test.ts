@@ -8,7 +8,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@web3web4/privatic-core';
-import { openSettings, type SettingsKey, type SettingsStore } from '@web3web4/privatic-settings';
+import {
+  openSettings,
+  type SettingsKey,
+  type SettingsStore,
+} from '@web3web4/privatic-settings';
 import { WebSession } from '../src/server/session.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,7 +42,10 @@ const saved = { ...process.env };
 let dir = '';
 let dbPath = '';
 
-function makeSession(): { session: WebSession; engine: ReturnType<typeof fakeEngine> } {
+function makeSession(): {
+  session: WebSession;
+  engine: ReturnType<typeof fakeEngine>;
+} {
   const session = new WebSession();
   const engine = fakeEngine();
   vi.spyOn(session, 'ensure').mockResolvedValue(engine as unknown as Engine);
@@ -75,7 +82,10 @@ async function rows(path: string): Promise<Record<string, string>> {
   return Object.fromEntries(all.map((row) => [row.key, row.value]));
 }
 
-async function writeRows(path: string, values: Array<[SettingsKey, string]>): Promise<void> {
+async function writeRows(
+  path: string,
+  values: Array<[SettingsKey, string]>,
+): Promise<void> {
   const opened = await openSettings({ path });
   if (!('store' in opened)) throw new Error(opened.failure.reason);
   for (const [key, value] of values) await opened.store.set(key, value);
@@ -246,7 +256,8 @@ describe('stored settings on change', () => {
     const { session } = makeSession();
     const lines = logs(session);
     await session.ready();
-    const store = (session as unknown as { settingsStore: SettingsStore }).settingsStore;
+    const store = (session as unknown as { settingsStore: SettingsStore })
+      .settingsStore;
     store.close();
 
     await session.setIntervalSec(6);

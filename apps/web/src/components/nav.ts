@@ -17,22 +17,42 @@ export interface NavSection {
 }
 
 export const NAV: readonly NavSection[] = [
-  { href: '/', label: 'Live', hint: 'The picture it is looking at and the sentence it said.' },
-  { href: '/modes', label: 'Modes', hint: 'What to look for, and how often the loop looks.' },
+  {
+    href: '/',
+    label: 'Live',
+    hint: 'The picture it is looking at and the sentence it said.',
+  },
+  {
+    href: '/modes',
+    label: 'Modes',
+    hint: 'What to look for, and how often the loop looks.',
+  },
   {
     href: '/talk',
     label: 'Talk',
     hint: 'One sentence in, the same sentence back in another language.',
     needs: 'talk',
   },
-  { href: '/voice', label: 'Voice', hint: 'How the sentence is spoken, in which language.' },
+  {
+    href: '/voice',
+    label: 'Voice',
+    hint: 'How the sentence is spoken, in which language.',
+  },
   {
     href: '/record',
     label: 'Record',
     hint: 'Every picture, the words it was asked with, the answer.',
   },
-  { href: '/ring', label: 'Ring', hint: 'What a press of the ring means while you wear it.' },
-  { href: '/setup', label: 'Setup', hint: 'Camera, model and file the engine runs on.' },
+  {
+    href: '/ring',
+    label: 'Ring',
+    hint: 'What a press of the ring means while you wear it.',
+  },
+  {
+    href: '/setup',
+    label: 'Setup',
+    hint: 'Camera, model and file the engine runs on.',
+  },
   {
     href: '/diagnostics',
     label: 'Diagnostics',
@@ -70,7 +90,8 @@ export function railSections(open: { talk: boolean }): readonly RailEntry[] {
   return NAV.map((section) => ({
     href: section.href,
     label: section.label,
-    closed: section.needs && !open[section.needs] ? CLOSED[section.needs] : null,
+    closed:
+      section.needs && !open[section.needs] ? CLOSED[section.needs] : null,
   }));
 }
 
@@ -79,7 +100,9 @@ export function railSections(open: { talk: boolean }): readonly RailEntry[] {
  * belongs to `/record`.
  */
 export function isActive(href: string, pathname: string): boolean {
-  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+  return href === '/'
+    ? pathname === '/'
+    : pathname === href || pathname.startsWith(`${href}/`);
 }
 
 /** The section a pathname belongs to, `undefined` for an unknown route. */

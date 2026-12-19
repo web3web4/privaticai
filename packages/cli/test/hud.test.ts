@@ -53,9 +53,14 @@ function withHud<T>(
   const tty = process.stdout.isTTY;
   const write = process.stdout.write;
   const previousLevel = getLogLevel();
-  const previousSink = setLogSink((r) => logged.push(`${r.level} ${r.args.join(' ')}`));
+  const previousSink = setLogSink((r) =>
+    logged.push(`${r.level} ${r.args.join(' ')}`),
+  );
   setLogLevel(opts.level ?? 'info');
-  Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+  Object.defineProperty(process.stdout, 'isTTY', {
+    value: true,
+    configurable: true,
+  });
   process.stdout.write = ((chunk: string) => {
     printed.push(chunk);
     return true;
@@ -69,7 +74,10 @@ function withHud<T>(
     });
   } finally {
     process.stdout.write = write;
-    Object.defineProperty(process.stdout, 'isTTY', { value: tty, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', {
+      value: tty,
+      configurable: true,
+    });
     setLogSink(previousSink);
     setLogLevel(previousLevel);
   }
@@ -92,7 +100,9 @@ describe('Hud.discarded', () => {
       ['rejected', 'nothing was spoken'],
     ] as const) {
       withHud({}, (h) => {
-        h.hud.discarded(info({ outcome, spoken: outcome === 'rejected' ? null : PRUNED }));
+        h.hud.discarded(
+          info({ outcome, spoken: outcome === 'rejected' ? null : PRUNED }),
+        );
         expect(h.transcript()).toContain(words);
       });
     }
@@ -160,7 +170,16 @@ describe('status line', () => {
     withHud({}, (h) => {
       h.hud.update({ ...running, recorded: 0, muted: true });
       const line = stripAnsi(h.transcript());
-      for (const part of ['guide', 'en', 'demo:kitchen', '12f', '3d', '1.8s', 'muted', 'rec 0']) {
+      for (const part of [
+        'guide',
+        'en',
+        'demo:kitchen',
+        '12f',
+        '3d',
+        '1.8s',
+        'muted',
+        'rec 0',
+      ]) {
         expect(line).toContain(part);
       }
     });
@@ -192,7 +211,9 @@ describe('Hud.recorded', () => {
 
   it('names the repeat, which has no other line, and stays quiet about the ones already read out', () => {
     withHud({}, (h) => {
-      h.hud.recorded(row({ outcome: 'description', text: 'A mug sits on the desk' }));
+      h.hud.recorded(
+        row({ outcome: 'description', text: 'A mug sits on the desk' }),
+      );
       h.hud.recorded(row({ outcome: 'error', error: 'timeout' }));
       expect(h.all()).not.toContain('same as before');
 

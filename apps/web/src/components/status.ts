@@ -7,7 +7,12 @@
  * answer yet. The tests here prove a bar that has nothing to report stays quiet
  * instead of printing a placeholder.
  */
-import { SOURCE_PENDING, type DiscardedDto, type ModeDto, type StatsDto } from '../shared/protocol';
+import {
+  SOURCE_PENDING,
+  type DiscardedDto,
+  type ModeDto,
+  type StatsDto,
+} from '../shared/protocol';
 import { sourceLabel } from './labels';
 
 export type PillTone = 'idle' | 'ok' | 'warn' | 'error' | 'off';
@@ -74,7 +79,16 @@ export function ringLabel(ring: string | undefined): string {
  * out.
  */
 export function statusItems(input: StatusInput): StatusItem[] {
-  const { stats, modes, connected, hasState, mode, lastNotice, voiceIsOn, ring } = input;
+  const {
+    stats,
+    modes,
+    connected,
+    hasState,
+    mode,
+    lastNotice,
+    voiceIsOn,
+    ring,
+  } = input;
   const runtime = stats?.runtime;
   const items: StatusItem[] = [];
 
@@ -91,15 +105,27 @@ export function statusItems(input: StatusInput): StatusItem[] {
       value: stats.running ? 'running' : 'paused',
       tone: stats.running ? 'ok' : 'idle',
     });
-    if (mode) items.push({ id: 'mode', label: 'Looking for', value: modeLabel(mode, modes) });
+    if (mode)
+      items.push({
+        id: 'mode',
+        label: 'Looking for',
+        value: modeLabel(mode, modes),
+      });
     // The engine's own source id only exists once a frame has been read, so the
     // source the server was told to open is shown until then.
     const source = sourceLabel(stats, runtime?.sourceKind);
-    if (source !== SOURCE_PENDING) items.push({ id: 'source', label: 'Source', value: source });
-    if (runtime?.model) items.push({ id: 'model', label: 'Model', value: runtime.model });
+    if (source !== SOURCE_PENDING)
+      items.push({ id: 'source', label: 'Source', value: source });
+    if (runtime?.model)
+      items.push({ id: 'model', label: 'Model', value: runtime.model });
     // The pace is set on /modes, but it is a live fact: a person watching a
     // sentence arrive wants to know how long the next look is away.
-    if (runtime) items.push({ id: 'pace', label: 'Every', value: `${runtime.intervalSec} s` });
+    if (runtime)
+      items.push({
+        id: 'pace',
+        label: 'Every',
+        value: `${runtime.intervalSec} s`,
+      });
     const answer = duration(stats.lastLatencyMs);
     if (answer) {
       items.push({
@@ -122,7 +148,11 @@ export function statusItems(input: StatusInput): StatusItem[] {
       value: runtime?.recording ? String(stats.stored ?? 0) : 'off',
       tone: runtime?.recording ? 'ok' : 'off',
     });
-    items.push({ id: 'voice', label: 'Voice', value: voiceIsOn ? 'on' : 'muted' });
+    items.push({
+      id: 'voice',
+      label: 'Voice',
+      value: voiceIsOn ? 'on' : 'muted',
+    });
     items.push({
       id: 'ring',
       label: 'Ring',
@@ -131,7 +161,13 @@ export function statusItems(input: StatusInput): StatusItem[] {
     });
   }
 
-  if (lastNotice) items.push({ id: 'notice', label: 'Says', value: lastNotice, tone: 'error' });
+  if (lastNotice)
+    items.push({
+      id: 'notice',
+      label: 'Says',
+      value: lastNotice,
+      tone: 'error',
+    });
 
   items.push(
     connected
@@ -167,7 +203,10 @@ export function pitchActionFor(source: string | null | undefined): PitchAction {
  * sentence retires it: a frame that said nothing leaves the refused answer as
  * the newest thing the engine had and could not give the person.
  */
-export function spokenRetiresDiscarded(discarded: DiscardedDto | null, frameSeq: number): boolean {
+export function spokenRetiresDiscarded(
+  discarded: DiscardedDto | null,
+  frameSeq: number,
+): boolean {
   return discarded !== null && frameSeq > discarded.frameSeq;
 }
 

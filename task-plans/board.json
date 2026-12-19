@@ -1,0 +1,19 @@
+{
+  "2026-12-20-2208-standards-refresh-2026-07-30.md": {
+    "priority": "high",
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-20 22:08",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-20 22:10",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  }
+}

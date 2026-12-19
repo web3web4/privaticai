@@ -26,7 +26,8 @@ export interface Frame {
  * `ask` needs a question (config `question`); every other mode is a standing
  * prompt. Adding a mode = one entry in prompts.ts MODES + this union.
  */
-export type AssistMode = 'guide' | 'read' | 'find' | 'person' | 'social' | 'hazard' | 'ask';
+export type AssistMode =
+  'guide' | 'read' | 'find' | 'person' | 'social' | 'hazard' | 'ask';
 
 /** Speech urgency. `high` interrupts the current utterance. */
 export type Priority = 'low' | 'normal' | 'high';
@@ -191,7 +192,8 @@ export interface Description {
  * `deduped` = the text was a near-duplicate of a recent one,
  * `error` = the model call failed.
  */
-export type AnalysisOutcome = 'description' | 'no-result' | 'empty' | 'deduped' | 'error';
+export type AnalysisOutcome =
+  'description' | 'no-result' | 'empty' | 'deduped' | 'error';
 
 /**
  * True when `value` names an outcome. A host that accepts one from an untrusted

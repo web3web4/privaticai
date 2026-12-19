@@ -38,7 +38,11 @@ import {
 } from './remote-settings';
 import { workingMap } from './remote-learn';
 import { RemoteLearnForm } from './remote-learn-form';
-import { describeMapping, resolveProfile, webRemoteCapabilities } from './use-remote';
+import {
+  describeMapping,
+  resolveProfile,
+  webRemoteCapabilities,
+} from './use-remote';
 import { Note, Notices, Section } from './ui';
 
 /** How the choice is put to a person who has never paired a ring. */
@@ -108,7 +112,10 @@ export function RemoteSettingsForm({
 
   const notices = useMemo(() => {
     if (!loaded) return [];
-    const { profile, notices: mapNotices } = resolveProfile(settings.profile, settings.map);
+    const { profile, notices: mapNotices } = resolveProfile(
+      settings.profile,
+      settings.map,
+    );
     if (mapNotices.length > 0) return mapNotices;
     if (!profile) return [];
     const reasons: string[] = [];
@@ -119,12 +126,15 @@ export function RemoteSettingsForm({
     }
     return [
       ...reasons,
-      ...profileWarnings(profile, webRemoteCapabilities(canListen)).map((w) => w.message),
+      ...profileWarnings(profile, webRemoteCapabilities(canListen)).map(
+        (w) => w.message,
+      ),
     ];
   }, [canListen, loaded, settings.map, settings.profile]);
 
   const mapping = useMemo(
-    () => describeMapping(resolveProfile(settings.profile, settings.map).profile),
+    () =>
+      describeMapping(resolveProfile(settings.profile, settings.map).profile),
     [settings.map, settings.profile],
   );
 
@@ -141,7 +151,10 @@ export function RemoteSettingsForm({
         />
 
         <div className="flex flex-col gap-2">
-          <label htmlFor="remote-profile" className="text-[0.8rem] font-[600]">
+          <label
+            htmlFor="remote-profile"
+            className="text-[0.8rem] font-[600]"
+          >
             Drive the page with
           </label>
           <select
@@ -153,18 +166,26 @@ export function RemoteSettingsForm({
             }}
           >
             {PROFILE_IDS.map((id) => (
-              <option key={id} value={id}>
+              <option
+                key={id}
+                value={id}
+              >
                 {PROFILE_LABELS[id]}
               </option>
             ))}
           </select>
           {settings.profile === 'custom' && (
-            <Note>This browser uses the map you wrote, not one of the shipped ones.</Note>
+            <Note>
+              This browser uses the map you wrote, not one of the shipped ones.
+            </Note>
           )}
         </div>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor="remote-log" className="text-[0.8rem] font-[600]">
+          <label
+            htmlFor="remote-log"
+            className="text-[0.8rem] font-[600]"
+          >
             Key logger
           </label>
           <select
@@ -172,19 +193,25 @@ export function RemoteSettingsForm({
             value={settings.log}
             onChange={(event) => {
               const value = event.currentTarget.value as RemoteLogLevel;
-              update({ log: REMOTE_LOG_LEVELS.includes(value) ? value : 'off' });
+              update({
+                log: REMOTE_LOG_LEVELS.includes(value) ? value : 'off',
+              });
             }}
           >
             {LOG_LEVELS.map((level) => (
-              <option key={level} value={level}>
+              <option
+                key={level}
+                value={level}
+              >
                 {LOG_LABELS[level]}
               </option>
             ))}
           </select>
           <p className="mt-0 mb-0 text-[0.8rem] text-muted">
             With the logger on, every key this page receives is listed under{' '}
-            <strong>Last keys</strong> above, newest first. Naming a button above needs none of
-            that: this list is for a key that has to be written by hand, under Advanced.
+            <strong>Last keys</strong> above, newest first. Naming a button
+            above needs none of that: this list is for a key that has to be
+            written by hand, under Advanced.
           </p>
         </div>
 
@@ -213,7 +240,10 @@ export function RemoteSettingsForm({
                 update({ map: draft });
               }}
             >
-              <label htmlFor="remote-map" className="text-[0.8rem] font-[600]">
+              <label
+                htmlFor="remote-map"
+                className="text-[0.8rem] font-[600]"
+              >
                 Button map
               </label>
               <textarea
@@ -226,23 +256,28 @@ export function RemoteSettingsForm({
                 onChange={(event) => setDraft(event.currentTarget.value)}
               />
               <p className="mt-0 mb-0 text-[0.8rem] text-muted">
-                One button per line: <code>Enter stop-or-describe</code>. A line is the key, then
-                the action, then the mode for <code>mode</code>, then <code>hold</code> for a held
-                press. Lines starting with <code>#</code> are notes. A map that is part wrong keeps
-                the buttons that do parse, and the lines that do not are listed above.
+                One button per line: <code>Enter stop-or-describe</code>. A line
+                is the key, then the action, then the mode for <code>mode</code>
+                , then <code>hold</code> for a held press. Lines starting with{' '}
+                <code>#</code> are notes. A map that is part wrong keeps the
+                buttons that do parse, and the lines that do not are listed
+                above.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="submit">Save map</button>
-                <button type="button" onClick={() => setDraft(REMOTE_MAP_STARTER)}>
+                <button
+                  type="button"
+                  onClick={() => setDraft(REMOTE_MAP_STARTER)}
+                >
                   Fill in the starter map
                 </button>
               </div>
             </form>
           ) : (
             <Note>
-              This browser drives the page with a shipped map, so there is nothing to edit here.
-              Choose <strong>My own map</strong> above, or name a button at the top of this panel,
-              and the text appears here.
+              This browser drives the page with a shipped map, so there is
+              nothing to edit here. Choose <strong>My own map</strong> above, or
+              name a button at the top of this panel, and the text appears here.
             </Note>
           )}
         </details>

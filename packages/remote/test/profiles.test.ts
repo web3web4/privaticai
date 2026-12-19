@@ -91,7 +91,9 @@ describe('the shipped profiles', () => {
     expect(mic?.binding.single?.action).toBe('listen-or-send');
     // The stick profile has no paired buttons at all, so every control is one key.
     expect(remoteControls(STICK)).toHaveLength(5);
-    expect(remoteControls(STICK).every((control) => control.codes.length === 1)).toBe(true);
+    expect(
+      remoteControls(STICK).every((control) => control.codes.length === 1),
+    ).toBe(true);
   });
 
   it('binds the joystick directions as directions, so a bump is never a command', () => {
@@ -114,7 +116,9 @@ describe('the shipped profiles', () => {
       seen.add(first);
       seen.add(second);
       // A button is one control, so exactly one of its two letters carries the line.
-      const written = [first, second].filter((code) => Object.hasOwn(KEYS.keys, code));
+      const written = [first, second].filter((code) =>
+        Object.hasOwn(KEYS.keys, code),
+      );
       expect(written).toHaveLength(1);
     }
     // Every half of every pair is the ring's, so a press cannot also run one of the
@@ -127,7 +131,9 @@ describe('the shipped profiles', () => {
     expect(isRemoteCode(KEYS, '')).toBe(false);
     // The same answer as the list a host asks for at startup: twenty letters, and no
     // letter twice.
-    expect(claimedCodes(KEYS).sort()).toEqual([...new Set(KEYS.pairs.flat())].sort());
+    expect(claimedCodes(KEYS).sort()).toEqual(
+      [...new Set(KEYS.pairs.flat())].sort(),
+    );
   });
 
   it('give a custom map its own identity, and call it confirmed once it has keys', () => {
@@ -148,17 +154,27 @@ describe('parseRemoteMap', () => {
     expect(map.errors).toEqual([]);
     expect(map.keys['Enter']?.single).toEqual({ action: 'stop-or-describe' });
     expect(map.keys['ArrowUp']?.single).toEqual({ action: 'mode-next' });
-    expect(map.directions.sort()).toEqual(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
+    expect(map.directions.sort()).toEqual([
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+    ]);
   });
 
   it('ignores comments and blank lines', () => {
-    const map = parseRemoteMap('\n# comment\n\n   \nEnter describe # trailing\n', { modes: MODES });
+    const map = parseRemoteMap(
+      '\n# comment\n\n   \nEnter describe # trailing\n',
+      { modes: MODES },
+    );
     expect(map.errors).toEqual([]);
     expect(Object.keys(map.keys)).toEqual(['Enter']);
   });
 
   it('binds a held press alongside a short one', () => {
-    const map = parseRemoteMap('KeyC describe\nKeyC quit hold', { modes: MODES });
+    const map = parseRemoteMap('KeyC describe\nKeyC quit hold', {
+      modes: MODES,
+    });
     expect(map.errors).toEqual([]);
     expect(map.keys['KeyC']).toEqual({
       single: { action: 'describe' },
@@ -169,19 +185,32 @@ describe('parseRemoteMap', () => {
   it('names a mode action with a mode that exists', () => {
     const map = parseRemoteMap('KeyP mode person', { modes: MODES });
     expect(map.errors).toEqual([]);
-    expect(map.keys['KeyP']?.single).toEqual({ action: 'mode', mode: 'person' });
+    expect(map.keys['KeyP']?.single).toEqual({
+      action: 'mode',
+      mode: 'person',
+    });
   });
 
   it('refuses an unknown action, a missing action, and a line with too much on it', () => {
-    expect(errorsOf('Enter teleport')[0]!.message).toContain('unknown action "teleport"');
-    expect(errorsOf('Enter describe extra')[0]!.message).toContain('takes no extra text');
-    expect(errorsOf('Enter mode person extra')[0]!.message).toContain('too many parts');
+    expect(errorsOf('Enter teleport')[0]!.message).toContain(
+      'unknown action "teleport"',
+    );
+    expect(errorsOf('Enter describe extra')[0]!.message).toContain(
+      'takes no extra text',
+    );
+    expect(errorsOf('Enter mode person extra')[0]!.message).toContain(
+      'too many parts',
+    );
     expect(errorsOf('Enter')[0]!.message).toContain('has no action');
   });
 
   it('refuses a mode that is not an assist mode', () => {
-    expect(errorsOf('KeyP mode cooking')[0]!.message).toContain('no assist mode "cooking"');
-    expect(errorsOf('KeyP mode')[0]!.message).toContain('mode needs a mode name');
+    expect(errorsOf('KeyP mode cooking')[0]!.message).toContain(
+      'no assist mode "cooking"',
+    );
+    expect(errorsOf('KeyP mode')[0]!.message).toContain(
+      'mode needs a mode name',
+    );
   });
 
   it('refuses a code that cannot be a key', () => {
@@ -190,7 +219,9 @@ describe('parseRemoteMap', () => {
   });
 
   it('says where hold belongs', () => {
-    expect(errorsOf('Enter hold')[0]!.message).toContain('hold goes after the action');
+    expect(errorsOf('Enter hold')[0]!.message).toContain(
+      'hold goes after the action',
+    );
   });
 
   it('refuses to bind one key and intent twice, and names the line that got there first', () => {
@@ -213,11 +244,15 @@ describe('parseRemoteMap', () => {
 });
 
 it('parses the pair lines a person writes for a device of their own', () => {
-  const map = parseRemoteMap('pair Key1 Key2\nKey2  describe', { modes: MODES });
+  const map = parseRemoteMap('pair Key1 Key2\nKey2  describe', {
+    modes: MODES,
+  });
   expect(map.errors).toEqual([]);
   expect(map.pairs).toEqual([['Key1', 'Key2']]);
   // One control, named by both halves, bound through the half that carries the line.
-  expect(remoteControls(map).map((control) => control.codes)).toEqual([['Key1', 'Key2']]);
+  expect(remoteControls(map).map((control) => control.codes)).toEqual([
+    ['Key1', 'Key2'],
+  ]);
 });
 
 it('refuses a pair line that cannot describe one button', () => {
@@ -259,20 +294,33 @@ describe('profileWarnings', () => {
   });
 
   it('names a long press a terminal cannot see', () => {
-    const warnings = profileWarnings(device('KeyC      describe\nKeyC      quit hold'), TERMINAL);
+    const warnings = profileWarnings(
+      device('KeyC      describe\nKeyC      quit hold'),
+      TERMINAL,
+    );
     expect(warnings.map((w) => w.code)).toContain('KeyC');
-    expect(warnings.find((w) => w.code === 'KeyC')!.message).toContain('held press');
+    expect(warnings.find((w) => w.code === 'KeyC')!.message).toContain(
+      'held press',
+    );
   });
 
   it('says what a command does, in the words both hosts print', () => {
     expect(describeCommand({ action: 'stop' })).toBe('stop the voice');
-    expect(describeCommand({ action: 'pause-or-resume' })).toBe('hold the voice, or describe now');
-    expect(describeCommand({ action: 'start-or-pause' })).toBe('start the camera, or pause it');
-    expect(describeCommand({ action: 'speech-pause' })).toBe('hold the voice where it is');
+    expect(describeCommand({ action: 'pause-or-resume' })).toBe(
+      'hold the voice, or describe now',
+    );
+    expect(describeCommand({ action: 'start-or-pause' })).toBe(
+      'start the camera, or pause it',
+    );
+    expect(describeCommand({ action: 'speech-pause' })).toBe(
+      'hold the voice where it is',
+    );
     expect(describeCommand({ action: 'mute' })).toBe('voice on or off');
     expect(describeCommand({ action: 'mode', mode: 'read' })).toBe('mode read');
     // The map names one button that means two things; the panel names the button.
-    expect(describeCommand({ action: 'stop-or-describe' })).toBe('stop the voice, or describe now');
+    expect(describeCommand({ action: 'stop-or-describe' })).toBe(
+      'stop the voice, or describe now',
+    );
   });
 
   it('names the button that cannot quit on a surface that cannot close itself', () => {
@@ -284,20 +332,28 @@ describe('profileWarnings', () => {
       mic: true,
     } as const;
     const button = device('KeyC      describe\nKeyC      quit hold');
-    const warning = profileWarnings(button, page).find((w) => w.code === 'KeyC');
+    const warning = profileWarnings(button, page).find(
+      (w) => w.code === 'KeyC',
+    );
     expect(warning?.message).toContain('cannot be closed');
     // A terminal can end the run, so it says nothing about closing; what it says
     // about this key is that it cannot see a held press at all.
-    const terminal = profileWarnings(button, TERMINAL).find((w) => w.code === 'KeyC');
+    const terminal = profileWarnings(button, TERMINAL).find(
+      (w) => w.code === 'KeyC',
+    );
     expect(terminal?.message).toContain('held press');
   });
 
   it('names the media keys a terminal emulator usually swallows', () => {
     const button = device('MediaPlayPause  stop-or-describe');
-    const media = profileWarnings(button, TERMINAL).find((w) => w.code === 'MediaPlayPause');
+    const media = profileWarnings(button, TERMINAL).find(
+      (w) => w.code === 'MediaPlayPause',
+    );
     expect(media!.message).toContain('bytes');
     // A browser does see them, so it gets no warning about them.
-    expect(profileWarnings(button, BROWSER).map((w) => w.code)).not.toContain('MediaPlayPause');
+    expect(profileWarnings(button, BROWSER).map((w) => w.code)).not.toContain(
+      'MediaPlayPause',
+    );
   });
 });
 
@@ -336,7 +392,9 @@ describe('writing one map line', () => {
     const map = writeRemoteMapLine('', 'c', { action: 'mode', mode: 'social' });
     const parsed = parseRemoteMap(map ?? '', { modes: MODES });
     expect(parsed.errors).toEqual([]);
-    expect(parsed.keys.KeyC).toEqual({ single: { action: 'mode', mode: 'social' } });
+    expect(parsed.keys.KeyC).toEqual({
+      single: { action: 'mode', mode: 'social' },
+    });
   });
 
   it('binds a held press as its own line, beside the short one', () => {
@@ -344,7 +402,10 @@ describe('writing one map line', () => {
     map = writeRemoteMapLine(map ?? '', 'F11', { action: 'stop' }, true);
     const parsed = parseRemoteMap(map ?? '', { modes: MODES });
     expect(parsed.errors).toEqual([]);
-    expect(parsed.keys.F11).toEqual({ single: { action: 'run' }, long: { action: 'stop' } });
+    expect(parsed.keys.F11).toEqual({
+      single: { action: 'run' },
+      long: { action: 'stop' },
+    });
   });
 
   it('keeps the name a browser gives a media key, so the same press answers it', () => {
@@ -362,15 +423,27 @@ describe('writing one map line', () => {
   });
 
   it('replaces what was bound to that key and leaves the rest of the map alone', () => {
-    const before = ['# my ring', 'Enter  stop', 'ArrowUp  mode-next', '', 'KeyC  describe'];
+    const before = [
+      '# my ring',
+      'Enter  stop',
+      'ArrowUp  mode-next',
+      '',
+      'KeyC  describe',
+    ];
     const map = writeRemoteMapLine(before.join('\n'), 'enter', {
       action: 'mode',
       mode: 'hazard',
     });
-    expect(map).toBe('# my ring\nArrowUp  mode-next\n\nKeyC  describe\nEnter        mode hazard\n');
+    expect(map).toBe(
+      '# my ring\nArrowUp  mode-next\n\nKeyC  describe\nEnter        mode hazard\n',
+    );
     const parsed = parseRemoteMap(map ?? '', { modes: MODES });
     expect(parsed.errors).toEqual([]);
-    expect(Object.keys(parsed.keys).sort()).toEqual(['ArrowUp', 'Enter', 'KeyC']);
+    expect(Object.keys(parsed.keys).sort()).toEqual([
+      'ArrowUp',
+      'Enter',
+      'KeyC',
+    ]);
   });
 
   it('unbinds a key and leaves the map parseable', () => {
@@ -382,14 +455,20 @@ describe('writing one map line', () => {
   it('drops one press of a key and keeps the other', () => {
     let map = writeRemoteMapLine('', 'f11', { action: 'run' });
     map = writeRemoteMapLine(map ?? '', 'f11', { action: 'stop' }, true);
-    expect(commandOf(removeRemoteMapLine(map ?? '', 'F11', true), 'f11 hold')).toBeNull();
+    expect(
+      commandOf(removeRemoteMapLine(map ?? '', 'F11', true), 'f11 hold'),
+    ).toBeNull();
     expect(commandOf(map ?? '', 'f11')?.action).toBe('run');
   });
 
   it('refuses a code that names nothing, so the map is left alone', () => {
     for (const code of ['', ' ', '   ']) {
-      expect(writeRemoteMapLine('KeyC  describe\n', code, { action: 'mute' })).toBeNull();
-      expect(removeRemoteMapLine('KeyC  describe\n', code)).toBe('KeyC  describe\n');
+      expect(
+        writeRemoteMapLine('KeyC  describe\n', code, { action: 'mute' }),
+      ).toBeNull();
+      expect(removeRemoteMapLine('KeyC  describe\n', code)).toBe(
+        'KeyC  describe\n',
+      );
     }
   });
 
@@ -419,12 +498,19 @@ describe('writing one map line', () => {
   });
 
   it('writes into the starter map without breaking what it already had', () => {
-    const map = writeRemoteMapLine(REMOTE_MAP_STARTER, 'BrowserSearch', { action: 'mute' });
+    const map = writeRemoteMapLine(REMOTE_MAP_STARTER, 'BrowserSearch', {
+      action: 'mute',
+    });
     const parsed = parseRemoteMap(map ?? '', { modes: MODES });
     expect(parsed.errors).toEqual([]);
     expect(parsed.keys.BrowserSearch).toEqual({ single: { action: 'mute' } });
     expect(parsed.keys.KeyV).toEqual({ single: { action: 'mute' } });
-    expect(parsed.directions.sort()).toEqual(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
+    expect(parsed.directions.sort()).toEqual([
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+    ]);
   });
 });
 
@@ -468,9 +554,12 @@ describe('renderRemoteMap', () => {
     // A map may bind nothing to one button on purpose. It has no action line, but its
     // pair line stays, or a rewrite would silently take the two letters apart and a
     // press of them would run the page's own shortcuts.
-    const { keys, pairs } = parseRemoteMap('KeyV  describe\npair KeyV KeyL\npair KeyO KeyG', {
-      modes: MODES,
-    });
+    const { keys, pairs } = parseRemoteMap(
+      'KeyV  describe\npair KeyV KeyL\npair KeyO KeyG',
+      {
+        modes: MODES,
+      },
+    );
     const text = renderRemoteMap({
       ...REMOTE_PROFILES.custom,
       keys,
@@ -488,7 +577,11 @@ describe('renderRemoteMap', () => {
 function commandOf(map: string | null, code: string): RemoteCommand | null {
   const hold = code.trim().endsWith('hold');
   const key = normalizeCode(hold ? code.trim().slice(0, -4) : code);
-  return parseRemoteMap(map ?? '', { modes: MODES }).keys[key]?.[hold ? 'long' : 'single'] ?? null;
+  return (
+    parseRemoteMap(map ?? '', { modes: MODES }).keys[key]?.[
+      hold ? 'long' : 'single'
+    ] ?? null
+  );
 }
 
 describe('writeRemotePair', () => {
@@ -498,7 +591,9 @@ describe('writeRemotePair', () => {
     const parsed = parseRemoteMap(map!, { modes: MODES });
     expect(parsed.errors).toEqual([]);
     expect(parsed.pairs).toEqual([['KeyE', 'KeyW']]);
-    expect(remoteControls(parsed).map((control) => control.codes)).toEqual([['KeyE', 'KeyW']]);
+    expect(remoteControls(parsed).map((control) => control.codes)).toEqual([
+      ['KeyE', 'KeyW'],
+    ]);
   });
 
   it('replaces the line for the same two buttons instead of adding a second one', () => {
@@ -511,9 +606,12 @@ describe('writeRemotePair', () => {
   });
 
   it('keeps every other line of the map it was handed', () => {
-    const parsed = parseRemoteMap(writeRemotePair(renderRemoteMap(KEYS), 'Key1', 'Key2')!, {
-      modes: MODES,
-    });
+    const parsed = parseRemoteMap(
+      writeRemotePair(renderRemoteMap(KEYS), 'Key1', 'Key2')!,
+      {
+        modes: MODES,
+      },
+    );
     expect(parsed.errors).toEqual([]);
     expect(parsed.pairs).toHaveLength(KEYS.pairs.length + 1);
     // The eleven buttons the ring already had are untouched: a new line is an addition.

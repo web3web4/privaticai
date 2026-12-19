@@ -115,7 +115,12 @@ function scan(chunk: string, at: number, flush: boolean): DecodedKeys {
     const char = chunk[index] ?? '';
     if (char !== '\x1b') {
       const byte = chunk.slice(index, index + 1);
-      keys.push({ code: charToCode(byte), text: byte, raw: byte, kind: 'press' });
+      keys.push({
+        code: charToCode(byte),
+        text: byte,
+        raw: byte,
+        kind: 'press',
+      });
       index += 1;
       continue;
     }
@@ -124,7 +129,8 @@ function scan(chunk: string, at: number, flush: boolean): DecodedKeys {
     if (sequence === null) {
       // An incomplete sequence. Keep it rather than act on half a key: the rest
       // arrives in the next read, or a flush names it.
-      if (!flush) return { keys, rest: chunk.slice(index), restDeadlineMs: ESC_WAIT_MS };
+      if (!flush)
+        return { keys, rest: chunk.slice(index), restDeadlineMs: ESC_WAIT_MS };
       const code = nameSequence(chunk.slice(index + 1));
       keys.push({
         code: code === '' ? 'Escape' : code,
@@ -137,7 +143,12 @@ function scan(chunk: string, at: number, flush: boolean): DecodedKeys {
 
     const body = chunk.slice(index + 1, index + sequence);
     const code = nameSequence(body);
-    keys.push({ code, text: '', raw: chunk.slice(index, index + sequence), kind: 'press' });
+    keys.push({
+      code,
+      text: '',
+      raw: chunk.slice(index, index + sequence),
+      kind: 'press',
+    });
     index += sequence;
   }
 

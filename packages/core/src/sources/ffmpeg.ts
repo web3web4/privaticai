@@ -79,13 +79,21 @@ export async function listVideoDevices(bin: Binaries): Promise<VideoDevice[]> {
       ? ['-hide_banner', '-f', 'dshow', '-list_devices', 'true', '-i', 'dummy']
       : fmt === 'v4l2'
         ? ['-hide_banner', '-f', 'v4l2', '-list_devices', 'true', '-i', '']
-        : ['-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', ''];
+        : [
+            '-hide_banner',
+            '-f',
+            'avfoundation',
+            '-list_devices',
+            'true',
+            '-i',
+            '',
+          ];
 
   try {
     // ffmpeg writes the device list to stderr and exits non-zero for dummy input.
-    const { stderr } = await execFileP(bin.ffmpeg, args, { maxBuffer: 4 << 20 }).catch(
-      (e: { stderr?: string }) => ({ stderr: e.stderr ?? '' }),
-    );
+    const { stderr } = await execFileP(bin.ffmpeg, args, {
+      maxBuffer: 4 << 20,
+    }).catch((e: { stderr?: string }) => ({ stderr: e.stderr ?? '' }));
     return parseDevices(stderr, fmt);
   } catch (e) {
     log.warn('device listing failed:', (e as Error).message);
@@ -105,7 +113,9 @@ export function parseDevices(stderr: string, fmt: string): VideoDevice[] {
     if (m?.[1] && m[2]) out.push({ index: Number(m[1]), name: m[2].trim() });
   }
   // avfoundation lists screens too; drop them for camera selection UX.
-  return fmt === 'avfoundation' ? out.filter((d) => !/Capture screen/i.test(d.name)) : out;
+  return fmt === 'avfoundation'
+    ? out.filter((d) => !/Capture screen/i.test(d.name))
+    : out;
 }
 
 export interface CaptureMode {
@@ -122,7 +132,9 @@ export interface CaptureMode {
 export function parseCaptureModes(text: string): CaptureMode[] {
   const out: CaptureMode[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const m = /(\d{2,5})x(\d{2,5})\s*@\s*\[?\s*([\d.]+)(?:\s+([\d.]+))?/.exec(line);
+    const m = /(\d{2,5})x(\d{2,5})\s*@\s*\[?\s*([\d.]+)(?:\s+([\d.]+))?/.exec(
+      line,
+    );
     if (!m?.[1] || !m[2]) continue;
     out.push({
       width: Number(m[1]),
@@ -158,7 +170,16 @@ export async function probeCaptureModes(
           '-i',
           input,
         ]
-      : ['-f', fmt, '-framerate', String(opts.fps ?? 30), '-video_size', '2x2', '-i', input];
+      : [
+          '-f',
+          fmt,
+          '-framerate',
+          String(opts.fps ?? 30),
+          '-video_size',
+          '2x2',
+          '-i',
+          input,
+        ];
   const args = [
     '-hide_banner',
     '-loglevel',
@@ -195,7 +216,8 @@ export function pickCaptureMode(
   );
   const pool = usable.length ? usable : modes;
   const wantH = wantHeight ?? Math.round((wantWidth * 9) / 16);
-  const dist = (m: CaptureMode) => Math.abs(m.width - wantWidth) * 2 + Math.abs(m.height - wantH);
+  const dist = (m: CaptureMode) =>
+    Math.abs(m.width - wantWidth) * 2 + Math.abs(m.height - wantH);
   let best: CaptureMode = pool[0]!;
   for (const m of pool) if (dist(m) < dist(best)) best = m;
   return best;
@@ -213,7 +235,11 @@ export async function ffmpegVersion(bin: Binaries): Promise<string> {
     // ffmpeg 9 prints "-version" on stdout; older builds used stderr. The banner
     // is always "ffmpeg version <ver> Copyright ...", so take token #2.
     const line = (stdout || stderr).split('\n')[0] ?? '';
-    return line.match(/^ffmpeg version (\S+)/)?.[1] ?? line.trim().slice(0, 30) ?? '?';
+    return (
+      line.match(/^ffmpeg version (\S+)/)?.[1] ??
+      line.trim().slice(0, 30) ??
+      '?'
+    );
   } catch {
     return 'unavailable';
   }

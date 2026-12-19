@@ -187,7 +187,7 @@ caption is spoken. Suppressing it here would be a per-browser mute, not a per-pa
 because speech preference is stored per browser rather than per tab.
 
 **Open, and it is the real risk:** no turn has yet been run with a real microphone and an
-installed voice on this machine. That is the first item of `../backlog.md`. Do that test
+installed voice on this machine. That is the first `[P0]` item of `../scratch.md`. Do that test
 before building the second half of this page.
 
 **Depends on:** nothing, to be built and verified at loopback. The phone arrives with Phase

@@ -64,7 +64,11 @@ import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
 import { isSpokenLanguage } from '@web3web4/privatic-core';
-import type { AssistMode, SpokenLanguage, TashkeelEngine } from '@web3web4/privatic-core/types';
+import type {
+  AssistMode,
+  SpokenLanguage,
+  TashkeelEngine,
+} from '@web3web4/privatic-core/types';
 import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
 
 export type { WebSourceKind };
@@ -141,7 +145,12 @@ const number = (fallback: number) =>
   );
 
 const envSchema = z.object({
-  PRIVATIC_SOURCE: z.string().trim().toLowerCase().pipe(z.enum(WEB_SOURCE_KINDS)).catch('demo'),
+  PRIVATIC_SOURCE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(WEB_SOURCE_KINDS))
+    .catch('demo'),
   PRIVATIC_DEVICE: text('').catch(''),
   PRIVATIC_INTERVAL: number(5).transform((v) => Math.max(1, v)),
   PRIVATIC_QUESTION: text('What is directly in front of me?'),
@@ -171,7 +180,9 @@ const envSchema = z.object({
     .transform((v) => (isTashkeelEngine(v) ? v : TASHKEEL_ENGINE))
     .catch(TASHKEEL_ENGINE),
   PRIVATIC_TASHKEEL_MODEL: text(TASHKEEL_MODEL),
-  OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) => v.replace(/\/$/, '')),
+  OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) =>
+    v.replace(/\/$/, ''),
+  ),
   OLLAMA_MODEL: text(PREFERRED_MODEL),
   // The `OLLAMA_` prefix belongs to the Ollama server's own environment
   // (`OLLAMA_HOST`, `OLLAMA_MODELS`), so the credential is namespaced under the
@@ -215,10 +226,14 @@ const envSchema = z.object({
     .transform((v) => (isSpokenLanguage(v) ? v : undefined)),
   // The model that hears the microphone. Never the analysis model: a vision
   // model cannot take audio at all.
-  PRIVATIC_TALK_SPEECH_MODEL: text(PREFERRED_SPEECH_MODEL).catch(PREFERRED_SPEECH_MODEL),
+  PRIVATIC_TALK_SPEECH_MODEL: text(PREFERRED_SPEECH_MODEL).catch(
+    PREFERRED_SPEECH_MODEL,
+  ),
   // The model that writes the answer. Default the same one: it answers text as
   // well as it hears, so one downloaded model carries a whole exchange.
-  PRIVATIC_TALK_TEXT_MODEL: text(PREFERRED_SPEECH_MODEL).catch(PREFERRED_SPEECH_MODEL),
+  PRIVATIC_TALK_TEXT_MODEL: text(PREFERRED_SPEECH_MODEL).catch(
+    PREFERRED_SPEECH_MODEL,
+  ),
   PRIVATIC_TALK_SPEAK_THEIRS: z
     .string()
     .trim()
@@ -233,7 +248,9 @@ const envSchema = z.object({
  * `NODE_ENV` is required there, which would force every test to invent it.
  * `process.env` still satisfies this.
  */
-export function readSettings(env: Record<string, string | undefined> = process.env): WebSettings {
+export function readSettings(
+  env: Record<string, string | undefined> = process.env,
+): WebSettings {
   const v = envSchema.parse(env);
   // A conversation has to name both languages, so a machine that never chose one
   // counts as English here rather than as "whatever the default is".

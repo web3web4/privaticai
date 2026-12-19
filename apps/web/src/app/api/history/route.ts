@@ -9,7 +9,12 @@
  * an empty list would tell the user the system saw nothing, when the truth is
  * that it kept nothing — so it answers 404 with the path that would be used.
  */
-import { badRequest, json, parseHistoryQuery, serverError } from '@/server/http';
+import {
+  badRequest,
+  json,
+  parseHistoryQuery,
+  serverError,
+} from '@/server/http';
 import { getSession } from '@/server/session';
 
 export const runtime = 'nodejs';

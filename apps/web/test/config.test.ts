@@ -48,7 +48,9 @@ describe('readSettings: defaults', () => {
 describe('readSettings: source and mode', () => {
   it('accepts every web source kind', () => {
     for (const sourceKind of WEB_SOURCE_KINDS) {
-      expect(readSettings({ PRIVATIC_SOURCE: sourceKind }).sourceKind).toBe(sourceKind);
+      expect(readSettings({ PRIVATIC_SOURCE: sourceKind }).sourceKind).toBe(
+        sourceKind,
+      );
     }
   });
 
@@ -61,7 +63,9 @@ describe('readSettings: source and mode', () => {
   });
 
   it('is case and whitespace insensitive', () => {
-    expect(readSettings({ PRIVATIC_SOURCE: '  Webcam ' }).sourceKind).toBe('webcam');
+    expect(readSettings({ PRIVATIC_SOURCE: '  Webcam ' }).sourceKind).toBe(
+      'webcam',
+    );
     expect(readSettings({ PRIVATIC_MODE: ' HAZARD ' }).mode).toBe('hazard');
   });
 
@@ -82,24 +86,35 @@ describe('readSettings: numbers', () => {
 
   it('falls back on a value that is not a number', () => {
     expect(readSettings({ PRIVATIC_INTERVAL: 'often' }).intervalSec).toBe(5);
-    expect(readSettings({ PRIVATIC_HAZARD_EVERY: 'sometimes' }).hazardCheckEvery).toBe(0);
+    expect(
+      readSettings({ PRIVATIC_HAZARD_EVERY: 'sometimes' }).hazardCheckEvery,
+    ).toBe(0);
   });
 
   it('keeps the hazard check off at 0 and floors fractional values', () => {
-    expect(readSettings({ PRIVATIC_HAZARD_EVERY: '3' }).hazardCheckEvery).toBe(3);
-    expect(readSettings({ PRIVATIC_HAZARD_EVERY: '2.7' }).hazardCheckEvery).toBe(2);
+    expect(readSettings({ PRIVATIC_HAZARD_EVERY: '3' }).hazardCheckEvery).toBe(
+      3,
+    );
+    expect(
+      readSettings({ PRIVATIC_HAZARD_EVERY: '2.7' }).hazardCheckEvery,
+    ).toBe(2);
   });
 });
 
 describe('readSettings: strings', () => {
   it('trims, and treats blank as unset', () => {
-    const s = readSettings({ PRIVATIC_DEVICE: '  ./photos  ', PRIVATIC_QUESTION: '   ' });
+    const s = readSettings({
+      PRIVATIC_DEVICE: '  ./photos  ',
+      PRIVATIC_QUESTION: '   ',
+    });
     expect(s.device).toBe('./photos');
     expect(s.question).not.toBe('');
   });
 
   it('drops a trailing slash from the Ollama URL so paths join cleanly', () => {
-    expect(readSettings({ OLLAMA_URL: 'http://host:11434/' }).ollamaUrl).toBe('http://host:11434');
+    expect(readSettings({ OLLAMA_URL: 'http://host:11434/' }).ollamaUrl).toBe(
+      'http://host:11434',
+    );
   });
 
   it('reads the model from OLLAMA_MODEL', () => {
@@ -131,9 +146,9 @@ describe('readSettings: strings', () => {
     }
     expect(readSettings({ PRIVATIC_TASHKEEL: '' }).tashkeel).toBe(true);
     expect(readSettings({}).tashkeelModel).toBe(TASHKEEL_MODEL);
-    expect(readSettings({ PRIVATIC_TASHKEEL_MODEL: 'qwen3-vl:4b' }).tashkeelModel).toBe(
-      'qwen3-vl:4b',
-    );
+    expect(
+      readSettings({ PRIVATIC_TASHKEEL_MODEL: 'qwen3-vl:4b' }).tashkeelModel,
+    ).toBe('qwen3-vl:4b');
   });
 
   it('reads only the names it documents', () => {
@@ -170,27 +185,41 @@ describe('readSettings: the record', () => {
   });
 
   it('reads the database path verbatim, since it is a filesystem path', () => {
-    expect(readSettings({ PRIVATIC_HISTORY_DB: ' /tmp/eye.db ' }).historyDb).toBe('/tmp/eye.db');
+    expect(
+      readSettings({ PRIVATIC_HISTORY_DB: ' /tmp/eye.db ' }).historyDb,
+    ).toBe('/tmp/eye.db');
     expect(readSettings({ PRIVATIC_HISTORY_DB: '   ' }).historyDb).toBe('');
   });
 
   it('clamps the retention so a typo cannot grow the file without bound', () => {
-    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '50' }).historyLimit).toBe(50);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '50' }).historyLimit).toBe(
+      50,
+    );
     expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '0' }).historyLimit).toBe(1);
     expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '-4' }).historyLimit).toBe(1);
-    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: '99999999' }).historyLimit).toBe(100_000);
-    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: 'often' }).historyLimit).toBe(DEFAULT_MAX_ROWS);
+    expect(
+      readSettings({ PRIVATIC_HISTORY_LIMIT: '99999999' }).historyLimit,
+    ).toBe(100_000);
+    expect(readSettings({ PRIVATIC_HISTORY_LIMIT: 'often' }).historyLimit).toBe(
+      DEFAULT_MAX_ROWS,
+    );
   });
 });
 
 describe('resolveDevice', () => {
   it('honours an explicit device for every source', () => {
-    expect(resolveDevice({ ...readSettings({}), device: '/tmp/shots' })).toBe('/tmp/shots');
+    expect(resolveDevice({ ...readSettings({}), device: '/tmp/shots' })).toBe(
+      '/tmp/shots',
+    );
   });
 
   it('gives the sources that need nothing a sane default', () => {
-    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'webcam' }))).toBe('0');
-    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'file' }))).toBe('./frames');
+    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'webcam' }))).toBe(
+      '0',
+    );
+    expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'file' }))).toBe(
+      './frames',
+    );
     expect(resolveDevice(readSettings({ PRIVATIC_SOURCE: 'demo' }))).toBe('');
   });
 });
@@ -208,7 +237,9 @@ describe('json helpers', () => {
   it('sets a no-store JSON content type so the HUD never sees a cached state', async () => {
     const res = json({ a: 1 });
     expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(res.headers.get('content-type')).toBe(
+      'application/json; charset=utf-8',
+    );
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ a: 1 });
   });
@@ -243,7 +274,10 @@ describe('readJson', () => {
     });
 
   it('returns the parsed object', async () => {
-    expect(await readJson(post('{"type":"run","run":true}'))).toEqual({ type: 'run', run: true });
+    expect(await readJson(post('{"type":"run","run":true}'))).toEqual({
+      type: 'run',
+      run: true,
+    });
   });
 
   it('returns null for malformed JSON rather than throwing a 500', async () => {
@@ -265,7 +299,17 @@ describe('parseMode', () => {
   });
 
   it('rejects everything else, including near misses', () => {
-    for (const bad of [undefined, null, '', 'Guide', 'GUIDE', 'hazard ', 7, {}, ['read']]) {
+    for (const bad of [
+      undefined,
+      null,
+      '',
+      'Guide',
+      'GUIDE',
+      'hazard ',
+      7,
+      {},
+      ['read'],
+    ]) {
       expect(parseMode(bad)).toBeNull();
     }
   });
@@ -278,7 +322,9 @@ describe('validateCommand', () => {
       mode: 'read',
       question: undefined,
     });
-    expect(validateCommand({ type: 'mode', mode: 'ask', question: 'Any seats?' })).toEqual({
+    expect(
+      validateCommand({ type: 'mode', mode: 'ask', question: 'Any seats?' }),
+    ).toEqual({
       type: 'mode',
       mode: 'ask',
       question: 'Any seats?',
@@ -286,12 +332,17 @@ describe('validateCommand', () => {
   });
 
   it('rejects an unknown or missing mode', () => {
-    expect(validateCommand({ type: 'mode', mode: 'nope' })).toBe('Unknown mode.');
+    expect(validateCommand({ type: 'mode', mode: 'nope' })).toBe(
+      'Unknown mode.',
+    );
     expect(validateCommand({ type: 'mode' })).toBe('Unknown mode.');
   });
 
   it('allows describe with no mode and with a valid one, and ignores an invalid one', () => {
-    expect(validateCommand({ type: 'describe' })).toEqual({ type: 'describe', mode: undefined });
+    expect(validateCommand({ type: 'describe' })).toEqual({
+      type: 'describe',
+      mode: undefined,
+    });
     expect(validateCommand({ type: 'describe', mode: 'hazard' })).toEqual({
       type: 'describe',
       mode: 'hazard',
@@ -299,18 +350,29 @@ describe('validateCommand', () => {
   });
 
   it('requires a non-blank question', () => {
-    expect(validateCommand({ type: 'question', question: 'Where am I?' })).toEqual({
+    expect(
+      validateCommand({ type: 'question', question: 'Where am I?' }),
+    ).toEqual({
       type: 'question',
       question: 'Where am I?',
     });
-    expect(validateCommand({ type: 'question', question: '   ' })).toMatch(/non-empty/);
+    expect(validateCommand({ type: 'question', question: '   ' })).toMatch(
+      /non-empty/,
+    );
     expect(validateCommand({ type: 'question' })).toMatch(/non-empty/);
-    expect(validateCommand({ type: 'question', question: 12 })).toMatch(/non-empty/);
+    expect(validateCommand({ type: 'question', question: 12 })).toMatch(
+      /non-empty/,
+    );
   });
 
   it('requires a boolean for run', () => {
-    expect(validateCommand({ type: 'run', run: false })).toEqual({ type: 'run', run: false });
-    expect(validateCommand({ type: 'run', run: 'true' })).toMatch(/true or false/);
+    expect(validateCommand({ type: 'run', run: false })).toEqual({
+      type: 'run',
+      run: false,
+    });
+    expect(validateCommand({ type: 'run', run: 'true' })).toMatch(
+      /true or false/,
+    );
     expect(validateCommand({ type: 'run' })).toMatch(/true or false/);
   });
 
@@ -322,12 +384,18 @@ describe('validateCommand', () => {
     expect(validateCommand(null)).toMatch(/"type"/);
     expect(validateCommand({})).toMatch(/"type"/);
     expect(validateCommand({ type: 3 })).toMatch(/"type"/);
-    expect(validateCommand({ type: 'self-destruct' })).toBe('Unknown command "self-destruct".');
+    expect(validateCommand({ type: 'self-destruct' })).toBe(
+      'Unknown command "self-destruct".',
+    );
   });
 
   it('never accepts an extra field that would reach the engine', () => {
     // The validated object is rebuilt from known fields only.
     const command = validateCommand({ type: 'mode', mode: 'read', evil: 'x' });
-    expect(command).toEqual({ type: 'mode', mode: 'read', question: undefined });
+    expect(command).toEqual({
+      type: 'mode',
+      mode: 'read',
+      question: undefined,
+    });
   });
 });

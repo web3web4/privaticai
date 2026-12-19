@@ -50,13 +50,17 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
   // copy again as soon as nothing is being named. Mid-question it is left alone: the
   // binding in progress is written against the map it started from.
   useEffect(() => {
-    setLearn((prev) => (prev.step.kind === 'arm' && prev.map !== map ? { ...prev, map } : prev));
+    setLearn((prev) =>
+      prev.step.kind === 'arm' && prev.map !== map ? { ...prev, map } : prev,
+    );
   }, [map]);
 
-  const listening = learn.step.kind === 'waiting' || learn.step.kind === 'problem';
+  const listening =
+    learn.step.kind === 'waiting' || learn.step.kind === 'problem';
 
   const onKey = useCallback(
-    (code: string, at: number) => setLearn((prev) => pressButton(prev, code, at)),
+    (code: string, at: number) =>
+      setLearn((prev) => pressButton(prev, code, at)),
     [],
   );
   const onCancel = useCallback(() => setLearn(stopLearning), []);
@@ -96,9 +100,9 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
       <div>
         <h3 className="m-0 text-[0.85rem] font-bold">Name a button</h3>
         <p className="mt-1 mb-0 text-[0.8rem] text-muted">
-          Press one button on the ring, then choose what it should do. Nothing is typed and no key
-          code is read out. A button is saved as soon as it is named, and from then on this browser
-          uses your own map.
+          Press one button on the ring, then choose what it should do. Nothing
+          is typed and no key code is read out. A button is saved as soon as it
+          is named, and from then on this browser uses your own map.
         </p>
       </div>
 
@@ -143,7 +147,11 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
           )}
 
           {canStop(learn) && (
-            <button type="button" className="self-start" onClick={() => setLearn(stopLearning)}>
+            <button
+              type="button"
+              className="self-start"
+              onClick={() => setLearn(stopLearning)}
+            >
               Stop
             </button>
           )}

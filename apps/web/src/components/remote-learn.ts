@@ -83,7 +83,8 @@ const STARTED_FROM_EXAMPLE =
   'You had no map of your own, so this starts from the example map: the buttons that work in a browser.';
 
 /** Bound by a key that arrived without a name. */
-const NO_NAME = 'This browser could not name that key, so nothing can be bound to it.';
+const NO_NAME =
+  'This browser could not name that key, so nothing can be bound to it.';
 
 /** Bound by a key that is only ever pressed with another one. */
 const MODIFIER =
@@ -164,7 +165,10 @@ export function restingRemote(map = ''): LearnState {
  * one that was just named. With no map at all the example comes along, so the box a
  * person ends up in Advanced is one they can read.
  */
-export function workingMap(chosen: 'off' | RemoteProfileId, map: string): string {
+export function workingMap(
+  chosen: 'off' | RemoteProfileId,
+  map: string,
+): string {
   const shipped = chosen !== 'off' && chosen !== 'custom';
   const text = shipped ? renderRemoteMap(REMOTE_PROFILES[chosen]) : map;
   return text.trim() === '' ? REMOTE_MAP_STARTER : text;
@@ -190,7 +194,8 @@ export function startLearning(state: LearnState): LearnState {
  * that speaks each new state is what says it a second time.
  */
 export function reask(state: LearnState): LearnState {
-  if (state.step.kind !== 'waiting' && state.step.kind !== 'problem') return state;
+  if (state.step.kind !== 'waiting' && state.step.kind !== 'problem')
+    return state;
   return { ...state, step: { ...state.step } };
 }
 
@@ -204,7 +209,11 @@ export function reask(state: LearnState): LearnState {
  * `at` there is nothing to compare, and a late key is a new press — a person who
  * pressed twice asked twice.
  */
-export function pressButton(state: LearnState, code: string, at?: number): LearnState {
+export function pressButton(
+  state: LearnState,
+  code: string,
+  at?: number,
+): LearnState {
   const { step } = state;
   if (step.kind === 'action') {
     const arrived = normalizeCode(code);
@@ -227,7 +236,10 @@ export function pressButton(state: LearnState, code: string, at?: number): Learn
   if (isModifier(key)) {
     return { ...state, step: { kind: 'problem', code: key, reason: MODIFIER } };
   }
-  return { ...state, step: { kind: 'action', code: key, partner: null, at: at ?? 0 } };
+  return {
+    ...state,
+    step: { kind: 'action', code: key, partner: null, at: at ?? 0 },
+  };
 }
 
 /**
@@ -237,7 +249,8 @@ export function pressButton(state: LearnState, code: string, at?: number): Learn
 export function chooseAction(state: LearnState, value: string): LearnState {
   if (state.step.kind !== 'action') return state;
   const { code, partner } = state.step;
-  if (value === MODE_CHOICE) return { ...state, step: { kind: 'mode', code, partner } };
+  if (value === MODE_CHOICE)
+    return { ...state, step: { kind: 'mode', code, partner } };
   const command = COMMAND_BY_ACTION[value];
   if (!command) return state;
   return { ...state, step: { kind: 'press', code, partner, command } };
@@ -266,10 +279,13 @@ export function choosePressKind(state: LearnState, hold: boolean): LearnState {
   if (state.step.kind !== 'press') return state;
   const { code, partner, command } = state.step;
   const mapped = writeRemoteMapLine(state.map, code, command, hold);
-  if (mapped === null) return { ...state, step: { kind: 'problem', code, reason: NO_NAME } };
+  if (mapped === null)
+    return { ...state, step: { kind: 'problem', code, reason: NO_NAME } };
   // Both halves are one button: without the pairing the second letter would go back to
   // being an ordinary key, and the page would run its own shortcut for it.
-  const map = partner ? (writeRemotePair(mapped, code, partner) ?? mapped) : mapped;
+  const map = partner
+    ? (writeRemotePair(mapped, code, partner) ?? mapped)
+    : mapped;
   return { map, step: { kind: 'bound', code, partner, command, hold } };
 }
 
@@ -308,10 +324,16 @@ export function choicesFor(state: LearnState): LearnChoice[] {
           value: actionValue(command),
           label: describeCommand(command),
         })),
-        { value: MODE_CHOICE, label: 'Ask about one of the modes — it asks which one' },
+        {
+          value: MODE_CHOICE,
+          label: 'Ask about one of the modes — it asks which one',
+        },
       ];
     case 'mode':
-      return MODE_ORDER.map((mode) => ({ value: mode, label: MODES[mode].label }));
+      return MODE_ORDER.map((mode) => ({
+        value: mode,
+        label: MODES[mode].label,
+      }));
     case 'press':
       return [
         { value: LEARN_NAV.short, label: 'A short press' },

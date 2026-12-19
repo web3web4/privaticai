@@ -105,7 +105,7 @@ code this surface can never receive, instead of binding it quietly.
 The real defect a person met was silence, not the descriptor. The rules were correct and
 the code worked; what was missing was the page admitting what it cannot hear. That is
 still the part worth doing, and it needs no hardware: it is ordered work in
-`task-plans/todo/backlog.md`.
+`task-plans/todo/notes.md`.
 
 ## The R1 as the control case
 

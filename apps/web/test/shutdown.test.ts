@@ -12,7 +12,8 @@ const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
 
 /** Let the promise chain inside the handler run to completion. */
 async function flush(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 5; i += 1)
+    await new Promise((resolve) => setImmediate(resolve));
 }
 
 beforeEach(() => {
@@ -39,7 +40,9 @@ describe('installShutdown', () => {
   });
 
   it('releases the camera and exits when the server is asked to stop', async () => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never);
 
     installShutdown();
     process.emit('SIGINT');
@@ -51,7 +54,9 @@ describe('installShutdown', () => {
 
   it('still exits when releasing the camera fails', async () => {
     close.mockRejectedValueOnce(new Error('ffmpeg wedged'));
-    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never);
 
     installShutdown();
     process.emit('SIGTERM');

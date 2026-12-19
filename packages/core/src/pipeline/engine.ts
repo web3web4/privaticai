@@ -19,8 +19,15 @@ import {
   resolvePrompt,
   systemPrompt,
 } from '../vision/prompts.js';
-import { addTashkeel, TASHKEEL_ENGINE, TASHKEEL_MODEL } from '../vision/tashkeel.js';
-import { closeTashkeelEngine, warmTashkeelEngine } from '../vision/ichkilTashkeel.js';
+import {
+  addTashkeel,
+  TASHKEEL_ENGINE,
+  TASHKEEL_MODEL,
+} from '../vision/tashkeel.js';
+import {
+  closeTashkeelEngine,
+  warmTashkeelEngine,
+} from '../vision/ichkilTashkeel.js';
 import type { OllamaConfig, OllamaVision } from '../vision/ollama.js';
 import type {
   AnalysisRecord,
@@ -126,7 +133,10 @@ export interface EngineEvents {
 
 export declare interface Engine {
   on<E extends keyof EngineEvents>(event: E, listener: EngineEvents[E]): this;
-  emit<E extends keyof EngineEvents>(event: E, ...args: Parameters<EngineEvents[E]>): boolean;
+  emit<E extends keyof EngineEvents>(
+    event: E,
+    ...args: Parameters<EngineEvents[E]>
+  ): boolean;
 }
 
 export class Engine extends EventEmitter {
@@ -167,7 +177,10 @@ export class Engine extends EventEmitter {
     this.sourceRef = { current: source };
     this.currentMode = opts.mode;
     this.currentLanguage = opts.language;
-    this.deduper = new Deduper(opts.dedupWindowMs ?? 20_000, opts.minSpeechGapMs ?? 2_500);
+    this.deduper = new Deduper(
+      opts.dedupWindowMs ?? 20_000,
+      opts.minSpeechGapMs ?? 2_500,
+    );
   }
 
   get mode(): AssistMode {
@@ -391,7 +404,10 @@ export class Engine extends EventEmitter {
     try {
       const every = this.opts.hazardCheckEvery ?? 0;
       const hazardPass =
-        !modeOverride && this.currentMode !== 'hazard' && every > 0 && this.analyses % every === 0;
+        !modeOverride &&
+        this.currentMode !== 'hazard' &&
+        every > 0 &&
+        this.analyses % every === 0;
       // Hazard pass first so an obstacle preempts the scene description.
       // Its "nothing in the way" result is not announced: in guide mode that
       // would put a line on the screen every other cycle.
@@ -407,14 +423,25 @@ export class Engine extends EventEmitter {
     }
   }
 
-  private async analyze(frame: Frame, mode: AssistMode, announceSilent = true): Promise<void> {
+  private async analyze(
+    frame: Frame,
+    mode: AssistMode,
+    announceSilent = true,
+  ): Promise<void> {
     const spec = MODES[mode];
     const started = Date.now();
     // Built once so the model, the log and the record all see the same bytes;
     // the prompts are language-dependent, so a record needs the language too.
     const system = systemPrompt(mode, this.currentLanguage);
-    const prompt = resolvePrompt(mode, this.opts.question ?? '', this.currentLanguage);
-    const record = (outcome: AnalysisRecord['outcome'], over: Partial<AnalysisRecord> = {}) => {
+    const prompt = resolvePrompt(
+      mode,
+      this.opts.question ?? '',
+      this.currentLanguage,
+    );
+    const record = (
+      outcome: AnalysisRecord['outcome'],
+      over: Partial<AnalysisRecord> = {},
+    ) => {
       this.emit('analysis', {
         outcome,
         system,
@@ -436,7 +463,11 @@ export class Engine extends EventEmitter {
     };
     let raw: string;
     try {
-      ({ text: raw } = await this.vision.describe({ system, prompt, jpeg: frame.jpeg }));
+      ({ text: raw } = await this.vision.describe({
+        system,
+        prompt,
+        jpeg: frame.jpeg,
+      }));
     } catch (err) {
       const e = err as Error;
       // A model that cannot accept images is a configuration mistake, not a
@@ -481,11 +512,19 @@ export class Engine extends EventEmitter {
     // the repair left nothing.
     const answer =
       plain && isScriptContaminated(plain, this.currentLanguage, mode)
-        ? await this.recoverScript({ frame, mode, system, prompt, raw: plain, firstMs: visionMs })
+        ? await this.recoverScript({
+            frame,
+            mode,
+            system,
+            prompt,
+            raw: plain,
+            firstMs: visionMs,
+          })
         : plain;
     // The reject floor is checked again rather than trusted from the repair: an
     // answer that is still not speakable is dropped here whatever made it so.
-    const unusable = !answer || isScriptContaminated(answer, this.currentLanguage, mode);
+    const unusable =
+      !answer || isScriptContaminated(answer, this.currentLanguage, mode);
     if (
       unusable ||
       isBareNone(answer, this.currentLanguage) ||
@@ -503,7 +542,10 @@ export class Engine extends EventEmitter {
       }
       // The record keeps what the model wrote, foreign letters included: it is
       // the only place the rejected answer survives.
-      record(unusable ? 'empty' : 'no-result', { text: plain, latencyMs: visionMs });
+      record(unusable ? 'empty' : 'no-result', {
+        text: plain,
+        latencyMs: visionMs,
+      });
       return;
     }
     // The marks are added to a sentence that is already worth speaking: they
@@ -512,7 +554,10 @@ export class Engine extends EventEmitter {
     const latencyMs = Date.now() - started;
     // Hazard wording legitimately changes as an obstacle moves, so hazards
     // are dropped only on an exact repeat; other modes may be reworded loops.
-    if (this.opts.dedup !== false && this.deduper.check(text, spec.priority !== 'high')) {
+    if (
+      this.opts.dedup !== false &&
+      this.deduper.check(text, spec.priority !== 'high')
+    ) {
       log.debug(`deduped: ${text}`);
       record('deduped', { text, latencyMs });
       return;
@@ -563,7 +608,11 @@ export class Engine extends EventEmitter {
       // lost nothing the first answer had either, so it must not reach the error
       // path, and a late one is treated the same way as a missing one.
       try {
-        const again = await this.vision.describe({ system, prompt, jpeg: frame.jpeg });
+        const again = await this.vision.describe({
+          system,
+          prompt,
+          jpeg: frame.jpeg,
+        });
         const clean = normalize(again.text, this.currentLanguage);
         if (clean && !isScriptContaminated(clean, this.currentLanguage, mode)) {
           spoken = clean;

@@ -78,7 +78,8 @@ let installedCache: boolean | null = null;
  */
 function packageInstalled(): boolean {
   if (installedCache !== null) return installedCache;
-  const resolve = import.meta.resolve as ((specifier: string) => string) | undefined;
+  const resolve = import.meta.resolve as
+    ((specifier: string) => string) | undefined;
   if (typeof resolve !== 'function') {
     installedCache = true;
     return true;
@@ -93,11 +94,15 @@ function packageInstalled(): boolean {
 }
 
 /** Import of a package the machine may not have. `null` when it is absent. */
-async function loadPackage(): Promise<{ Diacritizer: DiacritizerClass } | null> {
+async function loadPackage(): Promise<{
+  Diacritizer: DiacritizerClass;
+} | null> {
   try {
     // A bare specifier on purpose: it must resolve from the host's install,
     // not from a path core can predict.
-    return (await import('ichkil')) as unknown as { Diacritizer: DiacritizerClass };
+    return (await import('ichkil')) as unknown as {
+      Diacritizer: DiacritizerClass;
+    };
   } catch (err) {
     failed = err instanceof Error ? err.message : String(err);
     return null;
@@ -155,10 +160,16 @@ export function localTashkeelStatus(): LocalTashkeelStatus {
   };
 }
 
-function withTimeout(promise: Promise<string>, timeoutMs: number): Promise<string> {
+function withTimeout(
+  promise: Promise<string>,
+  timeoutMs: number,
+): Promise<string> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const ceiling = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('local voweller timed out')), timeoutMs);
+    timer = setTimeout(
+      () => reject(new Error('local voweller timed out')),
+      timeoutMs,
+    );
   });
   return Promise.race([promise, ceiling]).finally(() => clearTimeout(timer));
 }

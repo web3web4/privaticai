@@ -3,14 +3,31 @@
  * the logger printed is a button that does nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { areOpposite, charToCode, isMediaCode, normalizeCode } from '../src/codes.js';
+import {
+  areOpposite,
+  charToCode,
+  isMediaCode,
+  normalizeCode,
+} from '../src/codes.js';
 
 describe('normalizeCode', () => {
   it('folds the spellings a map, a browser and a terminal each produce', () => {
-    for (const spelling of ['ArrowUp', 'arrow:up', 'arrow-up', 'ARROW_UP', 'arrow up', 'up']) {
+    for (const spelling of [
+      'ArrowUp',
+      'arrow:up',
+      'arrow-up',
+      'ARROW_UP',
+      'arrow up',
+      'up',
+    ]) {
       expect(normalizeCode(spelling)).toBe('ArrowUp');
     }
-    for (const spelling of ['MediaPlayPause', 'play-pause', 'PlayPause', 'media play pause']) {
+    for (const spelling of [
+      'MediaPlayPause',
+      'play-pause',
+      'PlayPause',
+      'media play pause',
+    ]) {
       expect(normalizeCode(spelling)).toBe('MediaPlayPause');
     }
   });

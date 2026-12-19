@@ -10,7 +10,12 @@
  * sentence nobody spoke, which is the one thing this page must never suggest.
  */
 import type { ConversationTurn } from '@web3web4/privatic-core/types';
-import { clockTime, turnLines, turnOutcomeLabel, type LanguageDirections } from './labels';
+import {
+  clockTime,
+  turnLines,
+  turnOutcomeLabel,
+  type LanguageDirections,
+} from './labels';
 import { Pill } from './ui';
 
 export function ExchangeCard({
@@ -26,10 +31,12 @@ export function ExchangeCard({
     <article className="rounded-card border border-line bg-bg p-[0.9rem]">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-[0.75rem] text-muted">
         <span>
-          {turn.speaker === 'me' ? 'You' : 'They'} · {turn.via === 'voice' ? 'spoken' : 'typed'} ·{' '}
-          {clockTime(turn.saidAt)}
+          {turn.speaker === 'me' ? 'You' : 'They'} ·{' '}
+          {turn.via === 'voice' ? 'spoken' : 'typed'} · {clockTime(turn.saidAt)}
         </span>
-        <Pill tone={turn.speak ? 'ok' : 'warn'}>{turnOutcomeLabel(turn.outcome)}</Pill>
+        <Pill tone={turn.speak ? 'ok' : 'warn'}>
+          {turnOutcomeLabel(turn.outcome)}
+        </Pill>
       </div>
 
       {lines.length === 0 ? (
@@ -42,7 +49,11 @@ export function ExchangeCard({
             <li
               key={line.role}
               dir={line.dir}
-              className={line.role === 'means' ? 'text-[1.05rem] font-[600]' : 'text-[0.9rem]'}
+              className={
+                line.role === 'means'
+                  ? 'text-[1.05rem] font-[600]'
+                  : 'text-[0.9rem]'
+              }
             >
               <span className="mr-2 align-middle rounded-[6px] border border-line px-[0.4em] text-[0.68rem] font-[600] uppercase text-muted">
                 {line.language}
@@ -54,8 +65,10 @@ export function ExchangeCard({
       )}
 
       <p className="mt-2 mb-0 text-[0.72rem] text-muted">
-        {turn.latencyMs < 100 ? 'under 0.1 s' : `${(turn.latencyMs / 1000).toFixed(1)} s`} ·{' '}
-        {turn.transcribeModel} → {turn.translateModel}
+        {turn.latencyMs < 100
+          ? 'under 0.1 s'
+          : `${(turn.latencyMs / 1000).toFixed(1)} s`}{' '}
+        · {turn.transcribeModel} → {turn.translateModel}
       </p>
     </article>
   );

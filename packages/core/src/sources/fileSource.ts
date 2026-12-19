@@ -49,11 +49,17 @@ export class FileFrameSource implements FrameSource {
       }
       throw err;
     }
-    this.files = entries.filter((f) => IMG_EXT.has(path.extname(f).toLowerCase())).sort();
+    this.files = entries
+      .filter((f) => IMG_EXT.has(path.extname(f).toLowerCase()))
+      .sort();
     if (this.files.length === 0) {
-      throw new Error(`No images (*.jpg/*.png/*.webp) found in ${this.opts.dir}`);
+      throw new Error(
+        `No images (*.jpg/*.png/*.webp) found in ${this.opts.dir}`,
+      );
     }
-    log.info(`replaying ${this.files.length} image(s) every ${this.opts.intervalSec}s`);
+    log.info(
+      `replaying ${this.files.length} image(s) every ${this.opts.intervalSec}s`,
+    );
     this.stopped = false;
     this.tick();
   }
@@ -65,7 +71,9 @@ export class FileFrameSource implements FrameSource {
       this.idx++;
       if (!file) return;
       const raw = await fs.readFile(path.join(this.opts.dir, file));
-      const jpeg = this.opts.width ? await normalizeImage(raw, this.opts.width) : raw;
+      const jpeg = this.opts.width
+        ? await normalizeImage(raw, this.opts.width)
+        : raw;
       this.last = {
         jpeg,
         capturedAt: Date.now(),

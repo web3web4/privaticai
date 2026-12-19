@@ -18,10 +18,11 @@ These files are project-specific. Guidance shared across projects belongs in a s
 
 Project-agnostic guidance lives in `.agents/skills/`, installed from [`web3web4/.github`](https://github.com/web3web4/.github) with `npx skills`. Never edit an installed skill — updates overwrite it.
 
-| Skill                    | Purpose                                                                                         |
-| ------------------------ | ----------------------------------------------------------------------------------------------- |
-| `task-plans`             | The task process: one artifact per task, folder lifecycle, list/create/check script, completion |
-| `prompt-authoring-guide` | How to write and review handoff prompts                                                         |
+| Skill                    | Purpose                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `task-plans`             | The kanban: one artifact per task through todo/doing/review/done, board state, script and web board, self-review and acceptance |
+| `prompt-authoring-guide` | How to write and review handoff prompts                                                                                         |
+| `local-llm-delegation`   | Bulk or mechanical sub-tasks during development, sent to the local LLM                                                          |
 
 The completion procedure lives in `task-plans`, not here. The quality bar and this project's other variations belong in [`AGENTS.md`](../AGENTS.md) under `Development Rules`, `Commands`, and `Git`.
 

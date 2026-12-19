@@ -18,7 +18,11 @@ import {
   type SettingsKey,
   type StoredSettings,
 } from '@web3web4/privatic-settings';
-import { isAssistMode, isSpokenLanguage, isTashkeelEngine } from '@web3web4/privatic-core';
+import {
+  isAssistMode,
+  isSpokenLanguage,
+  isTashkeelEngine,
+} from '@web3web4/privatic-core';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import { finishConfig, SOURCES, type Config } from './config.js';
 
@@ -29,7 +33,8 @@ import { finishConfig, SOURCES, type Config } from './config.js';
  */
 export async function clearSettingsDb(): Promise<string> {
   const path = settingsPath();
-  if (!path) return 'The settings file is switched off, so there is nothing stored to delete.\n';
+  if (!path)
+    return 'The settings file is switched off, so there is nothing stored to delete.\n';
   const opened = await openSettings({ path });
   if ('failure' in opened) return `Settings: ${opened.failure.reason}\n`;
   try {
@@ -131,7 +136,9 @@ const STORED_MAP: StoredMapping[] = [
       const n = Number(value);
       if (!Number.isInteger(n)) return DROP;
       cfg.hazardCheckEvery = n;
-      return n === fromEnv.hazardCheckEvery ? SAME : `hazard check every ${value} analyses`;
+      return n === fromEnv.hazardCheckEvery
+        ? SAME
+        : `hazard check every ${value} analyses`;
     },
   },
   {
@@ -180,7 +187,9 @@ const STORED_MAP: StoredMapping[] = [
     apply: (cfg, value, fromEnv) => {
       if (!isTashkeelEngine(value)) return DROP;
       cfg.tashkeelEngine = value;
-      return value === fromEnv.tashkeelEngine ? SAME : `tashkeel engine ${value}`;
+      return value === fromEnv.tashkeelEngine
+        ? SAME
+        : `tashkeel engine ${value}`;
     },
   },
   {
@@ -249,7 +258,9 @@ const STORED_MAP: StoredMapping[] = [
       const n = Number(value);
       if (!Number.isInteger(n) || n < 1 || n > HISTORY_LIMIT_MAX) return DROP;
       cfg.historyLimit = n;
-      return n === fromEnv.historyLimit ? SAME : `record keeps ${value} analyses`;
+      return n === fromEnv.historyLimit
+        ? SAME
+        : `record keeps ${value} analyses`;
     },
   },
 ];
@@ -278,7 +289,9 @@ function applyStored(
     if (explicit.has(map.field)) continue;
     const outcome = map.apply(cfg, value, fromEnv);
     if (outcome === DROP) {
-      lines.push(`the stored ${map.key} cannot be used here, so it was left alone`);
+      lines.push(
+        `the stored ${map.key} cannot be used here, so it was left alone`,
+      );
       continue;
     }
     applied.add(map.key);
@@ -288,23 +301,32 @@ function applyStored(
 }
 
 /** Read the store once. Every failure is a note, never an exception. */
-async function loadStoredSettings(): Promise<{ values: StoredSettings; notes: string[] }> {
+async function loadStoredSettings(): Promise<{
+  values: StoredSettings;
+  notes: string[];
+}> {
   const path = settingsPath();
   if (!path) return { values: {}, notes: [] };
   const opened = await openSettings({ path });
   if ('failure' in opened) {
-    return { values: {}, notes: [`settings not used: ${opened.failure.reason}`] };
+    return {
+      values: {},
+      notes: [`settings not used: ${opened.failure.reason}`],
+    };
   }
   try {
     const { values, invalid } = await opened.store.load();
     const notes = invalid.map(
-      (key) => `the stored ${key} is not a value this CLI accepts, so it was ignored`,
+      (key) =>
+        `the stored ${key} is not a value this CLI accepts, so it was ignored`,
     );
     return { values, notes };
   } catch (err) {
     return {
       values: {},
-      notes: [`settings not used: could not read ${opened.store.path}: ${(err as Error).message}`],
+      notes: [
+        `settings not used: could not read ${opened.store.path}: ${(err as Error).message}`,
+      ],
     };
   } finally {
     opened.store.close();

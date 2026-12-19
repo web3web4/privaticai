@@ -42,7 +42,13 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
       model: 'qwen3-vl:2b-instruct',
       tashkeelModel: 'qwen3-vl:4b-instruct',
       tashkeelEngine: 'ichkil',
-      tashkeelLocal: { installed: false, ready: false, failed: false, loading: false, detail: '' },
+      tashkeelLocal: {
+        installed: false,
+        ready: false,
+        failed: false,
+        loading: false,
+        detail: '',
+      },
       ollamaUrl: 'http://127.0.0.1:11434',
       hazardCheckEvery: 6,
       dedup: true,
@@ -82,7 +88,13 @@ describe('sourceLabel', () => {
 
 describe('outcomeLabel', () => {
   it('names every outcome an analysis can have', () => {
-    expect(OUTCOME_OPTIONS).toEqual(['description', 'no-result', 'empty', 'deduped', 'error']);
+    expect(OUTCOME_OPTIONS).toEqual([
+      'description',
+      'no-result',
+      'empty',
+      'deduped',
+      'error',
+    ]);
     for (const outcome of OUTCOME_OPTIONS) {
       expect(outcomeLabel(outcome)).not.toBe(outcome);
       expect(outcomeLabel(outcome)).toMatch(/[a-z]/);
@@ -104,7 +116,9 @@ describe('clockTime', () => {
   });
 
   it('keeps seconds, which is what distinguishes two frames in a row', () => {
-    expect(clockTime(new Date(2026, 0, 2, 23, 59, 58).getTime()).replace(/\D/g, '')).toBe('235958');
+    expect(
+      clockTime(new Date(2026, 0, 2, 23, 59, 58).getTime()).replace(/\D/g, ''),
+    ).toBe('235958');
   });
 });
 
@@ -113,13 +127,17 @@ describe('entryTime', () => {
 
   it('uses the spoken time when the row reached speech', () => {
     const spoken = new Date(2026, 0, 2, 9, 8, 9).getTime();
-    expect(entryTime({ capturedAt: captured, spokenAt: spoken })).toBe(clockTime(spoken));
+    expect(entryTime({ capturedAt: captured, spokenAt: spoken })).toBe(
+      clockTime(spoken),
+    );
   });
 
   it('falls back to the capture time when the frame was never spoken', () => {
     // A deduplicated or failed analysis stores 0 here; most rows in a recording
     // are those, and a 0 stamp would render as the epoch.
-    expect(entryTime({ capturedAt: captured, spokenAt: 0 })).toBe(clockTime(captured));
+    expect(entryTime({ capturedAt: captured, spokenAt: 0 })).toBe(
+      clockTime(captured),
+    );
   });
 });
 
@@ -196,20 +214,31 @@ describe('an exchange', () => {
     const lines = turnLines(turn(), directions);
     expect(lines.map((line) => line.dir)).toEqual(['rtl', 'ltr']);
     const back = turnLines(
-      turn({ text: 'Where is the door?', heard: 'en', translation: 'أين الباب؟', answer: 'ar' }),
+      turn({
+        text: 'Where is the door?',
+        heard: 'en',
+        translation: 'أين الباب؟',
+        answer: 'ar',
+      }),
       directions,
     );
     expect(back.map((line) => line.dir)).toEqual(['ltr', 'rtl']);
   });
 
   it('shows one line when nothing came back, and never invents the other', () => {
-    const lines = turnLines(turn({ translation: null, outcome: 'none' }), directions);
+    const lines = turnLines(
+      turn({ translation: null, outcome: 'none' }),
+      directions,
+    );
     expect(lines.map((line) => line.role)).toEqual(['said']);
   });
 
   it('shows no line at all when the turn produced no words', () => {
     expect(
-      turnLines(turn({ text: '   ', translation: null, outcome: 'silent' }), directions),
+      turnLines(
+        turn({ text: '   ', translation: null, outcome: 'silent' }),
+        directions,
+      ),
     ).toEqual([]);
   });
 });

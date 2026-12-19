@@ -126,16 +126,23 @@ export async function decodeToWav16kMono(
       child.once('close', resolve);
     });
     const pcm = Buffer.concat(chunks);
-    if (timedOut) throw new AudioFormatError(`ffmpeg did not answer within ${timeoutMs / 1000}s`);
+    if (timedOut)
+      throw new AudioFormatError(
+        `ffmpeg did not answer within ${timeoutMs / 1000}s`,
+      );
     if (code !== 0 || pcm.byteLength < 2) {
-      log.debug(`ffmpeg refused the recording (exit ${code}): ${stderr.trim().slice(0, 200)}`);
+      log.debug(
+        `ffmpeg refused the recording (exit ${code}): ${stderr.trim().slice(0, 200)}`,
+      );
       throw new AudioFormatError('Could not read the recording');
     }
-    const usable = pcm.byteLength % 2 === 0 ? pcm : pcm.subarray(0, pcm.byteLength - 1);
+    const usable =
+      pcm.byteLength % 2 === 0 ? pcm : pcm.subarray(0, pcm.byteLength - 1);
     return { wav: toWav16kMono(usable), samples: usable.byteLength / 2 };
   } finally {
     clearTimeout(timer);
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill('SIGKILL');
   }
 }
 

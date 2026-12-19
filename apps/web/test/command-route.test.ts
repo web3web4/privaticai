@@ -42,14 +42,22 @@ vi.mock('@/server/session', () => ({ getSession: () => session }));
 
 const { POST } = await import('@/app/api/command/route');
 const { RefusedError } = await import('@/server/errors');
+const { sameOrigin } = await import('@/server/http');
 
 const HERE = 'http://localhost:3000';
 
-function command(body: unknown, origin?: string): Request {
-  return new Request(`${HERE}/api/command`, {
+function command(
+  body: unknown,
+  origin?: string,
+  url = `${HERE}/api/command`,
+): Request {
+  return new Request(url, {
     method: 'POST',
     body: JSON.stringify(body),
-    headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(origin ? { origin } : {}),
+    },
   });
 }
 
@@ -72,18 +80,76 @@ describe('POST /api/command', () => {
   });
 
   it('refuses a command from another site before it reaches the session', async () => {
-    const res = await POST(command({ type: 'clearRecord' }, 'http://elsewhere.example'));
+    const res = await POST(
+      command({ type: 'clearRecord' }, 'http://elsewhere.example'),
+    );
     expect(res.status).toBe(403);
     expect(session.ready).not.toHaveBeenCalled();
     expect(session.clearRecord).not.toHaveBeenCalled();
-    await expect(res.json()).resolves.toMatchObject({ error: expect.stringContaining('page') });
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringContaining('page'),
+    });
+  });
+
+  it('refuses a sandboxed or opaque origin, which is never this page', async () => {
+    const res = await POST(command({ type: 'clearRecord' }, 'null'));
+    expect(res.status).toBe(403);
+    expect(session.clearRecord).not.toHaveBeenCalled();
+  });
+
+  it('accepts the page however the loopback was spelled', () => {
+    // The server answers 127.0.0.1; Next builds the request URL from that bind,
+    // while a page opened as http://localhost:3000 sends that as its Origin.
+    expect(
+      sameOrigin(
+        command(
+          {},
+          'http://localhost:3000',
+          'http://127.0.0.1:3000/api/command',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      sameOrigin(
+        command(
+          {},
+          'http://127.0.0.1:3000',
+          'http://localhost:3000/api/command',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      sameOrigin(
+        command({}, 'http://[::1]:3000', 'http://localhost:3000/api/command'),
+      ),
+    ).toBe(true);
+    expect(
+      sameOrigin(
+        command(
+          {},
+          'http://privatic.local:3000',
+          'http://127.0.0.1:3000/api/command',
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      sameOrigin(
+        command(
+          {},
+          'http://localhost:3001',
+          'http://127.0.0.1:3000/api/command',
+        ),
+      ),
+    ).toBe(false);
   });
 
   it('rejects a body that is not a command with a 400 and its reason', async () => {
     const res = await POST(command({ type: 'mode', mode: 'dodge' }));
     expect(res.status).toBe(400);
     expect(session.setMode).not.toHaveBeenCalled();
-    await expect(res.json()).resolves.toMatchObject({ error: expect.stringContaining('mode') });
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringContaining('mode'),
+    });
   });
 
   it('answers a refusal with 409, not with a 500 that blames the server', async () => {
@@ -98,9 +164,15 @@ describe('POST /api/command', () => {
   });
 
   it('still answers 500 for a failure that really is one', async () => {
-    session.setModel.mockRejectedValueOnce(new Error('ollama refused the model list'));
-    const res = await POST(command({ type: 'model', model: 'qwen3-vl:2b-instruct' }));
+    session.setModel.mockRejectedValueOnce(
+      new Error('ollama refused the model list'),
+    );
+    const res = await POST(
+      command({ type: 'model', model: 'qwen3-vl:2b-instruct' }),
+    );
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({ error: 'ollama refused the model list' });
+    await expect(res.json()).resolves.toEqual({
+      error: 'ollama refused the model list',
+    });
   });
 });

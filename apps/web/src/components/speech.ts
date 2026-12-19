@@ -43,7 +43,8 @@ export function loadSpeechSettings(): SpeechSettings {
     const parsed: unknown = JSON.parse(raw);
     // `typeof [] === 'object'`, so an array has to be rejected explicitly or its
     // indices would be spread in as settings keys.
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return DEFAULT_SPEECH;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return DEFAULT_SPEECH;
     return { ...DEFAULT_SPEECH, ...(parsed as Partial<SpeechSettings>) };
   } catch {
     return DEFAULT_SPEECH;
@@ -100,7 +101,8 @@ export function listVoices(): SpeechSynthesisVoice[] {
 export function onVoicesChanged(handler: () => void): () => void {
   if (!speechSupported()) return () => {};
   window.speechSynthesis.addEventListener('voiceschanged', handler);
-  return () => window.speechSynthesis.removeEventListener('voiceschanged', handler);
+  return () =>
+    window.speechSynthesis.removeEventListener('voiceschanged', handler);
 }
 
 /**
@@ -160,11 +162,15 @@ function resolveVoice<T extends WebVoice>(
   language: SpokenLanguage,
 ) {
   return (
-    (name ? voices.find((v) => v.name === name) : undefined) ?? voiceForLanguage(voices, language)
+    (name ? voices.find((v) => v.name === name) : undefined) ??
+    voiceForLanguage(voices, language)
   );
 }
 
-function voiceForLanguage<T extends WebVoice>(voices: readonly T[], language: SpokenLanguage) {
+function voiceForLanguage<T extends WebVoice>(
+  voices: readonly T[],
+  language: SpokenLanguage,
+) {
   const tag = normalizeTag(languageTag(language));
   return (
     voices.find((v) => normalizeTag(v.lang) === tag) ??

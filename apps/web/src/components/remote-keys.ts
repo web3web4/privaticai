@@ -87,7 +87,13 @@ const ARROW_CODE_BY_KEY: Record<string, string> = {
  * Keys a keyboard user needs on a focused control: to leave it, activate it, or
  * move inside it. Never claimed by the ring while something is focused.
  */
-const CONTROL_KEYS: readonly string[] = ['Tab', 'Space', 'Enter', 'ArrowUp', 'ArrowDown'];
+const CONTROL_KEYS: readonly string[] = [
+  'Tab',
+  'Space',
+  'Enter',
+  'ArrowUp',
+  'ArrowDown',
+];
 
 /** Inputs the user types into. The rest (checkbox, range, button) are controls. */
 const TEXT_INPUT_TYPES: readonly string[] = [
@@ -145,7 +151,8 @@ export function isInTextField(target: ElementFacts | null): boolean {
   if (target.isContentEditable) return true;
   const tag = (target.tagName ?? '').toUpperCase();
   if (tag === 'TEXTAREA') return true;
-  if (tag === 'INPUT') return TEXT_INPUT_TYPES.includes((target.type ?? 'text').toLowerCase());
+  if (tag === 'INPUT')
+    return TEXT_INPUT_TYPES.includes((target.type ?? 'text').toLowerCase());
   return false;
 }
 
@@ -250,7 +257,9 @@ export function shadowedKeys(
   keys: Readonly<Record<string, string>>,
   modeLetters: Readonly<Record<string, string>>,
 ): string[] {
-  const byCode = new Map(Object.entries(keys).map(([code, action]) => [code, action]));
+  const byCode = new Map(
+    Object.entries(keys).map(([code, action]) => [code, action]),
+  );
   const found: string[] = [];
   for (const [letter, mode] of Object.entries(modeLetters)) {
     const code = keyCode({

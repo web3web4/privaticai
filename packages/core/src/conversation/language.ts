@@ -39,7 +39,10 @@ function askQuestion(options: readonly SpokenLanguage[]): string {
  * Deliberately loose about case and trailing punctuation, because a model that
  * meant Turkish and wrote "Turkish." must not cost the person their sentence.
  */
-function matchLanguage(answer: string, options: readonly SpokenLanguage[]): SpokenLanguage | null {
+function matchLanguage(
+  answer: string,
+  options: readonly SpokenLanguage[],
+): SpokenLanguage | null {
   const a = answer
     .trim()
     .toLowerCase()

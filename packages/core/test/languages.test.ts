@@ -30,7 +30,9 @@ describe('language data', () => {
     ['ar', 'ar-SA', true],
     ['tr', 'tr-TR', false],
   ] as const)('defines %s with tag %s and rtl=%s', (code, tag, rtl) => {
-    expect(LANGUAGE_TABLE.find((language) => language.code === code)).toMatchObject({
+    expect(
+      LANGUAGE_TABLE.find((language) => language.code === code),
+    ).toMatchObject({
       code,
       tag,
       rtl,
@@ -38,7 +40,9 @@ describe('language data', () => {
   });
 
   it('lists supported language codes in table order', () => {
-    expect(SUPPORTED_LANGUAGES).toEqual(LANGUAGE_TABLE.map((language) => language.code));
+    expect(SUPPORTED_LANGUAGES).toEqual(
+      LANGUAGE_TABLE.map((language) => language.code),
+    );
     expect(SUPPORTED_LANGUAGES).toEqual(['en', 'de', 'ar', 'tr']);
   });
 
@@ -59,8 +63,12 @@ describe('language data', () => {
   });
 
   it('returns the Arabic row and rejects an unsupported code', () => {
-    expect(languageInfo('ar')).toBe(LANGUAGE_TABLE.find((language) => language.code === 'ar'));
-    expect(() => languageInfo('xx' as never)).toThrow('unsupported language: xx');
+    expect(languageInfo('ar')).toBe(
+      LANGUAGE_TABLE.find((language) => language.code === 'ar'),
+    );
+    expect(() => languageInfo('xx' as never)).toThrow(
+      'unsupported language: xx',
+    );
   });
 });
 
@@ -96,17 +104,24 @@ describe('languageForVoice', () => {
 
 describe('voiceNameForLanguage', () => {
   it('prefers the exact language tag over an earlier base-language match', () => {
-    const voices: SpeechVoice[] = [{ name: 'Austrian German', language: 'de-AT' }, ...macOSVoices];
+    const voices: SpeechVoice[] = [
+      { name: 'Austrian German', language: 'de-AT' },
+      ...macOSVoices,
+    ];
     expect(voiceNameForLanguage(voices, 'de')).toBe('Anna');
   });
 
   it('normalises case and underscore separators for exact tag matching', () => {
-    expect(voiceNameForLanguage([{ name: 'Anna', language: 'DE_de' }], 'de')).toBe('Anna');
+    expect(
+      voiceNameForLanguage([{ name: 'Anna', language: 'DE_de' }], 'de'),
+    ).toBe('Anna');
   });
 
   it('returns a matching voice and null when none speaks the requested language', () => {
     expect(voiceNameForLanguage(macOSVoices, 'tr')).toBe('Yelda');
-    expect(voiceNameForLanguage([{ name: 'Alice', language: 'en-US' }], 'tr')).toBeNull();
+    expect(
+      voiceNameForLanguage([{ name: 'Alice', language: 'en-US' }], 'tr'),
+    ).toBeNull();
   });
 
   it('returns null for an empty voice list', () => {
@@ -120,7 +135,9 @@ describe('selectableLanguages', () => {
   });
 
   it('returns only English when only English voices are installed', () => {
-    expect(selectableLanguages([{ name: 'Alice', language: 'en-US' }])).toEqual(['en']);
+    expect(selectableLanguages([{ name: 'Alice', language: 'en-US' }])).toEqual(
+      ['en'],
+    );
   });
 
   it('returns no languages when the voice list is empty', () => {
@@ -128,7 +145,9 @@ describe('selectableLanguages', () => {
   });
 
   it('ignores voices with unknown languages', () => {
-    expect(selectableLanguages([{ name: 'Tamil Voice', language: 'ta-IN' }])).toEqual([]);
+    expect(
+      selectableLanguages([{ name: 'Tamil Voice', language: 'ta-IN' }]),
+    ).toEqual([]);
   });
 });
 
@@ -145,7 +164,12 @@ describe('voiceNameForLanguages', () => {
   });
 
   it('returns null when none of the requested languages are installed', () => {
-    expect(voiceNameForLanguages([{ name: 'Alice', language: 'en-US' }], ['de', 'tr'])).toBeNull();
+    expect(
+      voiceNameForLanguages(
+        [{ name: 'Alice', language: 'en-US' }],
+        ['de', 'tr'],
+      ),
+    ).toBeNull();
   });
 
   it('works with an empty voice list', () => {
@@ -206,7 +230,12 @@ describe('languageOptions', () => {
   it('lists every supported language with the voice this machine speaks it with', () => {
     const options = languageOptions('qwen3-vl:2b-instruct', macOSVoices);
     expect(options.map((o) => o.code)).toEqual(['en', 'de', 'ar', 'tr']);
-    expect(options.map((o) => o.voice)).toEqual(['Alice', 'Anna', 'Majed', 'Yelda']);
+    expect(options.map((o) => o.voice)).toEqual([
+      'Alice',
+      'Anna',
+      'Majed',
+      'Yelda',
+    ]);
     expect(options.every((o) => o.supports && o.known)).toBe(true);
   });
 
@@ -220,8 +249,15 @@ describe('languageOptions', () => {
   });
 
   it('carries the display fields a picker needs', () => {
-    const ar = languageOptions('qwen3-vl:2b-instruct', macOSVoices).find((o) => o.code === 'ar');
-    expect(ar).toMatchObject({ name: 'Arabic', nativeName: 'العربية', tag: 'ar-SA', rtl: true });
+    const ar = languageOptions('qwen3-vl:2b-instruct', macOSVoices).find(
+      (o) => o.code === 'ar',
+    );
+    expect(ar).toMatchObject({
+      name: 'Arabic',
+      nativeName: 'العربية',
+      tag: 'ar-SA',
+      rtl: true,
+    });
   });
 
   it('marks a language the model is known not to answer in', () => {

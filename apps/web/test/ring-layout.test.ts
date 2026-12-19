@@ -8,7 +8,11 @@
  * sends. Both would send a person pressing the wrong thing on their finger.
  */
 import { MODE_ORDER, MODES } from '@web3web4/privatic-core/modes';
-import { REMOTE_PROFILES, remoteControls, type RemoteControl } from '@web3web4/privatic-remote';
+import {
+  REMOTE_PROFILES,
+  remoteControls,
+  type RemoteControl,
+} from '@web3web4/privatic-remote';
 import { describe, expect, it } from 'vitest';
 import {
   modesWithoutAButton,
@@ -39,7 +43,9 @@ function groupWith(id: RingGroup['id']): RingGroup {
 
 /** A button found by one of the letters it sends, the way a person finds one. */
 function keySending(letter: string): RingKey {
-  const found = ALL_KEYS.find((key) => key.codes.some((code) => code === `Key${letter}`));
+  const found = ALL_KEYS.find((key) =>
+    key.codes.some((code) => code === `Key${letter}`),
+  );
   if (!found) throw new Error(`no button sends ${letter}`);
   return found;
 }
@@ -49,20 +55,28 @@ function placedModes(): RingCell[] {
 }
 
 function modesOnly(): string[] {
-  return ALL_KEYS.flatMap((key) => (key.cell.kind === 'mode' ? [key.cell.mode] : []));
+  return ALL_KEYS.flatMap((key) =>
+    key.cell.kind === 'mode' ? [key.cell.mode] : [],
+  );
 }
 
 describe('the arrangement on the page', () => {
   it('is the ring’s three groups, the front first', () => {
     // The order between groups is the page’s, not the device’s: docs/RING-MAP.md leads
     // with the gear because that is where the ring’s own labels start.
-    expect(RING_GROUPS.map((group) => group.id)).toEqual(['front', 'gear', 'surface']);
+    expect(RING_GROUPS.map((group) => group.id)).toEqual([
+      'front',
+      'gear',
+      'surface',
+    ]);
   });
 
   it('puts the gear’s four directions in a diamond', () => {
     const gear = groupWith('gear');
     const at = (letter: string) => {
-      const key = gear.keys.find((candidate) => candidate.codes.includes(`Key${letter}`));
+      const key = gear.keys.find((candidate) =>
+        candidate.codes.includes(`Key${letter}`),
+      );
       if (!key) throw new Error(`the gear has no ${letter} button`);
       return `${key.column}/${key.row}`;
     };
@@ -76,16 +90,18 @@ describe('the arrangement on the page', () => {
     const surface = groupWith('surface');
     const front = groupWith('front');
     const at = (group: RingGroup, letter: string) => {
-      const key = group.keys.find((candidate) => candidate.codes.includes(`Key${letter}`));
+      const key = group.keys.find((candidate) =>
+        candidate.codes.includes(`Key${letter}`),
+      );
       if (!key) throw new Error(`${group.id} has no ${letter} button`);
       return `${key.column}/${key.row}`;
     };
-    expect([at(surface, 'U'), at(surface, 'H'), at(surface, 'Z'), at(surface, 'J')]).toEqual([
-      '1/1',
-      '2/1',
-      '1/2',
-      '2/2',
-    ]);
+    expect([
+      at(surface, 'U'),
+      at(surface, 'H'),
+      at(surface, 'Z'),
+      at(surface, 'J'),
+    ]).toEqual(['1/1', '2/1', '1/2', '2/2']);
     expect(front.columns).toBe(1);
     expect([at(front, 'O'), at(front, 'L')]).toEqual(['1/1', '1/2']);
   });
@@ -153,7 +169,11 @@ describe('the letters a button shows', () => {
 
   it('name a button that answers with one code by that code', () => {
     const arrows: RemoteControl[] = [
-      { code: 'ArrowRight', codes: ['ArrowRight'], binding: { single: { action: 'run' } } },
+      {
+        code: 'ArrowRight',
+        codes: ['ArrowRight'],
+        binding: { single: { action: 'run' } },
+      },
     ];
     expect(ringLetters(keySending('J'), arrows)).toBe('Right');
   });
@@ -173,7 +193,11 @@ describe('the letters a button shows', () => {
     // The shipped map names the composite; a map written by hand may name one half of
     // it. Both are the same button on the same cell.
     const words: RemoteControl[] = [
-      { code: 'KeyG', codes: ['KeyG'], binding: { single: { action: 'send' } } },
+      {
+        code: 'KeyG',
+        codes: ['KeyG'],
+        binding: { single: { action: 'send' } },
+      },
     ];
     expect(ringLetters(keySending('O'), words)).toBe('G');
   });
@@ -181,8 +205,8 @@ describe('the letters a button shows', () => {
   it('are the shipped ring’s when the page drives no ring at all', () => {
     // With no ring chosen the picture is still the ring’s, and the page falls back to
     // this list; with a chosen map it passes that list instead.
-    expect(ringLetters(keySending('W'), remoteControls(REMOTE_PROFILES['r1-keys']))).toBe(
-      'W then E',
-    );
+    expect(
+      ringLetters(keySending('W'), remoteControls(REMOTE_PROFILES['r1-keys'])),
+    ).toBe('W then E');
   });
 });

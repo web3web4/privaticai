@@ -7,7 +7,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { defaultSettingsPath, openSettings, settingsEnabled, storedBool } from '../src/store.js';
+import {
+  defaultSettingsPath,
+  openSettings,
+  settingsEnabled,
+  storedBool,
+} from '../src/store.js';
 import type { SettingsKey, SettingsStore } from '../src/store.js';
 
 /** `node:sqlite` is opt-in on older runtimes; the suite says so out loud. */
@@ -117,7 +122,12 @@ describe.skipIf(!sqliteAvailable)('settings store', () => {
     expect(values.language).toBeUndefined();
     expect(values.speak).toBeUndefined();
     expect(values.tashkeelEngine).toBeUndefined();
-    expect(invalid.sort()).toEqual(['intervalSec', 'language', 'speak', 'tashkeelEngine']);
+    expect(invalid.sort()).toEqual([
+      'intervalSec',
+      'language',
+      'speak',
+      'tashkeelEngine',
+    ]);
   });
 
   it('ignores a key it does not know', async () => {
@@ -164,7 +174,9 @@ describe.skipIf(!sqliteAvailable)('settings store', () => {
     // timed out on Linux CI instead of failing.
     const blocker = join(dir, 'a-file-not-a-folder');
     await writeFile(blocker, '');
-    const result = await openSettings({ path: join(blocker, 'sub', 'settings.db') });
+    const result = await openSettings({
+      path: join(blocker, 'sub', 'settings.db'),
+    });
     expect('failure' in result).toBe(true);
     if ('failure' in result) expect(result.failure.reason).not.toBe('');
   });

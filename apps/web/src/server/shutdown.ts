@@ -18,7 +18,9 @@ const FORCE_EXIT_MS = 3_000;
 
 let installed = false;
 
-export function installShutdown(log: (message: string) => void = console.error): void {
+export function installShutdown(
+  log: (message: string) => void = console.error,
+): void {
   if (installed) return; // dev reloads re-run module init; listeners must not stack
   installed = true;
 

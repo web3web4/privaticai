@@ -64,7 +64,12 @@ export const RING_GROUPS: readonly RingGroup[] = [
     rows: 2,
     keys: [
       { cell: { kind: 'mic' }, column: 1, row: 1, codes: ['KeyO', 'KeyG'] },
-      { cell: { kind: 'sentence' }, column: 1, row: 2, codes: ['KeyL', 'KeyV'] },
+      {
+        cell: { kind: 'sentence' },
+        column: 1,
+        row: 2,
+        codes: ['KeyL', 'KeyV'],
+      },
     ],
   },
   {
@@ -74,10 +79,30 @@ export const RING_GROUPS: readonly RingGroup[] = [
     columns: 3,
     rows: 3,
     keys: [
-      { cell: { kind: 'mode', mode: 'find' }, column: 2, row: 1, codes: ['KeyW', 'KeyE'] },
-      { cell: { kind: 'mode', mode: 'person' }, column: 1, row: 2, codes: ['KeyA', 'KeyQ'] },
-      { cell: { kind: 'mode', mode: 'social' }, column: 3, row: 2, codes: ['KeyD', 'KeyC'] },
-      { cell: { kind: 'mode', mode: 'guide' }, column: 2, row: 3, codes: ['KeyX', 'KeyY'] },
+      {
+        cell: { kind: 'mode', mode: 'find' },
+        column: 2,
+        row: 1,
+        codes: ['KeyW', 'KeyE'],
+      },
+      {
+        cell: { kind: 'mode', mode: 'person' },
+        column: 1,
+        row: 2,
+        codes: ['KeyA', 'KeyQ'],
+      },
+      {
+        cell: { kind: 'mode', mode: 'social' },
+        column: 3,
+        row: 2,
+        codes: ['KeyD', 'KeyC'],
+      },
+      {
+        cell: { kind: 'mode', mode: 'guide' },
+        column: 2,
+        row: 3,
+        codes: ['KeyX', 'KeyY'],
+      },
     ],
   },
   {
@@ -87,9 +112,24 @@ export const RING_GROUPS: readonly RingGroup[] = [
     columns: 2,
     rows: 2,
     keys: [
-      { cell: { kind: 'mode', mode: 'read' }, column: 1, row: 1, codes: ['KeyU', 'KeyF'] },
-      { cell: { kind: 'mode', mode: 'hazard' }, column: 2, row: 1, codes: ['KeyH', 'KeyR'] },
-      { cell: { kind: 'mode', mode: 'ask' }, column: 1, row: 2, codes: ['KeyZ', 'KeyT'] },
+      {
+        cell: { kind: 'mode', mode: 'read' },
+        column: 1,
+        row: 1,
+        codes: ['KeyU', 'KeyF'],
+      },
+      {
+        cell: { kind: 'mode', mode: 'hazard' },
+        column: 2,
+        row: 1,
+        codes: ['KeyH', 'KeyR'],
+      },
+      {
+        cell: { kind: 'mode', mode: 'ask' },
+        column: 1,
+        row: 2,
+        codes: ['KeyZ', 'KeyT'],
+      },
       { cell: { kind: 'run' }, column: 2, row: 2, codes: ['KeyJ', 'KeyN'] },
     ],
   },
@@ -116,7 +156,8 @@ const CELL_ACTIONS: Record<'run' | 'sentence' | 'mic', readonly string[]> = {
 
 function binds(command: RemoteCommand | undefined, cell: RingCell): boolean {
   if (!command) return false;
-  if (cell.kind === 'mode') return command.action === 'mode' && command.mode === cell.mode;
+  if (cell.kind === 'mode')
+    return command.action === 'mode' && command.mode === cell.mode;
   return CELL_ACTIONS[cell.kind].includes(command.action);
 }
 
@@ -126,17 +167,23 @@ function binds(command: RemoteCommand | undefined, cell: RingCell): boolean {
  * They come from the map in force, so a button a person bound themselves is named by
  * their own letters, and a button that map does not bind has none to show.
  */
-export function ringLetters(key: RingKey, controls: readonly RemoteControl[]): string {
+export function ringLetters(
+  key: RingKey,
+  controls: readonly RemoteControl[],
+): string {
   const control = controls.find(
     (candidate) =>
-      binds(candidate.binding.single, key.cell) || binds(candidate.binding.long, key.cell),
+      binds(candidate.binding.single, key.cell) ||
+      binds(candidate.binding.long, key.cell),
   );
   return (control?.codes ?? []).map(keyName).join(' then ');
 }
 
 /** The modes the arrangement gives a button, in the order a hand meets them. */
 export const RING_MODES: readonly AssistMode[] = RING_GROUPS.flatMap((group) =>
-  group.keys.flatMap((key) => (key.cell.kind === 'mode' ? [key.cell.mode] : [])),
+  group.keys.flatMap((key) =>
+    key.cell.kind === 'mode' ? [key.cell.mode] : [],
+  ),
 );
 
 /**

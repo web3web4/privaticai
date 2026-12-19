@@ -178,11 +178,13 @@ export class Deduper {
     // Throttle: never two utterances back-to-back faster than minGapMs.
     // Checked before recording so a throttled sentence is only delayed, not
     // silently swallowed forever.
-    const throttled = this.recent.size > 0 && now - this.lastSpeechAt < this.minGapMs;
+    const throttled =
+      this.recent.size > 0 && now - this.lastSpeechAt < this.minGapMs;
     if (fuzzy) {
       const words = contentWords(text);
       if (!throttled) {
-        for (const r of this.recentWords) if (sharesMostly(words, r.words)) return true;
+        for (const r of this.recentWords)
+          if (sharesMostly(words, r.words)) return true;
         this.recentWords.push({ words, at: now });
       }
     }

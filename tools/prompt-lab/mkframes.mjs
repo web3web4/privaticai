@@ -3,7 +3,9 @@
 // usage: node tools/prompt-lab/mkframes.mjs
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-const require = createRequire(new URL('../../packages/core/package.json', import.meta.url));
+const require = createRequire(
+  new URL('../../packages/core/package.json', import.meta.url),
+);
 const sharp = require('sharp');
 const dir = fileURLToPath(new URL('./data/', import.meta.url));
 // top-left patch of a real frame; adjust the crop if your wall is elsewhere

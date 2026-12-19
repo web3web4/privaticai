@@ -8,11 +8,32 @@
  * mocked (vi.mock) and Ollama is a stub HTTP server on 127.0.0.1. No test here
  * spawns a subprocess, touches a camera, or needs a running Ollama.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { checkEnvironment, isVisionModel, KNOWN_VISION_MODELS } from '../src/tools/health.js';
-import type { CheckItem, CheckStatus, HealthOptions } from '../src/tools/health.js';
+import {
+  checkEnvironment,
+  isVisionModel,
+  KNOWN_VISION_MODELS,
+} from '../src/tools/health.js';
+import type {
+  CheckItem,
+  CheckStatus,
+  HealthOptions,
+} from '../src/tools/health.js';
 import type { Binaries, VideoDevice } from '../src/sources/ffmpeg.js';
 import type { SpeechEngine } from '../src/audio/speech.js';
 import type { SpeechVoice } from '../src/audio/languages.js';
@@ -23,7 +44,10 @@ import { setLogSink, type LogSink } from '../src/logger.js';
  * Seams
  * ------------------------------------------------------------------------ */
 
-const BIN: Binaries = { ffmpeg: '/fake/bin/ffmpeg', ffprobe: '/fake/bin/ffprobe' };
+const BIN: Binaries = {
+  ffmpeg: '/fake/bin/ffmpeg',
+  ffprobe: '/fake/bin/ffprobe',
+};
 
 const ffmpeg = vi.hoisted(() => ({
   find: vi.fn(),
@@ -43,12 +67,18 @@ vi.mock('../src/sources/ffmpeg.js', () => ({
   platformCaptureFormat: ffmpeg.format,
 }));
 
-vi.mock('../src/audio/speech.js', () => ({ detectSpeechEngine: speech.detect }));
+vi.mock('../src/audio/speech.js', () => ({
+  detectSpeechEngine: speech.detect,
+}));
 
-vi.mock('../src/vision/ichkilTashkeel.js', () => ({ localTashkeelStatus: voweller.status }));
+vi.mock('../src/vision/ichkilTashkeel.js', () => ({
+  localTashkeelStatus: voweller.status,
+}));
 
 /** The local voweller as a healthy machine has it: installed, not yet loaded. */
-function vowellerState(over: Partial<LocalTashkeelStatus> = {}): LocalTashkeelStatus {
+function vowellerState(
+  over: Partial<LocalTashkeelStatus> = {},
+): LocalTashkeelStatus {
   return {
     installed: true,
     ready: false,
@@ -60,7 +90,10 @@ function vowellerState(over: Partial<LocalTashkeelStatus> = {}): LocalTashkeelSt
 }
 
 /** Fake `say`-style engine; `speak` is never called by a health check. */
-function engine(id = 'say', voices: SpeechVoice[] = ENGLISH_VOICES): SpeechEngine {
+function engine(
+  id = 'say',
+  voices: SpeechVoice[] = ENGLISH_VOICES,
+): SpeechEngine {
   return { id, label: id, voices, speak: vi.fn() as never };
 }
 
@@ -88,7 +121,9 @@ class StubTags {
 
   static async start(): Promise<StubTags> {
     const stub = new StubTags();
-    await new Promise<void>((resolve) => stub.server.listen(0, '127.0.0.1', () => resolve()));
+    await new Promise<void>((resolve) =>
+      stub.server.listen(0, '127.0.0.1', () => resolve()),
+    );
     return stub;
   }
 
@@ -102,18 +137,27 @@ class StubTags {
   }
 
   /** Same, with the server's own capability list for each model. */
-  hasCapabilities(...models: { name: string; capabilities?: string[] }[]): void {
+  hasCapabilities(
+    ...models: { name: string; capabilities?: string[] }[]
+  ): void {
     this.reply = { models };
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     for await (const _chunk of req) void _chunk; // drain
     this.urls.push(req.url ?? '');
     this.authorized.push(req.headers.authorization !== undefined);
-    res.writeHead(this.reply.status ?? 200, { 'content-type': 'application/json' });
+    res.writeHead(this.reply.status ?? 200, {
+      'content-type': 'application/json',
+    });
     res.end(
       JSON.stringify({
-        models: (this.reply.models ?? []).map((m) => (typeof m === 'string' ? { name: m } : m)),
+        models: (this.reply.models ?? []).map((m) =>
+          typeof m === 'string' ? { name: m } : m,
+        ),
       }),
     );
   }
@@ -134,7 +178,12 @@ let tags: StubTags;
 let previousSink: LogSink | null = null;
 
 function options(over: Partial<HealthOptions> = {}): HealthOptions {
-  return { ollamaUrl: tags.baseUrl, model: 'qwen3-vl:2b-instruct', devices: true, ...over };
+  return {
+    ollamaUrl: tags.baseUrl,
+    model: 'qwen3-vl:2b-instruct',
+    devices: true,
+    ...over,
+  };
 }
 
 function group(items: CheckItem[], name: string): CheckItem[] {
@@ -237,8 +286,12 @@ describe('healthy machine', () => {
     expect(status(items, /capture format/)).toBe('ok');
     expect(find(items, /capture format/).text).toContain('avfoundation');
     expect(find(items, /capture devices/).text).toContain('FaceTime HD Camera');
-    expect(find(items, /Ollama reachable/).text).toContain(new URL(tags.baseUrl).host);
-    expect(find(items, /supports images/).text).toContain('qwen3-vl:2b-instruct');
+    expect(find(items, /Ollama reachable/).text).toContain(
+      new URL(tags.baseUrl).host,
+    );
+    expect(find(items, /supports images/).text).toContain(
+      'qwen3-vl:2b-instruct',
+    );
     expect(find(items, /text-to-speech/).text).toContain('say');
   });
 
@@ -248,8 +301,14 @@ describe('healthy machine', () => {
   });
 
   it('never prints the bearer token in a report line', async () => {
-    const { items } = await checkEnvironment(options({ authorization: 'tok-from-settings' }));
-    expect(items.some((i) => `${i.text}${i.hint ?? ''}`.includes('tok-from-settings'))).toBe(false);
+    const { items } = await checkEnvironment(
+      options({ authorization: 'tok-from-settings' }),
+    );
+    expect(
+      items.some((i) =>
+        `${i.text}${i.hint ?? ''}`.includes('tok-from-settings'),
+      ),
+    ).toBe(false);
   });
 
   it('reports a credential in the address without echoing it', async () => {
@@ -286,9 +345,13 @@ describe('healthy machine', () => {
 
 describe('ffmpeg', () => {
   it('collapses a missing ffmpeg into one problem and keeps checking', async () => {
-    ffmpeg.find.mockRejectedValue(new Error('ffmpeg not found - install it, or set FFMPEG_PATH'));
+    ffmpeg.find.mockRejectedValue(
+      new Error('ffmpeg not found - install it, or set FFMPEG_PATH'),
+    );
     const { items, problems } = await checkEnvironment(options());
-    const failures = group(items, 'ffmpeg').filter((i) => i.status === 'problem');
+    const failures = group(items, 'ffmpeg').filter(
+      (i) => i.status === 'problem',
+    );
     expect(failures).toHaveLength(1);
     expect(failures[0]?.text).toMatch(/FFMPEG_PATH/);
     expect(problems).toBe(1);
@@ -317,7 +380,9 @@ describe('ollama', () => {
 
   it('makes an unpulled model a problem and names the fix', async () => {
     tags.has('llama3.2:3b', 'qwen3-vl:2b-instruct');
-    const { items, problems } = await checkEnvironment(options({ model: 'minicpm-v' }));
+    const { items, problems } = await checkEnvironment(
+      options({ model: 'minicpm-v' }),
+    );
     const missing = find(items, /is not pulled/);
     expect(missing.status).toBe('problem');
     expect(missing.hint).toBe('ollama pull minicpm-v');
@@ -347,14 +412,21 @@ describe('ollama', () => {
     expect(candidates.text).toContain('future-vision:1');
     expect(candidates.text).not.toContain('gemma3:4b');
 
-    tags.hasCapabilities({ name: 'future-vision:1', capabilities: ['completion', 'vision'] });
+    tags.hasCapabilities({
+      name: 'future-vision:1',
+      capabilities: ['completion', 'vision'],
+    });
     const own = await checkEnvironment(options({ model: 'future-vision:1' }));
-    expect(find(own.items, /model future-vision:1 is present/).status).toBe('ok');
+    expect(find(own.items, /model future-vision:1 is present/).status).toBe(
+      'ok',
+    );
   });
 
   it('recommends the preferred model when the server has nothing usable', async () => {
     tags.has('llama3.2:3b');
-    const { items } = await checkEnvironment(options({ model: 'qwen3-vl:2b-instruct' }));
+    const { items } = await checkEnvironment(
+      options({ model: 'qwen3-vl:2b-instruct' }),
+    );
     const none = find(items, /no vision models/);
     expect(none.status).toBe('warn');
     expect(none.hint).toContain('qwen3-vl:2b-instruct');
@@ -362,7 +434,9 @@ describe('ollama', () => {
 
   it('warns when the configured model is present but may not see images', async () => {
     tags.has('llama3.2:3b');
-    const { items, problems } = await checkEnvironment(options({ model: 'llama3.2:3b' }));
+    const { items, problems } = await checkEnvironment(
+      options({ model: 'llama3.2:3b' }),
+    );
     const present = find(items, /model llama3\.2:3b is present/);
     expect(present.status).toBe('warn');
     expect(present.hint).toMatch(/VISION/);
@@ -378,13 +452,19 @@ describe('ollama', () => {
 
     tags.has('qwen3-vl:4b'); // fast model not pulled: no point suggesting it
     const without = await checkEnvironment(options({ model: 'qwen3-vl:4b' }));
-    expect(without.items.some((i) => /thinks before answering/.test(i.text))).toBe(false);
+    expect(
+      without.items.some((i) => /thinks before answering/.test(i.text)),
+    ).toBe(false);
   });
 
   it('never flags the preferred instruct model as a thinking model', async () => {
     tags.has('qwen3-vl:2b-instruct');
-    const { items } = await checkEnvironment(options({ model: 'qwen3-vl:2b-instruct' }));
-    expect(items.some((i) => /thinks before answering/.test(i.text))).toBe(false);
+    const { items } = await checkEnvironment(
+      options({ model: 'qwen3-vl:2b-instruct' }),
+    );
+    expect(items.some((i) => /thinks before answering/.test(i.text))).toBe(
+      false,
+    );
   });
 
   it('turns an unreachable server into a problem with the startup hint', async () => {
@@ -399,7 +479,9 @@ describe('ollama', () => {
 
   it('reports an unreachable server when the port is closed', async () => {
     // Port 9 (discard) is never listening; nothing outside localhost is used.
-    const { items } = await checkEnvironment(options({ ollamaUrl: 'http://127.0.0.1:9' }));
+    const { items } = await checkEnvironment(
+      options({ ollamaUrl: 'http://127.0.0.1:9' }),
+    );
     expect(find(items, /Ollama not reachable/).status).toBe('problem');
   });
 });
@@ -429,7 +511,9 @@ describe('speech', () => {
   });
 
   it('names the voice that speaks the requested language', async () => {
-    speech.detect.mockReturnValue(engine('say', [{ name: 'Anna', language: 'de_DE' }]));
+    speech.detect.mockReturnValue(
+      engine('say', [{ name: 'Anna', language: 'de_DE' }]),
+    );
     const { items } = await checkEnvironment(options({ language: 'de' }));
     const line = find(items, /German voice/);
     expect(line.status).toBe('ok');
@@ -438,7 +522,9 @@ describe('speech', () => {
 
   it('warns when no installed voice speaks the requested language', async () => {
     speech.detect.mockReturnValue(engine('say', ENGLISH_VOICES));
-    const { items, problems } = await checkEnvironment(options({ language: 'tr' }));
+    const { items, problems } = await checkEnvironment(
+      options({ language: 'tr' }),
+    );
     const line = find(items, /no installed voice speaks Turkish/);
     expect(line.status).toBe('warn');
     expect(line.hint).toContain('en');
@@ -451,7 +537,9 @@ describe('speech', () => {
     speech.detect.mockImplementation(() => {
       throw new Error('speech probe failed');
     });
-    await expect(checkEnvironment(options())).rejects.toThrow(/speech probe failed/);
+    await expect(checkEnvironment(options())).rejects.toThrow(
+      /speech probe failed/,
+    );
   });
 });
 
@@ -468,7 +556,9 @@ describe('local Arabic voweller', () => {
     const { items } = await checkEnvironment(options());
     expect(group(items, 'tashkeel')).toHaveLength(1);
     expect(status(items, /voweller/)).toBe('ok');
-    expect(find(items, /voweller/).text).toContain('loaded on the first Arabic run');
+    expect(find(items, /voweller/).text).toContain(
+      'loaded on the first Arabic run',
+    );
   });
 
   it('suggests installing the package when it is missing', async () => {
@@ -477,7 +567,9 @@ describe('local Arabic voweller', () => {
     expect(status(items, /voweller/)).toBe('warn');
     expect(find(items, /voweller/).hint).toContain('ichkil');
     // A missing optional engine is a suggestion, never a reason to refuse to run.
-    expect(checkEnvironment(options()).then((r) => r.problems)).resolves.toBe(0);
+    expect(checkEnvironment(options()).then((r) => r.problems)).resolves.toBe(
+      0,
+    );
   });
 
   it('says so when a load failed, and keeps the text-model fallback in the line', async () => {
@@ -491,7 +583,9 @@ describe('local Arabic voweller', () => {
   });
 
   it('stays silent when a text model is the chosen engine', async () => {
-    const { items } = await checkEnvironment(options({ tashkeelEngine: 'llm' }));
+    const { items } = await checkEnvironment(
+      options({ tashkeelEngine: 'llm' }),
+    );
     expect(group(items, 'tashkeel')).toHaveLength(0);
     expect(voweller.status).not.toHaveBeenCalled();
   });

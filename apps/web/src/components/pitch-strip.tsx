@@ -23,12 +23,15 @@ export function PitchStrip({ hud }: { hud: Hud }) {
       className="rounded-card border border-accent/40 bg-[linear-gradient(135deg,rgba(77,163,255,0.14),rgba(26,26,33,0)_60%)] p-4 sm:p-5"
     >
       <p className="m-0 text-[1.05rem] leading-[1.35] font-semibold sm:text-[1.2rem]">
-        A camera that reads the room to you, in one sentence — on this machine, with no cloud in the
-        way.
+        A camera that reads the room to you, in one sentence — on this machine,
+        with no cloud in the way.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {PITCH_CLAIMS.map((claim) => (
-          <Pill key={claim} tone="ok">
+          <Pill
+            key={claim}
+            tone="ok"
+          >
             {claim}
           </Pill>
         ))}

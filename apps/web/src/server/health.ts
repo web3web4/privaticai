@@ -28,10 +28,18 @@ function toWarning(item: { text: string; hint?: string }): string {
   return item.hint ? `${item.text} ${item.hint}` : item.text;
 }
 
-export function flattenHealth(report: HealthReport, cached_: boolean): HealthDto {
+export function flattenHealth(
+  report: HealthReport,
+  cached_: boolean,
+): HealthDto {
   const items = report.items
     .filter((i) => i.group !== 'speech')
-    .map((i) => ({ status: i.status, group: i.group, text: i.text, hint: i.hint }));
+    .map((i) => ({
+      status: i.status,
+      group: i.group,
+      text: i.text,
+      hint: i.hint,
+    }));
   return {
     ok: report.problems === 0,
     checkedAt: report.checkedAt,
@@ -39,7 +47,9 @@ export function flattenHealth(report: HealthReport, cached_: boolean): HealthDto
     problems: report.problems,
     items,
     notes: NOTES,
-    warnings: report.items.filter((i) => i.status !== 'ok' && i.group !== 'speech').map(toWarning),
+    warnings: report.items
+      .filter((i) => i.status !== 'ok' && i.group !== 'speech')
+      .map(toWarning),
   };
 }
 
@@ -47,7 +57,10 @@ export function flattenHealth(report: HealthReport, cached_: boolean): HealthDto
  * Run (or reuse) the health check. Concurrent callers share one in-flight run
  * so a page that loads three panels at once does not spawn ffmpeg three times.
  */
-export async function getHealth(settings: WebSettings, force = false): Promise<HealthDto> {
+export async function getHealth(
+  settings: WebSettings,
+  force = false,
+): Promise<HealthDto> {
   const now = Date.now();
   if (!force && cached && now - cachedAt < HEALTH_TTL_MS) {
     return flattenHealth(cached, true);
@@ -76,7 +89,13 @@ export async function getHealth(settings: WebSettings, force = false): Promise<H
         checkedAt: Date.now(),
         cached: false,
         problems: 1,
-        items: [{ status: 'problem', group: 'health', text: `Health check crashed: ${message}` }],
+        items: [
+          {
+            status: 'problem',
+            group: 'health',
+            text: `Health check crashed: ${message}`,
+          },
+        ],
         notes: [],
         warnings: [],
       };

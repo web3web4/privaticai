@@ -63,7 +63,8 @@ export function createCuePlayer(options: CuePlayerOptions): CuePlayer {
   const soundsDir = options.soundsDir ?? '/System/Library/Sounds';
   const write = options.write ?? ((text: string) => process.stdout.write(text));
   const start =
-    options.start ?? ((file: string, args: string[]) => spawn(file, args, { stdio: 'ignore' }));
+    options.start ??
+    ((file: string, args: string[]) => spawn(file, args, { stdio: 'ignore' }));
   const sounds = platform === 'darwin' && hasSounds(soundsDir);
   let child: CueChild | null = null;
   let closed = false;
@@ -80,7 +81,9 @@ export function createCuePlayer(options: CuePlayerOptions): CuePlayer {
       // still coming.
       if (child && child.exitCode === null && !child.killed) return;
       try {
-        const started = start('/usr/bin/afplay', [join(soundsDir, `${MAC_SOUNDS[cue]}.aiff`)]);
+        const started = start('/usr/bin/afplay', [
+          join(soundsDir, `${MAC_SOUNDS[cue]}.aiff`),
+        ]);
         child = started;
         // Held in a local: an `error` that arrives while this block is still
         // running must not clear the very child the next line talks to.

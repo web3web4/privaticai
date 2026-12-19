@@ -33,7 +33,10 @@ export function TalkBoard() {
   if (!talk) {
     return (
       <AppShell hud={hud}>
-        <Section title="Two languages" description="Waiting for the server to say what it offers.">
+        <Section
+          title="Two languages"
+          description="Waiting for the server to say what it offers."
+        >
           <Note>Loading the conversation settings.</Note>
         </Section>
       </AppShell>
@@ -48,8 +51,8 @@ export function TalkBoard() {
           description="This server was started without a conversation, so nothing here listens."
         >
           <Note>
-            It is closed with <code>PRIVATIC_TALK=0</code> where the server is started. Every other
-            page works as it always does.
+            It is closed with <code>PRIVATIC_TALK=0</code> where the server is
+            started. Every other page works as it always does.
           </Note>
         </Section>
       </AppShell>
@@ -64,7 +67,9 @@ export function TalkBoard() {
         title="Two languages"
         description="Say one sentence. It comes back as itself, written and spoken in the other language, about a second later."
         aside={
-          <Pill tone={talk.on ? (mic.phase === 'listening' ? 'ok' : 'idle') : 'off'}>
+          <Pill
+            tone={talk.on ? (mic.phase === 'listening' ? 'ok' : 'idle') : 'off'}
+          >
             {talk.on ? mic.phase : 'off'}
           </Pill>
         }
@@ -75,8 +80,9 @@ export function TalkBoard() {
           label="Have a conversation"
         />
         <Note>
-          Nothing is listened to until this is on, and nothing leaves this machine: a recording goes
-          to the model on this computer and is then thrown away.
+          Nothing is listened to until this is on, and nothing leaves this
+          machine: a recording goes to the model on this computer and is then
+          thrown away.
         </Note>
       </Section>
 
@@ -104,8 +110,8 @@ export function TalkBoard() {
             </div>
             {samePair && (
               <Note tone="warn">
-                Both are the same language, so a sentence has nowhere to be answered into. Choose
-                two different ones.
+                Both are the same language, so a sentence has nowhere to be
+                answered into. Choose two different ones.
               </Note>
             )}
             <Switch
@@ -114,8 +120,8 @@ export function TalkBoard() {
               label="Speak their sentence too"
             />
             <Note>
-              On, both sentences are read aloud — yours in your voice, theirs in theirs. Off, only
-              yours is, and theirs stays on the screen.
+              On, both sentences are read aloud — yours in your voice, theirs in
+              theirs. Off, only yours is, and theirs stays on the screen.
             </Note>
           </Section>
 
@@ -129,12 +135,16 @@ export function TalkBoard() {
                 event.preventDefault();
                 const speechModel = field(event, 'speech-model');
                 const textModel = field(event, 'text-model');
-                if (speechModel && textModel) void hud.setTalkModels(speechModel, textModel);
+                if (speechModel && textModel)
+                  void hud.setTalkModels(speechModel, textModel);
               }}
               key={`${talk.speechModel}|${talk.textModel}`}
             >
               <div className="flex flex-col gap-2">
-                <label htmlFor="speech-model" className="text-[0.8rem] font-[600]">
+                <label
+                  htmlFor="speech-model"
+                  className="text-[0.8rem] font-[600]"
+                >
                   Model that hears
                 </label>
                 <input
@@ -146,7 +156,10 @@ export function TalkBoard() {
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <label htmlFor="text-model" className="text-[0.8rem] font-[600]">
+                <label
+                  htmlFor="text-model"
+                  className="text-[0.8rem] font-[600]"
+                >
                   Model that answers
                 </label>
                 <input
@@ -159,7 +172,10 @@ export function TalkBoard() {
               </div>
               <datalist id="model-names">
                 {sources.models.map((model) => (
-                  <option key={model.name} value={model.name} />
+                  <option
+                    key={model.name}
+                    value={model.name}
+                  />
                 ))}
               </datalist>
               <div>
@@ -167,9 +183,10 @@ export function TalkBoard() {
               </div>
             </form>
             <Note>
-              The model that hears has to accept audio. **/diagnostics** checks the pair before you
-              press anything, and names the models on this server that can listen; a press on one
-              that cannot answers with the reason instead of a sentence.
+              The model that hears has to accept audio. **/diagnostics** checks
+              the pair before you press anything, and names the models on this
+              server that can listen; a press on one that cannot answers with
+              the reason instead of a sentence.
             </Note>
           </Section>
 
@@ -181,7 +198,9 @@ export function TalkBoard() {
               // A sentence has nowhere to be answered into, so the page does not offer a
               // button whose only answer would be a refusal. The reason is written above,
               // beside the two selects that fix it.
-              <Note>Choose two different languages above, then say something here.</Note>
+              <Note>
+                Choose two different languages above, then say something here.
+              </Note>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-3">
@@ -189,7 +208,9 @@ export function TalkBoard() {
                     type="button"
                     data-talk
                     disabled={mic.phase === 'sending'}
-                    onClick={() => (mic.phase === 'listening' ? mic.stop() : mic.start())}
+                    onClick={() =>
+                      mic.phase === 'listening' ? mic.stop() : mic.start()
+                    }
                   >
                     {mic.phase === 'listening'
                       ? 'Stop'
@@ -208,7 +229,10 @@ export function TalkBoard() {
                           style={{ width: `${Math.round(mic.level * 100)}%` }}
                         />
                       </span>
-                      <button type="button" onClick={mic.cancel}>
+                      <button
+                        type="button"
+                        onClick={mic.cancel}
+                      >
                         Throw away
                       </button>
                     </>
@@ -217,8 +241,8 @@ export function TalkBoard() {
                 {mic.error && <Note tone="warn">{mic.error}</Note>}
                 {!mic.canRecord && (
                   <Note tone="warn">
-                    This browser cannot record a microphone. Write the sentence below instead — the
-                    conversation works the same either way.
+                    This browser cannot record a microphone. Write the sentence
+                    below instead — the conversation works the same either way.
                   </Note>
                 )}
 
@@ -230,7 +254,10 @@ export function TalkBoard() {
                   }}
                 >
                   <div className="flex min-w-[16rem] flex-grow flex-col gap-2">
-                    <label htmlFor="said" className="text-[0.8rem] font-[600]">
+                    <label
+                      htmlFor="said"
+                      className="text-[0.8rem] font-[600]"
+                    >
                       Or write it
                     </label>
                     <input
@@ -274,7 +301,10 @@ function LanguageSelect({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-[0.8rem] font-[600]">
+      <label
+        htmlFor={id}
+        className="text-[0.8rem] font-[600]"
+      >
         {label}
       </label>
       <select
@@ -283,7 +313,10 @@ function LanguageSelect({
         onChange={(event) => onChange(event.target.value as SpokenLanguage)}
       >
         {choices.map((option) => (
-          <option key={option.code} value={option.code}>
+          <option
+            key={option.code}
+            value={option.code}
+          >
             {option.nativeName} ({option.name})
           </option>
         ))}
@@ -317,12 +350,22 @@ function Transcript({
     <Section
       title="The conversation"
       description="Everything said since it was last cleared, newest first."
-      aside={<span className="text-[0.8rem] text-muted">{transcript.total} kept</span>}
+      aside={
+        <span className="text-[0.8rem] text-muted">
+          {transcript.total} kept
+        </span>
+      }
     >
       <div className="flex flex-col gap-2">
-        {transcript.turns.length === 0 && <Note>Nothing has been said yet.</Note>}
+        {transcript.turns.length === 0 && (
+          <Note>Nothing has been said yet.</Note>
+        )}
         {transcript.turns.map((turn) => (
-          <ExchangeCard key={turn.seq} turn={turn} directions={directions} />
+          <ExchangeCard
+            key={turn.seq}
+            turn={turn}
+            directions={directions}
+          />
         ))}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
@@ -337,7 +380,10 @@ function Transcript({
             >
               Yes, erase every exchange
             </button>
-            <button type="button" onClick={() => setConfirming(false)}>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+            >
               Keep them
             </button>
           </>
@@ -351,8 +397,8 @@ function Transcript({
           </button>
         )}
         <span className="text-[0.8rem] text-muted">
-          Exchanges are kept while the record of pictures is on, in the same file. Erasing them
-          leaves the record of pictures alone.
+          Exchanges are kept while the record of pictures is on, in the same
+          file. Erasing them leaves the record of pictures alone.
         </span>
       </div>
     </Section>

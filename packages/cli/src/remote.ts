@@ -120,7 +120,9 @@ export function prepareRemote(
 
   const profile = resolveRemoteProfile(cfg.remote, custom);
   const meaning = terminalKeyMeaning();
-  const taken = Object.keys(meaning).filter((code) => isRemoteCode(profile, code));
+  const taken = Object.keys(meaning).filter((code) =>
+    isRemoteCode(profile, code),
+  );
   return {
     profile,
     problems: [],
@@ -172,7 +174,12 @@ function readMapFile(path: string): MapFile {
       ].join('\n'),
     };
   }
-  return { ok: true, keys: parsed.keys, directions: parsed.directions, pairs: parsed.pairs };
+  return {
+    ok: true,
+    keys: parsed.keys,
+    directions: parsed.directions,
+    pairs: parsed.pairs,
+  };
 }
 
 export interface RemoteLayerOptions {
@@ -216,7 +223,8 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
   let last: Description | null = null;
   let closed = false;
 
-  const owns = (code: string): boolean => profile !== null && isRemoteCode(profile, code);
+  const owns = (code: string): boolean =>
+    profile !== null && isRemoteCode(profile, code);
 
   /**
    * What the app is doing, read as late as possible: a button whose meaning changes
@@ -224,7 +232,11 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
    */
   function appState(): RemoteAppState {
     return {
-      speech: speech.isPaused ? 'paused' : speech.speaking ? 'speaking' : 'idle',
+      speech: speech.isPaused
+        ? 'paused'
+        : speech.speaking
+          ? 'speaking'
+          : 'idle',
       running: engine.running,
       // Nothing here records, so no recording is ever open.
       recording: false,
@@ -255,7 +267,9 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
       // and make no sound, or the terminal keyboard starts sounding wrong.
       if (!cueIt) return;
       if (options.logLevel !== 'off')
-        line(`${keyName(decision.code)} ignored: ${describeIgnore(outcome.reason)}`);
+        line(
+          `${keyName(decision.code)} ignored: ${describeIgnore(outcome.reason)}`,
+        );
       cue.play('ignore');
       return;
     }
@@ -303,7 +317,8 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
       case 'mode-previous': {
         const step = command.action === 'mode-next' ? 1 : -1;
         const at = MODE_ORDER.indexOf(engine.mode);
-        const next = MODE_ORDER[(at + step + MODE_ORDER.length) % MODE_ORDER.length];
+        const next =
+          MODE_ORDER[(at + step + MODE_ORDER.length) % MODE_ORDER.length];
         engine.setMode(next ?? 'guide');
         break;
       }
@@ -327,13 +342,21 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
       const showArrival =
         options.logLevel === 'all' ||
         (options.logLevel === 'press' && key.kind === 'press' && !taken);
-      if (showArrival) line(describeKeyEvent({ code: key.code, kind: key.kind, raw: key.raw }));
+      if (showArrival)
+        line(
+          describeKeyEvent({ code: key.code, kind: key.kind, raw: key.raw }),
+        );
       if (!controller || !taken) return false;
 
       // The emergency button means different things while the app talks, so the
       // state is read as late as possible: here, and again in poll().
       controller.setState(appState());
-      const result = controller.feed({ code: key.code, kind: key.kind, at, raw: key.raw });
+      const result = controller.feed({
+        code: key.code,
+        kind: key.kind,
+        at,
+        raw: key.raw,
+      });
       if (result.type === 'pending') {
         arm(result.retryInMs);
         return true;

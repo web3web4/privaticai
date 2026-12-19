@@ -57,7 +57,10 @@ export function AppShell({ hud, children }: { hud: Hud; children: ReactNode }) {
 
       <header className="app-top">
         <div className="app-brand">
-          <Link href="/" className="app-wordmark">
+          <Link
+            href="/"
+            className="app-wordmark"
+          >
             Privatic<em>Eye</em>
           </Link>
           <p className="app-tagline">{TAGLINE}</p>
@@ -66,13 +69,18 @@ export function AppShell({ hud, children }: { hud: Hud; children: ReactNode }) {
       </header>
 
       <div className="app-body">
-        <nav className="app-rail" aria-label="Sections">
+        <nav
+          className="app-rail"
+          aria-label="Sections"
+        >
           <ul>
             {sections.map((entry) => (
               <li key={entry.href}>
                 <Link
                   href={entry.href}
-                  aria-current={isActive(entry.href, pathname) ? 'page' : undefined}
+                  aria-current={
+                    isActive(entry.href, pathname) ? 'page' : undefined
+                  }
                   aria-disabled={entry.closed === null ? undefined : 'true'}
                   data-closed={entry.closed === null ? undefined : ''}
                   title={entry.closed ?? undefined}
@@ -84,7 +92,12 @@ export function AppShell({ hud, children }: { hud: Hud; children: ReactNode }) {
           </ul>
         </nav>
 
-        <main id="main" className="app-main" ref={main} tabIndex={-1}>
+        <main
+          id="main"
+          className="app-main"
+          ref={main}
+          tabIndex={-1}
+        >
           <h1 className="app-title">{section?.label ?? 'Not a section'}</h1>
           {section && <p className="app-subtitle">{section.hint}</p>}
           <Notices notices={hud.notices} />

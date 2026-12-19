@@ -37,20 +37,30 @@ export interface HistoryFetchResult {
  * A 404 means recording is off, which is a different sentence from "no rows",
  * so the server's explanation is passed through rather than replaced.
  */
-export async function fetchHistoryPage(request: HistoryRequest = {}): Promise<HistoryFetchResult> {
+export async function fetchHistoryPage(
+  request: HistoryRequest = {},
+): Promise<HistoryFetchResult> {
   let res: Response;
   try {
-    res = await fetch(buildHistoryUrl(request), { headers: { accept: 'application/json' } });
+    res = await fetch(buildHistoryUrl(request), {
+      headers: { accept: 'application/json' },
+    });
   } catch {
     return { page: null, error: 'Could not reach the server.' };
   }
   const body = (await res.json().catch(() => null)) as
     (Partial<HistoryPageDto> & { error?: string }) | null;
   if (!res.ok) {
-    return { page: null, error: body?.error ?? `Could not read the record (HTTP ${res.status}).` };
+    return {
+      page: null,
+      error: body?.error ?? `Could not read the record (HTTP ${res.status}).`,
+    };
   }
   if (!body || !Array.isArray(body.entries)) {
-    return { page: null, error: 'The server sent an unreadable page of records.' };
+    return {
+      page: null,
+      error: 'The server sent an unreadable page of records.',
+    };
   }
   return {
     page: {
@@ -69,10 +79,14 @@ export async function fetchHistoryPage(request: HistoryRequest = {}): Promise<Hi
  * The list deliberately omits the prompt text — it is the heaviest column and
  * only needed for the row being inspected, so it arrives on demand.
  */
-export async function fetchHistoryDetail(id: number): Promise<HistoryDetailDto | string> {
+export async function fetchHistoryDetail(
+  id: number,
+): Promise<HistoryDetailDto | string> {
   let res: Response;
   try {
-    res = await fetch(`/api/history/${id}`, { headers: { accept: 'application/json' } });
+    res = await fetch(`/api/history/${id}`, {
+      headers: { accept: 'application/json' },
+    });
   } catch {
     return 'Could not reach the server.';
   }

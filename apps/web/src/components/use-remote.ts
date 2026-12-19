@@ -36,7 +36,12 @@ import {
   type RemoteProfile,
   type RemoteRunCommand,
 } from '@web3web4/privatic-remote';
-import { keyFacts, keyOwner, toRemoteInput, toRemoteRelease } from './remote-keys';
+import {
+  keyFacts,
+  keyOwner,
+  toRemoteInput,
+  toRemoteRelease,
+} from './remote-keys';
 import {
   MEDIA_SESSION_ACTIONS,
   captureMediaButton,
@@ -77,7 +82,9 @@ export function webRemoteCapabilities(canListen: boolean): RemoteCapabilities {
 }
 
 function hasMediaSession(): boolean {
-  return typeof navigator !== 'undefined' && navigator.mediaSession !== undefined;
+  return (
+    typeof navigator !== 'undefined' && navigator.mediaSession !== undefined
+  );
 }
 
 /** How many logged keys stay on screen. The logger is read while pairing, not audited. */
@@ -169,10 +176,15 @@ export function resolveProfile(
   if (name === 'off') return { profile: null, notices: [] };
   if (name !== 'custom') return { profile: REMOTE_PROFILES[name], notices: [] };
   if (!map.trim()) {
-    return { profile: null, notices: ['No button has been written in the custom map yet.'] };
+    return {
+      profile: null,
+      notices: ['No button has been written in the custom map yet.'],
+    };
   }
   const parsed = parseRemoteMap(map, { modes: MODE_ORDER });
-  const notices = parsed.errors.map((error) => `Line ${error.line}: ${error.message}`);
+  const notices = parsed.errors.map(
+    (error) => `Line ${error.line}: ${error.message}`,
+  );
   if (Object.keys(parsed.keys).length === 0) return { profile: null, notices };
   return { profile: resolveRemoteProfile('custom', parsed), notices };
 }
@@ -181,7 +193,8 @@ export function resolveProfile(
 export function describeDecision(decision: RemoteDecision): string {
   const name = keyName(decision.code) || '(unnamed)';
   const { outcome } = decision;
-  if (!outcome.accepted) return `${name} ignored: ${describeIgnore(outcome.reason)}`;
+  if (!outcome.accepted)
+    return `${name} ignored: ${describeIgnore(outcome.reason)}`;
   return `${name} → ${describeCommand(outcome.command)}`;
 }
 
@@ -196,13 +209,19 @@ export function describeMapping(profile: RemoteProfile | null): string[] {
   const lines: string[] = [];
   for (const control of remoteControls(profile)) {
     const actions = [
-      control.binding.single ? describeCommand(control.binding.single) : undefined,
-      control.binding.long ? `held: ${describeCommand(control.binding.long)}` : undefined,
+      control.binding.single
+        ? describeCommand(control.binding.single)
+        : undefined,
+      control.binding.long
+        ? `held: ${describeCommand(control.binding.long)}`
+        : undefined,
     ].filter((word): word is string => Boolean(word));
     if (actions.length === 0) continue;
     // A button that answers with two letters is named by both: they are one control,
     // and a page that printed one of them would look like a map that had lost a key.
-    lines.push(`${control.codes.map(keyName).join(' + ')} — ${actions.join(', ')}`);
+    lines.push(
+      `${control.codes.map(keyName).join(' + ')} — ${actions.join(', ')}`,
+    );
   }
   return lines;
 }
@@ -242,13 +261,22 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
   const mapText = settings.map;
   const logLevel = settings.log;
 
-  const resolved = useMemo(() => resolveProfile(profileName, mapText), [profileName, mapText]);
+  const resolved = useMemo(
+    () => resolveProfile(profileName, mapText),
+    [profileName, mapText],
+  );
   const profile = resolved.profile;
 
   /** Every code the ring takes, including the half of a paired button nothing is bound to. */
-  const bound = useMemo(() => (profile ? claimedCodes(profile) : []), [profile]);
+  const bound = useMemo(
+    () => (profile ? claimedCodes(profile) : []),
+    [profile],
+  );
   /** Every button the map binds, with the letters one press of it sends. */
-  const controls = useMemo(() => (profile ? remoteControls(profile) : []), [profile]);
+  const controls = useMemo(
+    () => (profile ? remoteControls(profile) : []),
+    [profile],
+  );
   const boundRef = useRef(bound);
   boundRef.current = bound;
   const levelRef = useRef(logLevel);
@@ -314,7 +342,8 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
       // put a dropped line under every button a person presses while pairing.
       if (result.type === 'none') return;
       const decision = result.decision;
-      if (levelRef.current !== 'off') record(decision.at, describeDecision(decision));
+      if (levelRef.current !== 'off')
+        record(decision.at, describeDecision(decision));
       const { outcome } = decision;
       if (!outcome.accepted) return;
       cueRef.current?.play(outcome.cue);
@@ -335,7 +364,11 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
   // old one describes buttons that no longer exist.
   useEffect(() => {
     controllerRef.current = profile
-      ? createRemoteController({ profile, capabilities, state: INITIAL_APP_STATE })
+      ? createRemoteController({
+          profile,
+          capabilities,
+          state: INITIAL_APP_STATE,
+        })
       : null;
     pressedRef.current.clear();
     disarm();
@@ -380,7 +413,8 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
       // A release matters only while something waits for it. A button that
       // already acted on press has nothing left to decide, and logging its
       // release as "ignored" would put a false line in the log.
-      if (!controller || !controller.pending.some((w) => w.code === facts.code)) return;
+      if (!controller || !controller.pending.some((w) => w.code === facts.code))
+        return;
       feed(toRemoteRelease(facts, Date.now()));
     };
 
@@ -404,7 +438,8 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
    * why the handler asks there first.
    */
   useEffect(() => {
-    const session = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    const session =
+      typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
     if (!session || !profile || !usesMediaButton(profile)) return;
     let claimed = false;
     for (const [action, code] of MEDIA_SESSION_ACTIONS) {
@@ -466,7 +501,9 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
     }
     return [
       ...reasons,
-      ...profileWarnings(profile, capabilities).map((warning) => warning.message),
+      ...profileWarnings(profile, capabilities).map(
+        (warning) => warning.message,
+      ),
     ];
   }, [capabilities, loaded, profile, resolved.notices]);
 

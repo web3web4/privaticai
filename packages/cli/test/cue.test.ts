@@ -34,7 +34,8 @@ function fakeChild(overrides: Partial<CueChild> = {}): FakeChild {
 /** A sounds directory that looks like a Mac's. */
 function macSounds(): string {
   const dir = mkdtempSync(join(tmpdir(), 'privatic-sounds-'));
-  for (const name of ['Tink', 'Basso', 'Pop']) writeFileSync(join(dir, `${name}.aiff`), '');
+  for (const name of ['Tink', 'Basso', 'Pop'])
+    writeFileSync(join(dir, `${name}.aiff`), '');
   return dir;
 }
 

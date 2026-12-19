@@ -106,6 +106,23 @@ false` in `apps/web/next.config.ts` is the mitigation and must stay. To confirm 
   log over 10 s — a healthy server serves the document once. A loop only runs while a
   tab is attached, so a measurement with no tab proves nothing. Deleting
   `apps/web/.next` is the manual version of the same fix.
+- **One page returning 500 while the rest are 200 is a stale compiled chunk, not the
+  code.** A dev server can keep serving an SSR chunk that imports an export the source
+  no longer has, and the page fails with `TypeError: ...X is not a function`. The symbol
+  is gone from `apps/web/src` and still present under `apps/web/.next/dev/server/chunks`,
+  so a repository-wide `grep` finds nothing. `apps/web/.next/dev/logs/next-development.log`
+  names the module and the missing export. Fix: stop the server, delete `apps/web/.next`,
+  restart. Confirm with `grep -rl <symbol> apps/web/.next` — it must return nothing.
+- **Every button failing with "This request did not come from this page." is an
+  address-spelling mismatch, not a CSRF bug.** The web server is bound to `127.0.0.1`
+  (`apps/web/package.json`), and Next builds `req.url` from that bind — never from the
+  `Host` header. A page opened as `http://localhost:3000` sends `Origin:
+http://localhost:3000`, which is not the string `req.url` contains, so `sameOrigin()`
+  used to reject the page's own writes. `sameOrigin()` now treats `localhost`,
+  `127.0.0.1` and `::1` as one host at the same port. To check the rule without a
+  browser: `curl -X POST -H 'origin: http://localhost:3000' -d '{"type":"health"}'
+http://127.0.0.1:3000/api/command` must be 200, and `origin: http://elsewhere.example`
+  and `origin: null` must stay 403.
 - `grep -c "npm "` counts `pnpm` followed by a space too; use `\bnpm \b`.
 - `npx tsx -e` runs as CommonJS — use a `.mts` file for ESM scratch.
 - **Vitest does not typecheck JSX the way `tsc` does.** A missing import can pass

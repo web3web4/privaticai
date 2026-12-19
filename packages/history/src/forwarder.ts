@@ -47,6 +47,7 @@ export function forwardAnalyses(
     inflight.add(write);
   };
   return Object.assign(forward, {
-    flush: (): Promise<void> => Promise.allSettled([...inflight]).then(() => undefined),
+    flush: (): Promise<void> =>
+      Promise.allSettled([...inflight]).then(() => undefined),
   });
 }

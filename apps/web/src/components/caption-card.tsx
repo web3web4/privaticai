@@ -22,7 +22,15 @@ interface Props {
   rtl: boolean;
 }
 
-export function CaptionCard({ caption, silent, mode, running, model, language, rtl }: Props) {
+export function CaptionCard({
+  caption,
+  silent,
+  mode,
+  running,
+  model,
+  language,
+  rtl,
+}: Props) {
   const text = caption
     ? caption.text
     : (silent ?? (running ? 'Analysing the first frame…' : 'Paused.'));
@@ -54,8 +62,11 @@ export function CaptionCard({ caption, silent, mode, running, model, language, r
 
       {caption ? (
         <p className="mt-[0.7rem] mb-0 font-mono text-[0.8rem] text-muted">
-          {model} · {Math.round(caption.latencyMs)} ms · frame #{caption.frameSeq} ·{' '}
-          {caption.priority === 'high' ? 'high priority' : `${caption.priority} priority`}
+          {model} · {Math.round(caption.latencyMs)} ms · frame #
+          {caption.frameSeq} ·{' '}
+          {caption.priority === 'high'
+            ? 'high priority'
+            : `${caption.priority} priority`}
         </p>
       ) : null}
     </section>

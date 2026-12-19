@@ -111,7 +111,9 @@ export abstract class FfmpegStreamSource implements FrameSource {
 
       let proc: ChildProcessByStdio<null, Readable, Readable>;
       try {
-        proc = spawn(this.opts.ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        proc = spawn(this.opts.ffmpegPath, args, {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
       } catch (e) {
         reject(e);
         return;
@@ -120,7 +122,12 @@ export abstract class FfmpegStreamSource implements FrameSource {
 
       const parser = new JpegStreamParser((jpeg) => {
         this.seq++;
-        this.last = { jpeg, capturedAt: Date.now(), source: this.id, seq: this.seq };
+        this.last = {
+          jpeg,
+          capturedAt: Date.now(),
+          source: this.id,
+          seq: this.seq,
+        };
         settle(resolve);
       });
 
@@ -140,10 +147,16 @@ export abstract class FfmpegStreamSource implements FrameSource {
       });
       proc.on('exit', (code) => {
         if (this.stopping) return;
-        this.log.warn(`ffmpeg exited code=${code}. stderr:\n${errTail().slice(-800)}`);
+        this.log.warn(
+          `ffmpeg exited code=${code}. stderr:\n${errTail().slice(-800)}`,
+        );
         if (!settled) {
           settled = true;
-          reject(new Error(`ffmpeg exited early (code ${code}): ${this.lastErrorMessage}`));
+          reject(
+            new Error(
+              `ffmpeg exited early (code ${code}): ${this.lastErrorMessage}`,
+            ),
+          );
         }
       });
     });

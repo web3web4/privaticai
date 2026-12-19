@@ -60,12 +60,18 @@ export function LiveBoard() {
               title="Last exchange"
               description="The last sentence that was said here, and what it came back as."
               aside={
-                <Link href="/talk" className="text-[0.78rem]">
+                <Link
+                  href="/talk"
+                  className="text-[0.78rem]"
+                >
                   All of them
                 </Link>
               }
             >
-              <ExchangeCard turn={hud.lastTurn} directions={directions} />
+              <ExchangeCard
+                turn={hud.lastTurn}
+                directions={directions}
+              />
             </Section>
           )}
         </div>
@@ -86,7 +92,10 @@ export function LiveBoard() {
         onMic={hud.toggleMic}
       />
 
-      <HistoryPanel stored={hud.stats?.stored ?? null} directions={directions} />
+      <HistoryPanel
+        stored={hud.stats?.stored ?? null}
+        directions={directions}
+      />
     </AppShell>
   );
 }

@@ -14,7 +14,12 @@
  */
 import { EventEmitter } from 'node:events';
 import { createLogger } from '../logger.js';
-import type { ConversationTurn, SpokenLanguage, TashkeelEngine, TurnOutcome } from '../types.js';
+import type {
+  ConversationTurn,
+  SpokenLanguage,
+  TashkeelEngine,
+  TurnOutcome,
+} from '../types.js';
 import type { OllamaTextClient } from '../vision/ollama.js';
 import { addTashkeel, TASHKEEL_TIMEOUT_MS } from '../vision/tashkeel.js';
 import { inputScript, normalizeForSpeech } from '../vision/prompts.js';
@@ -25,7 +30,11 @@ import { checkTranslation, translateSystem } from './translate.js';
 const log = createLogger('conversation');
 
 /** So a host that holds a conversation needs one import for both. */
-export type { ConversationTurn, SpokenLanguage, TurnOutcome } from '../types.js';
+export type {
+  ConversationTurn,
+  SpokenLanguage,
+  TurnOutcome,
+} from '../types.js';
 
 /** The two languages of one conversation. */
 export type LanguagePair = [SpokenLanguage, SpokenLanguage];
@@ -77,7 +86,10 @@ export interface TurnFailure {
 }
 
 export declare interface Conversation {
-  on<E extends keyof ConversationEvents>(event: E, listener: ConversationEvents[E]): this;
+  on<E extends keyof ConversationEvents>(
+    event: E,
+    listener: ConversationEvents[E],
+  ): this;
   emit<E extends keyof ConversationEvents>(
     event: E,
     ...args: Parameters<ConversationEvents[E]>
@@ -150,7 +162,8 @@ export class Conversation extends EventEmitter {
    * than a decision to make, so the second caller is told to wait.
    */
   say(input: TurnInput): Promise<void> {
-    if (this.working) return Promise.reject(new Error('A turn is already in progress'));
+    if (this.working)
+      return Promise.reject(new Error('A turn is already in progress'));
     this.working = this.run(input).finally(() => {
       this.working = null;
     });
@@ -175,7 +188,14 @@ export class Conversation extends EventEmitter {
       this.emit('error', err, { seq, stage, heard, answer, via });
     };
     const quiet = (latencyMs = Date.now() - started): void => {
-      this.emit('silent', { seq, reason: 'silent', heard, answer, latencyMs, via });
+      this.emit('silent', {
+        seq,
+        reason: 'silent',
+        heard,
+        answer,
+        latencyMs,
+        via,
+      });
     };
 
     // 1. Words. A recording that says nothing is a silent turn rather than an
@@ -186,7 +206,9 @@ export class Conversation extends EventEmitter {
     } else if (input.audio) {
       if (!transcriber) {
         fail(
-          new Error('No speech model is configured, so a recording cannot be read'),
+          new Error(
+            'No speech model is configured, so a recording cannot be read',
+          ),
           'transcribe',
         );
         return;
@@ -211,12 +233,19 @@ export class Conversation extends EventEmitter {
     // «Nothing» is worth translating. Typed words are taken as they stand: a person
     // who typed «42» means it, and nothing about that needs a model call.
     const said = raw.trim();
-    if (!said || ROOM_SOUND.test(said) || (via === 'voice' && !inputScript(said))) {
+    if (
+      !said ||
+      ROOM_SOUND.test(said) ||
+      (via === 'voice' && !inputScript(said))
+    ) {
       quiet();
       return;
     }
     if (!writer) {
-      fail(new Error('No text model is configured, so nothing can be answered'), 'translate');
+      fail(
+        new Error('No text model is configured, so nothing can be answered'),
+        'translate',
+      );
       return;
     }
 
@@ -226,9 +255,18 @@ export class Conversation extends EventEmitter {
     // at all — a typed «42» — keeps the page's own order, because that is the only
     // evidence there is about who meant it.
     if (inputScript(raw)) {
-      const named = await detectLanguage(said, s.languages, writer, s.translateModel, 5_000);
+      const named = await detectLanguage(
+        said,
+        s.languages,
+        writer,
+        s.translateModel,
+        5_000,
+      );
       if (!named) {
-        fail(new Error(`Could not tell which language "${trim(said)}" is in`), 'translate');
+        fail(
+          new Error(`Could not tell which language "${trim(said)}" is in`),
+          'translate',
+        );
         return;
       }
       heard = named;

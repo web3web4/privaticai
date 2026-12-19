@@ -54,8 +54,16 @@ export function needsSecurePage(url: string, pageIsSecure: boolean): boolean {
   }
   if (parsed.protocol !== 'https:') return false;
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
-  return !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) && host !== '::1';
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local')
+  )
+    return false;
+  return (
+    !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) &&
+    host !== '::1'
+  );
 }
 
 /**
@@ -64,7 +72,10 @@ export function needsSecurePage(url: string, pageIsSecure: boolean): boolean {
  * Advice text rather than an exception: the frame loop already reports the
  * failure. This exists so the settings page can name the likely cause up front.
  */
-export function connectionAdvice(url: string, pageIsSecure: boolean): string | null {
+export function connectionAdvice(
+  url: string,
+  pageIsSecure: boolean,
+): string | null {
   if (needsSecurePage(url, pageIsSecure)) {
     return 'This page is served over HTTP, so the browser blocks a call to an https:// endpoint. Serve the app over https, or use a plain http:// address.';
   }
@@ -98,7 +109,9 @@ export function readStoredConnection(
     return {
       url: url.trim(),
       authorization:
-        savedHere && typeof authorization === 'string' && authorization ? authorization : undefined,
+        savedHere && typeof authorization === 'string' && authorization
+          ? authorization
+          : undefined,
       origin: typeof origin === 'string' ? origin : undefined,
     };
   } catch {
@@ -118,7 +131,11 @@ export function writeStoredConnection(
     else
       storage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ url, authorization: value.authorization, origin: value.origin }),
+        JSON.stringify({
+          url,
+          authorization: value.authorization,
+          origin: value.origin,
+        }),
       );
   } catch {
     // Private browsing can refuse writes. The connection still works for this

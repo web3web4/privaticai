@@ -8,9 +8,21 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_MAX_ROWS, DEFAULT_MAX_TURNS, openHistory } from '../src/recorder.js';
-import type { HistoryDetail, HistoryEntry, HistoryStore } from '../src/recorder.js';
-import type { AnalysisRecord, ConversationTurn, TurnOutcome } from '@web3web4/privatic-core/types';
+import {
+  DEFAULT_MAX_ROWS,
+  DEFAULT_MAX_TURNS,
+  openHistory,
+} from '../src/recorder.js';
+import type {
+  HistoryDetail,
+  HistoryEntry,
+  HistoryStore,
+} from '../src/recorder.js';
+import type {
+  AnalysisRecord,
+  ConversationTurn,
+  TurnOutcome,
+} from '@web3web4/privatic-core/types';
 
 /** `node:sqlite` is opt-in on older runtimes; the suite says so out loud. */
 let sqliteAvailable = true;
@@ -72,7 +84,8 @@ async function openStore(
   } = {},
 ): Promise<HistoryStore> {
   const result = await openHistory({ path: join(dir, name), ...options });
-  if ('failure' in result) throw new Error(`openHistory failed: ${result.failure.reason}`);
+  if ('failure' in result)
+    throw new Error(`openHistory failed: ${result.failure.reason}`);
   open.push(result.store);
   return result.store;
 }
@@ -166,7 +179,8 @@ describeSqlite('record + read', () => {
 
   it('serves the display copy when the host supplied one', async () => {
     const store = await openStore('display.db', {
-      encodeDisplay: async (jpeg) => Buffer.concat([Buffer.from('webp:'), jpeg]),
+      encodeDisplay: async (jpeg) =>
+        Buffer.concat([Buffer.from('webp:'), jpeg]),
     });
     await store.record(record());
 
@@ -217,12 +231,17 @@ describeSqlite('record + read', () => {
 
   it('keeps two analyses of the same frame as two rows', async () => {
     const store = await openStore('hazard.db');
-    await store.record(record({ mode: 'hazard', outcome: 'no-result', text: 'None' }));
+    await store.record(
+      record({ mode: 'hazard', outcome: 'no-result', text: 'None' }),
+    );
     await store.record(record({ mode: 'guide' }));
 
     expect(await store.count()).toBe(2);
     // Newest first, so the hazard pass that ran first is the older row.
-    expect((await store.list()).map((r) => r.mode)).toEqual(['guide', 'hazard']);
+    expect((await store.list()).map((r) => r.mode)).toEqual([
+      'guide',
+      'hazard',
+    ]);
   });
 });
 
@@ -230,15 +249,25 @@ describeSqlite('list filters and paging', () => {
   it('filters by mode and outcome', async () => {
     const store = await openStore('filter.db');
     await store.record(record({ mode: 'guide' }));
-    await store.record(record({ mode: 'hazard', outcome: 'no-result', text: 'None' }));
+    await store.record(
+      record({ mode: 'hazard', outcome: 'no-result', text: 'None' }),
+    );
     await store.record(record({ mode: 'read' }));
 
-    expect((await store.list({ mode: 'hazard' })).map((r) => r.mode)).toEqual(['hazard']);
-    expect((await store.list({ outcome: 'no-result' })).map((r) => r.id)).toEqual([2]);
-    expect(await store.list({ mode: 'read', outcome: 'no-result' })).toEqual([]);
-    expect((await store.list({ mode: 'read', outcome: 'description' })).map((r) => r.id)).toEqual([
-      3,
+    expect((await store.list({ mode: 'hazard' })).map((r) => r.mode)).toEqual([
+      'hazard',
     ]);
+    expect(
+      (await store.list({ outcome: 'no-result' })).map((r) => r.id),
+    ).toEqual([2]);
+    expect(await store.list({ mode: 'read', outcome: 'no-result' })).toEqual(
+      [],
+    );
+    expect(
+      (await store.list({ mode: 'read', outcome: 'description' })).map(
+        (r) => r.id,
+      ),
+    ).toEqual([3]);
   });
 
   it('pages backwards without gaps or repeats', async () => {
@@ -256,7 +285,9 @@ describeSqlite('list filters and paging', () => {
   it('counts the rows a filter matches, whatever the paging cursor', async () => {
     const store = await openStore('total.db');
     await store.record(record({ mode: 'guide' }));
-    await store.record(record({ mode: 'hazard', outcome: 'no-result', text: 'None' }));
+    await store.record(
+      record({ mode: 'hazard', outcome: 'no-result', text: 'None' }),
+    );
     await store.record(record({ mode: 'hazard' }));
 
     expect(await store.total()).toBe(3);
@@ -264,10 +295,14 @@ describeSqlite('list filters and paging', () => {
     expect(await store.total({ mode: 'hazard', outcome: 'no-result' })).toBe(1);
     expect(await store.total({ outcome: 'error' })).toBe(0);
     // `before` pages the list; it must not shrink the total mid-page.
-    expect((await store.list({ before: 4, mode: 'hazard' })).map((r) => r.id)).toEqual([3, 2]);
+    expect(
+      (await store.list({ before: 4, mode: 'hazard' })).map((r) => r.id),
+    ).toEqual([3, 2]);
     expect(await store.total({ before: 4, mode: 'hazard' })).toBe(2);
     expect(await store.total({ before: 2, mode: 'hazard' })).toBe(2);
-    expect((await store.list({ before: 2, mode: 'hazard' })).map((r) => r.id)).toEqual([]);
+    expect(
+      (await store.list({ before: 2, mode: 'hazard' })).map((r) => r.id),
+    ).toEqual([]);
   });
 
   it('clamps the limit so a bad query cannot read the whole file', async () => {
@@ -378,7 +413,9 @@ describeSqlite('turns', () => {
 
     expect(store.listTurns().rows.map((row) => row.seq)).toEqual([4, 2, 3, 1]);
     expect(store.listTurns().total).toBe(4);
-    expect(store.listTurns({ limit: 2 }).rows.map((row) => row.seq)).toEqual([4, 2]);
+    expect(store.listTurns({ limit: 2 }).rows.map((row) => row.seq)).toEqual([
+      4, 2,
+    ]);
     const page = store.listTurns({ limit: 2, offset: 2 });
     expect(page.rows.map((row) => row.seq)).toEqual([3, 1]);
     expect(page.total).toBe(4);
@@ -397,8 +434,13 @@ describeSqlite('turns', () => {
       rows: [expect.objectContaining({ seq: 2 })],
       total: 1,
     });
-    expect(store.listTurns({ sinceMs: 2000 }).rows.map((row) => row.seq)).toEqual([3, 2]);
-    expect(store.listTurns({ outcome: 'ok', sinceMs: 2000 })).toEqual({ rows: [], total: 0 });
+    expect(
+      store.listTurns({ sinceMs: 2000 }).rows.map((row) => row.seq),
+    ).toEqual([3, 2]);
+    expect(store.listTurns({ outcome: 'ok', sinceMs: 2000 })).toEqual({
+      rows: [],
+      total: 0,
+    });
     expect(store.listTurns({ outcome: 'ok', sinceMs: 1000 }).total).toBe(1);
   });
 
@@ -424,7 +466,9 @@ describeSqlite('turns', () => {
       'timeout',
       'error',
     ];
-    outcomes.forEach((outcome, i) => store.recordTurn(turn({ seq: i + 1, outcome })));
+    outcomes.forEach((outcome, i) =>
+      store.recordTurn(turn({ seq: i + 1, outcome })),
+    );
 
     expect(store.countTurns()).toBe(8);
     expect(store.stats()).toEqual({
@@ -456,7 +500,10 @@ describeSqlite('turn retention and clearing', () => {
   });
 
   it('keeps turns through a frame trim', async () => {
-    const store = await openStore('frame-trim.db', { maxRows: 2, maxTurns: 50 });
+    const store = await openStore('frame-trim.db', {
+      maxRows: 2,
+      maxTurns: 50,
+    });
     store.recordTurn(turn({ seq: 1 }));
     for (let i = 1; i <= 5; i++) await store.record(record({ frameSeq: i }));
 
@@ -535,7 +582,8 @@ describeSqlite('a file from before the turns table', () => {
     const { DatabaseSync } = await import('node:sqlite');
     const path = join(dir, 'v1.db');
     const created = await openHistory({ path });
-    if ('failure' in created) throw new Error(`openHistory failed: ${created.failure.reason}`);
+    if ('failure' in created)
+      throw new Error(`openHistory failed: ${created.failure.reason}`);
     await created.store.record(record({ frameSeq: 1 }));
     created.store.close();
 
@@ -545,7 +593,8 @@ describeSqlite('a file from before the turns table', () => {
     older.close();
 
     const opened = await openHistory({ path });
-    if ('failure' in opened) throw new Error(`openHistory failed: ${opened.failure.reason}`);
+    if ('failure' in opened)
+      throw new Error(`openHistory failed: ${opened.failure.reason}`);
     const store = opened.store;
     open.push(store);
 
@@ -556,7 +605,9 @@ describeSqlite('a file from before the turns table', () => {
     expect(await store.count()).toBe(1);
 
     const file = new DatabaseSync(path);
-    expect(file.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(file.prepare('PRAGMA user_version').get()).toEqual({
+      user_version: 2,
+    });
     file.close();
   });
 });

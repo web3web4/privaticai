@@ -49,7 +49,10 @@ function healthy(answer: (text: string) => string = (t) => t) {
   ichkil.create.mockResolvedValue(fakeDiacritizer(answer));
 }
 
-function textModel(answer: string): { vision: OllamaVision; prompts: string[] } {
+function textModel(answer: string): {
+  vision: OllamaVision;
+  prompts: string[];
+} {
   const prompts: string[] = [];
   const vision = {
     model: 'fake-text:test',
@@ -65,7 +68,8 @@ function textModel(answer: string): { vision: OllamaVision; prompts: string[] } 
 const LOCAL_VOWELLER = {
   async install(answer: (text: string) => string = () => VOWELED) {
     healthy(answer);
-    const { warmTashkeelEngine } = await import('../src/vision/ichkilTashkeel.js');
+    const { warmTashkeelEngine } =
+      await import('../src/vision/ichkilTashkeel.js');
     await warmTashkeelEngine();
   },
 };
@@ -105,7 +109,12 @@ describe('the local voweller', () => {
     expect(await mod.warmTashkeelEngine()).toBe(true);
     expect(ichkil.calls).lengthOf(1);
     const status = mod.localTashkeelStatus();
-    expect(status).toMatchObject({ installed: true, ready: true, failed: false, loading: false });
+    expect(status).toMatchObject({
+      installed: true,
+      ready: true,
+      failed: false,
+      loading: false,
+    });
     expect(status.detail).toBe('');
   });
 
@@ -146,7 +155,8 @@ describe('the local voweller', () => {
 
 describe('engine choice', () => {
   it('lists the engines a host may choose', async () => {
-    const { isTashkeelEngine, TASHKEEL_ENGINES } = await import('../src/vision/tashkeel.js');
+    const { isTashkeelEngine, TASHKEEL_ENGINES } =
+      await import('../src/vision/tashkeel.js');
     expect([...TASHKEEL_ENGINES]).toEqual(['ichkil', 'llm']);
     expect(TASHKEEL_ENGINES.map(isTashkeelEngine)).toEqual([true, true]);
     expect(isTashkeelEngine('off')).toBe(false);
@@ -166,7 +176,9 @@ describe('engine choice', () => {
     await LOCAL_VOWELLER.install();
     const { addTashkeel } = await import('../src/vision/tashkeel.js');
     const { vision, prompts } = textModel(VOWELED);
-    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'llm')).toBe(VOWELED);
+    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'llm')).toBe(
+      VOWELED,
+    );
     expect(prompts).toEqual([PLAIN]);
   });
 
@@ -176,7 +188,9 @@ describe('engine choice', () => {
     const mod = await engine();
     await mod.warmTashkeelEngine();
     const { vision, prompts } = textModel(VOWELED);
-    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'ichkil')).toBe(VOWELED);
+    expect(
+      await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'ichkil'),
+    ).toBe(VOWELED);
     expect(prompts).toEqual([PLAIN]);
   });
 
@@ -184,7 +198,9 @@ describe('engine choice', () => {
     await LOCAL_VOWELLER.install();
     const { addTashkeel } = await import('../src/vision/tashkeel.js');
     const { vision } = textModel('There is a red cup on the table');
-    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'llm')).toBe(VOWELED);
+    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, 'llm')).toBe(
+      VOWELED,
+    );
   });
 
   it('speaks the caption plain when both engines fail', async () => {
@@ -194,7 +210,9 @@ describe('engine choice', () => {
     await mod.warmTashkeelEngine();
     const { vision } = textModel('');
     const first: TashkeelEngine = 'ichkil';
-    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, first)).toBe(PLAIN);
+    expect(await addTashkeel(PLAIN, vision, 'text-model', 8_000, first)).toBe(
+      PLAIN,
+    );
   });
 
   it('never spends a call on a caption that already carries every mark', async () => {

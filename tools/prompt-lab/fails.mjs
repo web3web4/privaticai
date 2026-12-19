@@ -3,7 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const dir = fileURLToPath(new URL('./data/', import.meta.url));
-const rows = JSON.parse(readFileSync(`${dir}result-${process.argv[2]}.json`, 'utf8'));
+const rows = JSON.parse(
+  readFileSync(`${dir}result-${process.argv[2]}.json`, 'utf8'),
+);
 const lang = process.argv[3];
 const m = {};
 for (const r of rows.filter((r) => r.lang === lang)) {
@@ -13,7 +15,9 @@ for (const r of rows.filter((r) => r.lang === lang)) {
   if (r.ok) m[k].ok++;
 }
 console.log(JSON.stringify(m));
-for (const r of rows.filter((r) => r.lang === lang && (!r.ok || r.flags.length)))
+for (const r of rows.filter(
+  (r) => r.lang === lang && (!r.ok || r.flags.length),
+))
   console.log(
     r.mode,
     r.frame,

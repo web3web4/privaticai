@@ -6,9 +6,18 @@
  * and a 400 that means "this model cannot listen" rather than "try again".
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { OllamaTranscriber, TranscribeError, audioFailure } from '../src/llm/transcribe.js';
+import {
+  OllamaTranscriber,
+  TranscribeError,
+  audioFailure,
+} from '../src/llm/transcribe.js';
 import { toWav16kMono } from '../src/audio/pcm.js';
 
 interface Reply {
@@ -29,11 +38,15 @@ interface Captured {
 class StubServer {
   private replies: Reply[] = [];
   readonly requests: Captured[] = [];
-  private readonly server: Server = createServer((req, res) => void this.handle(req, res));
+  private readonly server: Server = createServer(
+    (req, res) => void this.handle(req, res),
+  );
 
   static async start(): Promise<StubServer> {
     const stub = new StubServer();
-    await new Promise<void>((resolve) => stub.server.listen(0, '127.0.0.1', () => resolve()));
+    await new Promise<void>((resolve) =>
+      stub.server.listen(0, '127.0.0.1', () => resolve()),
+    );
     return stub;
   }
 
@@ -64,7 +77,10 @@ class StubServer {
     return this.replies.shift() ?? { body: { text: '' } };
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     this.requests.push({
@@ -78,7 +94,9 @@ class StubServer {
     if (reply.hang) return;
     if (reply.delayMs) await new Promise((r) => setTimeout(r, reply.delayMs));
     const body =
-      typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body ?? { text: '' });
+      typeof reply.body === 'string'
+        ? reply.body
+        : JSON.stringify(reply.body ?? { text: '' });
     res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' });
     res.end(body);
   }

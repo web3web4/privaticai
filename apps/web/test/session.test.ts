@@ -7,8 +7,16 @@
  * so nothing here touches the camera, ffmpeg, or Ollama.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MODE_ORDER, languageOptions, type Engine } from '@web3web4/privatic-core';
-import { DEFAULT_MAX_ROWS, defaultHistoryPath, openHistory } from '@web3web4/privatic-history';
+import {
+  MODE_ORDER,
+  languageOptions,
+  type Engine,
+} from '@web3web4/privatic-core';
+import {
+  DEFAULT_MAX_ROWS,
+  defaultHistoryPath,
+  openHistory,
+} from '@web3web4/privatic-history';
 import { WebSession } from '../src/server/session.js';
 import type { AnalysisRecord } from '@web3web4/privatic-core';
 import type { ModelInfo } from '@web3web4/privatic-core/types';
@@ -28,7 +36,10 @@ vi.mock('../src/server/health.js', () => ({
 }));
 
 /** Session with the engine call stubbed out; returns the fake engine it uses. */
-function makeSession(): { session: WebSession; engine: ReturnType<typeof fakeEngine> } {
+function makeSession(): {
+  session: WebSession;
+  engine: ReturnType<typeof fakeEngine>;
+} {
   const session = new WebSession();
   const engine = fakeEngine();
   vi.spyOn(session, 'ensure').mockResolvedValue(engine as unknown as Engine);
@@ -56,7 +67,10 @@ function fakeEngine() {
 }
 
 /** Collects what a subscribed browser receives. */
-function recorder(session: WebSession): { events: ServerEvent[]; stop: () => void } {
+function recorder(session: WebSession): {
+  events: ServerEvent[];
+  stop: () => void;
+} {
   const events: ServerEvent[] = [];
   const stop = session.subscribe((e) => events.push(e));
   return { events, stop };
@@ -70,7 +84,8 @@ function recorder(session: WebSession): { events: ServerEvent[]; stop: () => voi
  * racing the very behaviour it is not about.
  */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 5; i += 1)
+    await new Promise((resolve) => setImmediate(resolve));
 }
 
 const ENV = {
@@ -132,7 +147,9 @@ describe('WebSession before the engine exists', () => {
 
   it('reports the voweller as it was configured, including when it is off', () => {
     expect(makeSession().session.state().settings.tashkeel).toBe(true);
-    expect(makeSession().session.runtime().tashkeelModel).toBe('qwen3-vl:4b-instruct');
+    expect(makeSession().session.runtime().tashkeelModel).toBe(
+      'qwen3-vl:4b-instruct',
+    );
     process.env.PRIVATIC_TASHKEEL = '0';
     process.env.PRIVATIC_TASHKEEL_MODEL = 'ara-model:1b';
     const { session } = makeSession();
@@ -192,7 +209,10 @@ describe('WebSession: runtime settings', () => {
    * that expects a live effect has to install the fake the same way `ensure()`
    * would have.
    */
-  function withEngine(session: WebSession, engine: ReturnType<typeof fakeEngine>) {
+  function withEngine(
+    session: WebSession,
+    engine: ReturnType<typeof fakeEngine>,
+  ) {
     (session as unknown as { engine: unknown }).engine = engine;
   }
 
@@ -341,7 +361,9 @@ describe('WebSession: runtime settings', () => {
     expect(after).toEqual(['en', 'de', 'ar']);
     expect(before).toContain('tr');
     expect(after).not.toContain('tr');
-    expect(session.state().languages.length).toBe(languageOptions('gemma3:4b').length);
+    expect(session.state().languages.length).toBe(
+      languageOptions('gemma3:4b').length,
+    );
     expect((await session.sources()).models).toEqual(MODELS);
 
     await session.setOllamaUrl('http://gpu.local:11434/');
@@ -360,7 +382,8 @@ describe('WebSession: runtime settings', () => {
     withEngine(session, engine);
     mockProbes(session);
     healthCalls.length = 0;
-    const lastVision = () => engine.updateVision.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    const lastVision = () =>
+      engine.updateVision.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 
     await session.setOllamaUrl('https://gpu.lan:11434', 'Bearer secret-token');
     expect(session.runtime().ollamaUrl).toBe('https://gpu.lan:11434');
@@ -430,9 +453,9 @@ describe('WebSession: runtime settings', () => {
     engine.setSource.mockClear();
 
     // A folder without images cannot start, and the message says which one.
-    await expect(session.setSource('file', '/no/such/frames-folder')).rejects.toThrow(
-      /frames-folder/,
-    );
+    await expect(
+      session.setSource('file', '/no/such/frames-folder'),
+    ).rejects.toThrow(/frames-folder/);
     expect(session.runtime().sourceKind).toBe('demo');
     expect(session.stats().source).toBe(before);
     expect(engine.setSource).not.toHaveBeenCalled();
@@ -470,9 +493,13 @@ describe('WebSession: runtime settings', () => {
 
     await session.setIntervalSec(9);
     const stats = events.filter((e) => e.type === 'stats').at(-1);
-    expect(stats).toEqual({ type: 'stats', stats: expect.objectContaining({}) });
+    expect(stats).toEqual({
+      type: 'stats',
+      stats: expect.objectContaining({}),
+    });
     expect(
-      (stats as { stats: { runtime: { intervalSec: number } } }).stats.runtime.intervalSec,
+      (stats as { stats: { runtime: { intervalSec: number } } }).stats.runtime
+        .intervalSec,
     ).toBe(9);
 
     events.length = 0;
@@ -548,40 +575,92 @@ describe('WebSession: the record', () => {
     other.close();
   });
 
-  it.skipIf(!SQLITE)('serves rows written to the configured database', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'privatic-web-history-'));
-    process.env.PRIVATIC_RECORD = '1';
-    process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+  it.skipIf(!SQLITE)(
+    'serves rows written to the configured database',
+    async () => {
+      dir = await mkdtemp(join(tmpdir(), 'privatic-web-history-'));
+      process.env.PRIVATIC_RECORD = '1';
+      process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
 
-    const opened = await openHistory({ path: process.env.PRIVATIC_HISTORY_DB });
-    if (!('store' in opened)) throw new Error(opened.failure.reason);
-    await opened.store.record(storedRecord(1));
-    opened.store.close();
+      const opened = await openHistory({
+        path: process.env.PRIVATIC_HISTORY_DB,
+      });
+      if (!('store' in opened)) throw new Error(opened.failure.reason);
+      await opened.store.record(storedRecord(1));
+      opened.store.close();
 
-    const session = new WebSession();
-    // A tab is told the row count as soon as it subscribes, without waiting
-    // for the engine to exist.
-    const { events } = recorder(session);
-    // Any read opens the store, and opening counts the rows already in it.
-    const page = await session.historyList({});
-    expect(page).not.toBeNull();
-    const stats = events.filter((e) => e.type === 'stats').at(-1);
-    expect(stats?.type === 'stats' ? stats.stats.stored : null).toBe(1);
-    expect(page?.entries).toHaveLength(1);
-    expect(page?.entries[0]).toMatchObject({ id: 1, text: 'Sentence 1', hasImage: true });
-    expect(page?.entries[0]).not.toHaveProperty('prompt');
+      const session = new WebSession();
+      // A tab is told the row count as soon as it subscribes, without waiting
+      // for the engine to exist.
+      const { events } = recorder(session);
+      // Any read opens the store, and opening counts the rows already in it.
+      const page = await session.historyList({});
+      expect(page).not.toBeNull();
+      const stats = events.filter((e) => e.type === 'stats').at(-1);
+      expect(stats?.type === 'stats' ? stats.stats.stored : null).toBe(1);
+      expect(page?.entries).toHaveLength(1);
+      expect(page?.entries[0]).toMatchObject({
+        id: 1,
+        text: 'Sentence 1',
+        hasImage: true,
+      });
+      expect(page?.entries[0]).not.toHaveProperty('prompt');
 
-    const detail = await session.historyDetail(1);
-    expect(detail?.prompt).toBe('Describe what is directly in front of the camera.');
-    expect(detail?.system).toContain('blind');
+      const detail = await session.historyDetail(1);
+      expect(detail?.prompt).toBe(
+        'Describe what is directly in front of the camera.',
+      );
+      expect(detail?.system).toContain('blind');
 
-    const image = await session.historyImage(1);
-    expect(image?.body.toString()).toBe('jpeg-1');
-    expect(image?.mime).toBe('image/jpeg');
+      const image = await session.historyImage(1);
+      expect(image?.body.toString()).toBe('jpeg-1');
+      expect(image?.mime).toBe('image/jpeg');
 
-    expect(await session.historyDetail(99)).toBeNull();
-    await session.close();
-  });
+      expect(await session.historyDetail(99)).toBeNull();
+      await session.close();
+    },
+  );
+
+  it.skipIf(!SQLITE)(
+    'writes one row per analysis, even after the record is reopened',
+    async () => {
+      dir = await mkdtemp(join(tmpdir(), 'privatic-web-once-'));
+      process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+
+      const { session } = makeSession();
+      const engine = emitter();
+      session.relay(engine as unknown as Engine);
+      // A reopened file only reaches the running engine, so the session has to have one.
+      (session as unknown as { engine: unknown }).engine = engine;
+
+      // Recording starts off, then on: the writer is attached to an engine whose
+      // `analysis` handler has existed since `relay()`, so this must add a
+      // forwarder, not a second subscription.
+      await session.setRecord(true);
+      engine.fire('analysis', storedRecord(1));
+      // Changing the limit reopens the file, which is the same situation again.
+      await session.setHistoryLimit(500);
+      engine.fire('analysis', storedRecord(2));
+      await session.setRecord(false);
+      await session.setRecord(true);
+      engine.fire('analysis', storedRecord(3));
+
+      // Switching off flushes the writes in flight and releases the file.
+      await session.setRecord(false);
+      const reopened = await openHistory({
+        path: process.env.PRIVATIC_HISTORY_DB,
+      });
+      if (!('store' in reopened)) throw new Error(reopened.failure.reason);
+      const entries = await reopened.store.list({});
+      reopened.store.close();
+      expect(entries.map((entry) => entry.text)).toEqual([
+        'Sentence 3',
+        'Sentence 2',
+        'Sentence 1',
+      ]);
+      await session.close();
+    },
+  );
 
   it.skipIf(!SQLITE)('keeps the file closed after close', async () => {
     dir = await mkdtemp(join(tmpdir(), 'privatic-web-close-'));
@@ -600,7 +679,9 @@ describe('WebSession: the record', () => {
     expect(session.stats().stored).toBeNull();
 
     // A reopened file would answer again, so the record stays out of reach.
-    const reopened = await openHistory({ path: process.env.PRIVATIC_HISTORY_DB });
+    const reopened = await openHistory({
+      path: process.env.PRIVATIC_HISTORY_DB,
+    });
     if (!('store' in reopened)) throw new Error(reopened.failure.reason);
     await reopened.store.record(storedRecord(7));
     reopened.store.close();
@@ -634,7 +715,11 @@ describe('WebSession.subscribe', () => {
     const b = recorder(session);
     await settle();
     session.pushLog('info', 'hello');
-    expect(a.events.at(-1)).toEqual({ type: 'log', level: 'info', text: 'hello' });
+    expect(a.events.at(-1)).toEqual({
+      type: 'log',
+      level: 'info',
+      text: 'hello',
+    });
     expect(b.events.at(-1)).toEqual(a.events.at(-1));
   });
 });
@@ -684,7 +769,11 @@ describe('WebSession commands', () => {
     // question is the top-level field the HUD reads.
     expect(session.state().settings.question).toBe(ENV.PRIVATIC_QUESTION);
     expect(session.state().question).toBe('Is the door open?');
-    expect(events.at(-1)).toEqual({ type: 'mode', mode: 'guide', question: 'Is the door open?' });
+    expect(events.at(-1)).toEqual({
+      type: 'mode',
+      mode: 'guide',
+      question: 'Is the door open?',
+    });
   });
 
   it('setMode can change the question in the same command', async () => {
@@ -752,7 +841,9 @@ describe('WebSession spoken language', () => {
 
   it('rejects a language it does not support', async () => {
     const { session } = makeSession();
-    await expect(session.setLanguage('xx' as 'en')).rejects.toThrow('unsupported language: xx');
+    await expect(session.setLanguage('xx' as 'en')).rejects.toThrow(
+      'unsupported language: xx',
+    );
   });
 });
 
@@ -760,19 +851,28 @@ describe('WebSession spoken language', () => {
  * An engine that only has to hand over its handlers, so a test can be the engine.
  */
 function emitter() {
-  const handlers = new Map<string, (...args: never[]) => void>();
+  const handlers = new Map<string, ((...args: never[]) => void)[]>();
   return {
+    // Like node:events, one `on` per line and every handler runs: a listener
+    // added twice is a write that happens twice.
     on(name: string, handler: (...args: never[]) => void): void {
-      handlers.set(name, handler);
+      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
     },
     fire(name: string, ...args: unknown[]): void {
-      handlers.get(name)?.(...(args as never[]));
+      for (const handler of handlers.get(name) ?? [])
+        handler(...(args as never[]));
     },
+    // A session that holds an engine shuts it down on close.
+    pause: (): void => {},
+    stop: async (): Promise<void> => {},
   };
 }
 
 /** The browser events one engine event produced, with no record open. */
-async function relayed(event: string, ...args: unknown[]): Promise<ServerEvent[]> {
+async function relayed(
+  event: string,
+  ...args: unknown[]
+): Promise<ServerEvent[]> {
   const { session } = makeSession();
   const engine = emitter();
   session.relay(engine as unknown as Engine);
@@ -801,7 +901,9 @@ describe('what the engine tells an open page', () => {
       priority: 'normal',
     });
     expect(types(events)).toEqual(['caption', 'stats']);
-    expect((events[0] as { caption: { text: string } }).caption.text).toBe('A wooden door, open.');
+    expect((events[0] as { caption: { text: string } }).caption.text).toBe(
+      'A wooden door, open.',
+    );
   });
 
   it('says a frame found nothing worth saying, and still counts it', async () => {
@@ -814,7 +916,12 @@ describe('what the engine tells an open page', () => {
     expect(types(events)).toEqual(['silent', 'stats']);
     expect(events[0]).toEqual({
       type: 'silent',
-      silent: { mode: 'find', frameSeq: 5, reason: 'no-result', latencyMs: 700 },
+      silent: {
+        mode: 'find',
+        frameSeq: 5,
+        reason: 'no-result',
+        latencyMs: 700,
+      },
     });
   });
 
@@ -840,7 +947,11 @@ describe('what the engine tells an open page', () => {
   it('turns an engine failure into a line the page can show', async () => {
     const events = await relayed('error', new Error('capture failed'), 9);
     expect(types(events)).toEqual(['log', 'stats']);
-    expect(events[0]).toEqual({ type: 'log', level: 'error', text: 'frame 9: capture failed' });
+    expect(events[0]).toEqual({
+      type: 'log',
+      level: 'error',
+      text: 'frame 9: capture failed',
+    });
   });
 
   it('names a model that cannot read images', async () => {

@@ -22,13 +22,13 @@ microphone ──► local speech model ──► the same sentence, other langu
 
 The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
-Everything is **local-first**: no cloud API, no account, no telemetry. Local-first, not local-only — the org cloud stack (Supabase, Vercel) stays out because the requirement is on-device operation, and the reasons are recorded in `agents-instructions/architecture-reference.md`. One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera swappable, and every shipped source is something the machine can reach directly: `webcam` (built-in / USB capture device), `file` (folder replay), `demo` (synthetic frames, zero permissions needed). No network cameras, no credentials.
+Everything is **local-first**: no cloud API, no account, no telemetry. Local-first, not local-only — the org cloud stack (Supabase, Vercel) stays out of the shipped path because the requirement is on-device operation; a hosted web service built on the engine is a different surface and may use it. The reasons are recorded in `agents-instructions/architecture-reference.md`. One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera swappable, and every shipped source is something the machine can reach directly: `webcam` (built-in / USB capture device), `file` (folder replay), `demo` (synthetic frames, zero permissions needed). No network cameras, no credentials.
 
 Speech is a **host** concern: the CLI uses `/usr/bin/say` & friends, the web app uses the browser's `speechSynthesis`. Core never speaks.
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and the test suite are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work lives in `task-plans/todo/backlog.md`; small independent ideas and findings live in `task-plans/todo/scratch.md`.
+The POC is complete and runs end to end on macOS arm64 (see "Verified Environment" at the bottom). Typecheck, build, lint, format and the test suite are green. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6 maps it out; the web app is the worked example). Ordered next work, small independent ideas and findings all live in `task-plans/todo/notes.md`; the ordered block at its top tags each item `[critical]`, `[high]`, `[medium]` or `[low]`.
 
 ## Project Type
 
@@ -66,15 +66,15 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
   - All other `.md` files should only be created inside `task-plans/` or `docs/` unless the task explicitly requires otherwise.
     Documentation reflects the current state. The one exception is `docs/archive/`, whose purpose is to hold a frozen record; it keeps its wording.
 
-- **No work items in live docs**: `docs/`, `README.md`, `AGENTS.md` and `agents-instructions/` describe what the system **is**. Pending states, TODOs, "not yet done", "applicable-later" and "when X lands, do Y" belong only under `task-plans/` — ordered work in `todo/backlog.md`, small independent items in `todo/scratch.md`, tracked work in its own artifact.
-- **`task-plans/todo/backlog.md` is the ordered work list**; `todo/scratch.md` holds the small independent items that will never need an artifact. Neither indexes artifacts: `node .agents/skills/task-plans/scripts/plans.mjs` lists what is in `todo/` and `doing/`.
+- **No work items in live docs**: `docs/`, `README.md`, `AGENTS.md` and `agents-instructions/` describe what the system **is**. Pending states, TODOs, "not yet done", "applicable-later" and "when X lands, do Y" belong only under `task-plans/` — small and ordered items in `todo/notes.md`, tracked work in its own artifact.
+- **`task-plans/todo/notes.md` is the project's note file**; its `## Ordered next work` block is the ordered list (one bullet each, tagged `[critical]`, `[high]`, `[medium]` or `[low]` — the tags `plans.mjs notes promote` reads as the card's priority) and the rest holds the small independent items that will never need an artifact. It indexes no artifacts, and no file does: an agent lists the board with `node .agents/skills/task-plans/scripts/plans.mjs`, a person looks at the same folders on the board (`pnpm board`).
 - **No backward compatibility**: the POC has no external consumers. Never add shims, compat layers, aliasing or transitional adapters — implement the cleanest design.
 - **Specs vs. code**: `docs/REQUIREMENTS.md` is the requirements source of truth. If code deviates from it but the code is better, propose updating the document — don't "fix" working code.
 
 ### Non-negotiables
 
 1. **Nothing the model "thinks" may ever be spoken.** Read `docs/DESIGN-DECISIONS.md` D3/D4 before touching `packages/core/src/vision/ollama.ts`, `packages/core/src/vision/prompts.ts` or `packages/core/src/conversation/translate.ts`. Chain of thought reaching speech is an accessibility failure, not a cosmetic one. The same rule covers the other direction: an answer that was not actually produced — refused, wrong script, too long to be a translation — is never spoken as if it were.
-2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` and `packages/settings` counts at **0** — both files are written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32, D36). Do not add a dependency to a host without saying so.
+2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` and `packages/settings` counts at **0** — both files are written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32, D36). Do not add a dependency to a host without saying so. The counts bind the library packages, not a future hosted web service built on the engine — such a service can use the org stack (Supabase, Next.js, Vercel) while the local path stays offline-capable.
 3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
 4. **Shut down everything you start.** After any run, check
    `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
@@ -82,16 +82,17 @@ The long-form versions are `docs/ARCHITECTURE.md` (data flow, module map, portab
 
 ## AI Agent Workflow (The "task-plans" system)
 
-Plans, task breakdowns, investigation notes, and progress logs are not chat output. They are Markdown artifacts under `task-plans/[status]/[category]/`. Status is `todo`/`doing`/`done`. This project's categories are `features`, `fixes`, and `analysis`.
+Plans, task breakdowns, investigation notes, and progress logs are not chat output. They are Markdown artifacts under `task-plans/[status]/[category]/`. The statuses are `todo`/`doing`/`review`/`done`. This project's categories are `features`, `fixes`, and `analysis`.
 
 - **The skill owns the process — read it before you act on it**: Before planning a non-trivial task, creating, moving, or completing an artifact, or resuming earlier work, read [`task-plans`](.agents/skills/task-plans/SKILL.md) in full. Its Procedure 0 decides whether the task needs an artifact. Do not work from memory and do not skim: if you have not opened the file this session, you do not know the rules. It is installed by `npx skills` and shared across repos — never edit it in place; project-specific rules belong in this file.
 - **The deliverable is the artifact, not the chat reply**: When the user asks for a plan, review, audit, or analysis, the deliverable is the artifact file. Reply with a link to it and a short summary.
-- **The list is state, not work**: The `task-plans` script lists the artifacts in `todo/` and `doing/`. Use it to check whether a task is already open, never to pick work on your own. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, show the user the `doing` list and ask which one — do not guess, and do not create a duplicate.
-- **Park stray findings in `scratch.md`**: Notice a bug, idea, reusable pattern, or architectural insight while doing unrelated work? Append one short entry to `task-plans/todo/scratch.md` and continue the current task. Do not investigate it, and do not open an artifact for it.
-- **Complete verified work**: Move an artifact to `done/` as soon as its plan, validation, and outcome are complete. Do not wait for a commit; Git approval is a separate rule.
+- **The board is state, not a source of work**: The `task-plans` script lists the cards in every column. Use it to check whether a task is already open, never to pick work on your own. Take a card only when the user names it, tells you to take the next task, or tells you to work or review the board on your own. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, show the user the `doing` list and ask which one — do not guess, and do not create a duplicate.
+- **Park stray findings in `notes.md`**: Notice a bug, idea, reusable pattern, or architectural insight while doing unrelated work? Append one line to `task-plans/todo/notes.md` with `node .agents/skills/task-plans/scripts/plans.mjs notes add "<text>"` and continue the current task. Do not investigate it, and do not open an artifact for it; a note becomes a card only when the user decides (`plans.mjs notes promote N <category>`).
+- **Hand over for review, don't close**: When an artifact's plan, validation and `Outcome` are complete, move it to `review/` with `plans.mjs move CARD review --by "<name>"` and report it as ready. Only acceptance moves it to `done/` (Procedure 5), and the author never accepts their own card. Do not wait for a commit; Git approval is a separate rule.
 
 ## Reasoning & Pushback
 
+- **Serve the intent, not the wording**: Before you act, work out what the user wants to achieve and which problem they want solved. Act on that understanding, not only on the literal words. If the literal request would not solve the problem, or you see a better way to solve it, say so before you act and recommend the alternative. Never replace the request with your own solution without saying so; the user decides. If you cannot tell what the user wants to achieve, ask.
 - **Fact-based, not agreeable**: If a request relies on a flawed assumption or conflicts with project conventions/architecture, challenge it directly. Do not execute a bad plan just to be helpful.
 - **Critical plan evaluation**: Plans, architecture docs, and prior agent artifacts are inputs, not gospel. Verify claims against actual code and data before executing. When you spot gaps, conflicts, or suboptimal choices — flag them before executing and propose an alternative. Do not over-flag cosmetic or subjective concerns — focus on issues that would cause bugs, data inconsistencies, or architectural drift.
 - **No silent omissions**: If an edge case, requirement, or code block is being skipped, explicitly state what was omitted and why.
@@ -103,7 +104,9 @@ Applies to everything you write — chat replies, docs, code comments, commit me
 
 - **Plain English**: Write for non-native readers. One idea per sentence. Prefer the common word (`use` not `utilize`, `about` not `regarding`, `start` not `commence`). No idioms or metaphors. Keep technical and domain terms exact — never simplify `idempotent`, `nonce` or `RSC` into an approximation.
 - **Direct sentences**: Subject → verb → object, active voice. Avoid passive constructions and long clauses stacked before the subject.
+- **No abbreviations**: Write the full words: `Priority 1`, not `P1`; `Requirement 3`, not `R3`; `for example`, not `e.g.`. A reader with no earlier context must understand every word without a legend. The exceptions are a term better known by its short form (`API`, `URL`, `PR`) and a name that code or a tool defines.
 - **Zero filler**: Skip formalities like pleasantries and apologies. Focus on actionable steps and code.
+- **Minimum context for agents**: An agent pays for every line it reads, every time it reads it: this file, a skill, a prompt, a plan, an instruction file. Write only what changes what the agent does. Say each thing once, in the one place that needs it, and link to it from anywhere else. Keep a reason only when it changes how the agent applies the rule.
 - **Copyable text as code blocks**: When asked to provide a piece of text for direct use (a template, message, example, form field value, very concise prompt, etc.) rather than to answer a question, wrap it in a fenced Markdown code block.
 - **Files over chat for durable output**: Anything meant to persist — docs, specs, plans, code, analysis — lives in a file you link to, never pasted whole into a reply. Before you send a reply, look at what you drafted: a Markdown heading, a table, a list of findings, or more than about 10 lines means write it to a file instead. Reply with the link, at most five lines of summary, and any question you need answered. Short answers, status lines, confirmations, and clarifying questions stay in chat. This does not override "Copyable text as code blocks" above, which covers short text the user will paste elsewhere.
 - **Analysis is a deliverable**: A review, audit, verdict, critique, comparison, gap analysis, root-cause finding, or post-implementation summary is durable output. Write it into the artifact it assesses, or a new one under `task-plans/[status]/analysis/`, then summarise it in chat. A question asked in chat still gets a written answer when the answer is long-form. No finding may exist only in the conversation.
@@ -162,9 +165,14 @@ pnpm test               # vitest across the packages
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
+actionlint              # GitHub Actions workflow validation
 pnpm run once -- --demo --plain --mute   # end-to-end smoke: one frame -> one sentence, exit 0
 node .agents/skills/task-plans/scripts/plans.mjs check   # task-plans artifacts follow the template; no path names an artifact's old folder
 ```
+
+The board is not a gate and an agent never runs it: `pnpm board` serves the same folders as a local web page for a person.
+
+> **`actionlint`** is not a project dependency, matching CI: the `Standards` workflow fetches it from the upstream versioned release. Locally: `brew install actionlint` or `go install github.com/rhysd/actionlint/cmd/actionlint@latest`, then run it bare from the repo root so it discovers `.github/workflows/` itself.
 
 Environment loading follows the org `dotenv-cli` standard: the host scripts load a single root `.env.local` (shell env wins; missing file is fine). Root `.env.example` documents every variable.
 
@@ -177,6 +185,14 @@ pnpm check         # or: node packages/cli/dist/main.js --doctor
 > **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) in `.github/workflows/ci.yml`, and `.github/workflows/standards.yml` runs the vendored-skills drift check, the AGENTS.md structure check, markdownlint, `actionlint` and the task-plans `check` — on every push to `main` and every pull request.
 
 Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`.
+
+## Local LLM
+
+For bulk or mechanical sub-tasks during development, use the local-llm-delegation skill. Usage:
+node .agents/skills/local-llm-delegation/scripts/ask.mjs --help
+Output is an unverified draft. Not allowed to go to the local LLM: camera frames and saved frames, audio and its transcription, and anything read from the record or the setup database — they hold the user's surroundings, their voice and their paths.
+
+This is an agent-time tool only. It has nothing to do with the shipped product: the engine talks to Ollama on the user's own machine (R1 in `docs/REQUIREMENTS.md`) and never to this endpoint.
 
 ## Git
 
@@ -244,6 +260,6 @@ silently, a camera that stays busy, a host contract that bites — are in
 | [docs/archive/NAMING.md](./docs/archive/NAMING.md)     | Archived naming research: how the current names were chosen                                                                              |
 | [agents-instructions/](./agents-instructions/)         | Static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas                                    |
 | [.env.example](./.env.example)                         | Environment variables for the CLI and web host                                                                                           |
-| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `done/`), `todo/backlog.md`, `todo/scratch.md`                                                           |
+| [task-plans/](./task-plans/)                           | Task-plan artifacts (`todo/` -> `doing/` -> `review/` -> `done/`) and `todo/notes.md`                                                    |
 
 Documentation current as of 2026-12-12 (typecheck, build, lint, format, markdownlint and the test suite green).

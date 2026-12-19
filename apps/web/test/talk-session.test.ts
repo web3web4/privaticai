@@ -83,7 +83,10 @@ const turn = (over: Partial<ConversationTurn> = {}): ConversationTurn => ({
 /** The write to the record is fire-and-forget, so a read has to be given a beat. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-function subscribe(session: WebSession): { events: ServerEvent[]; stop: () => void } {
+function subscribe(session: WebSession): {
+  events: ServerEvent[];
+  stop: () => void;
+} {
   const events: ServerEvent[] = [];
   const stop = session.subscribe((event) => events.push(event));
   // The first tab starts a health check that answers a moment later; nobody here
@@ -139,7 +142,9 @@ describe('who may start a turn', () => {
     expect(session.runtime().talk.allowed).toBe(false);
     // The page cannot open a microphone that this process refuses to offer.
     await expect(session.setTalk(true)).rejects.toThrow(/PRIVATIC_TALK/);
-    expect(await session.talkTurn({ text: 'Where is the door?' })).toMatchObject({
+    expect(
+      await session.talkTurn({ text: 'Where is the door?' }),
+    ).toMatchObject({
       state: 'refused',
       reason: expect.stringContaining('server'),
     });
@@ -163,7 +168,9 @@ describe('who may start a turn', () => {
 
   it('will not accept a pair of one language from a page', async () => {
     const session = new WebSession();
-    await expect(session.setTalkPair('ar', 'ar')).rejects.toThrow(/two different/);
+    await expect(session.setTalkPair('ar', 'ar')).rejects.toThrow(
+      /two different/,
+    );
     await session.close();
   });
 
@@ -222,15 +229,22 @@ describe('what a turn does to the machine', () => {
 
   it('says the machine heard no words, and does not call that a failure', async () => {
     talk.state.say = async () => {
-      talk.state.handlers
-        .get('silent')
-        ?.forEach((fn) =>
-          fn({ seq: 1, reason: 'silent', heard: 'ar', answer: 'en', latencyMs: 40, via: 'voice' }),
-        );
+      talk.state.handlers.get('silent')?.forEach((fn) =>
+        fn({
+          seq: 1,
+          reason: 'silent',
+          heard: 'ar',
+          answer: 'en',
+          latencyMs: 40,
+          via: 'voice',
+        }),
+      );
     };
     const session = new WebSession();
     await session.setTalk(true);
-    expect(await session.talkTurn({ text: '   ' })).toEqual({ state: 'silent' });
+    expect(await session.talkTurn({ text: '   ' })).toEqual({
+      state: 'silent',
+    });
     await session.close();
   });
 
@@ -266,7 +280,9 @@ describe('what a turn does to the machine', () => {
 
     const { events, stop } = subscribe(session);
     const state = events.find((event) => event.type === 'state');
-    expect(state?.type === 'state' ? state.state.lastTurn : null).toEqual(spoken);
+    expect(state?.type === 'state' ? state.state.lastTurn : null).toEqual(
+      spoken,
+    );
     stop();
     await session.close();
   });
@@ -296,51 +312,61 @@ describe('the conversation in the record', () => {
 
     const page = await session.listTurns({});
     expect(page?.total).toBe(1);
-    expect(page?.turns[0]).toMatchObject({ seq: 1, text: 'أين الباب؟', outcome: 'ok' });
-    await session.close();
-  });
-
-  it.skipIf(!SQLITE)('erases the conversation and leaves the pictures alone', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'privatic-web-talk-clear-'));
-    process.env.PRIVATIC_RECORD = '1';
-    process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
-    const spoken = turn();
-    talk.state.say = async () => {
-      talk.state.handlers.get('turn')?.forEach((fn) => fn(spoken));
-    };
-
-    const session = new WebSession();
-    await session.setTalk(true);
-    await session.talkTurn({ text: 'أين الباب؟' });
-    await settle();
-    expect((await session.listTurns({}))?.total).toBe(1);
-
-    await expect(session.clearTurns()).resolves.toEqual({ count: 1 });
-    expect((await session.listTurns({}))?.total).toBe(0);
-    // The frames are a separate table: erasing what was said keeps the record of
-    // what was seen, which is what the Record page owns.
-    expect((await session.historyList({}))?.total).toBe(0);
-    await session.close();
-  });
-
-  it.skipIf(!SQLITE)('keeps talking when the record cannot be written', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'privatic-web-talk-broken-'));
-    process.env.PRIVATIC_RECORD = '1';
-    // A directory is not a database: opening the record fails on every turn.
-    process.env.PRIVATIC_HISTORY_DB = dir;
-    const spoken = turn();
-    talk.state.say = async () => {
-      talk.state.handlers.get('turn')?.forEach((fn) => fn(spoken));
-    };
-
-    const session = new WebSession();
-    await session.setTalk(true);
-    // A broken record is one warning line, never a sentence the person does not get.
-    await expect(session.talkTurn({ text: 'أين الباب؟' })).resolves.toEqual({
-      state: 'turn',
-      turn: spoken,
+    expect(page?.turns[0]).toMatchObject({
+      seq: 1,
+      text: 'أين الباب؟',
+      outcome: 'ok',
     });
-    await settle();
     await session.close();
   });
+
+  it.skipIf(!SQLITE)(
+    'erases the conversation and leaves the pictures alone',
+    async () => {
+      dir = await mkdtemp(join(tmpdir(), 'privatic-web-talk-clear-'));
+      process.env.PRIVATIC_RECORD = '1';
+      process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+      const spoken = turn();
+      talk.state.say = async () => {
+        talk.state.handlers.get('turn')?.forEach((fn) => fn(spoken));
+      };
+
+      const session = new WebSession();
+      await session.setTalk(true);
+      await session.talkTurn({ text: 'أين الباب؟' });
+      await settle();
+      expect((await session.listTurns({}))?.total).toBe(1);
+
+      await expect(session.clearTurns()).resolves.toEqual({ count: 1 });
+      expect((await session.listTurns({}))?.total).toBe(0);
+      // The frames are a separate table: erasing what was said keeps the record of
+      // what was seen, which is what the Record page owns.
+      expect((await session.historyList({}))?.total).toBe(0);
+      await session.close();
+    },
+  );
+
+  it.skipIf(!SQLITE)(
+    'keeps talking when the record cannot be written',
+    async () => {
+      dir = await mkdtemp(join(tmpdir(), 'privatic-web-talk-broken-'));
+      process.env.PRIVATIC_RECORD = '1';
+      // A directory is not a database: opening the record fails on every turn.
+      process.env.PRIVATIC_HISTORY_DB = dir;
+      const spoken = turn();
+      talk.state.say = async () => {
+        talk.state.handlers.get('turn')?.forEach((fn) => fn(spoken));
+      };
+
+      const session = new WebSession();
+      await session.setTalk(true);
+      // A broken record is one warning line, never a sentence the person does not get.
+      await expect(session.talkTurn({ text: 'أين الباب؟' })).resolves.toEqual({
+        state: 'turn',
+        turn: spoken,
+      });
+      await settle();
+      await session.close();
+    },
+  );
 });

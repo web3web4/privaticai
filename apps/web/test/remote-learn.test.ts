@@ -32,7 +32,10 @@ import {
   workingMap,
   type LearnState,
 } from '../src/components/remote-learn';
-import { captureMediaButton, keyCaptureHeld } from '../src/components/use-key-capture';
+import {
+  captureMediaButton,
+  keyCaptureHeld,
+} from '../src/components/use-key-capture';
 
 /** The map parser needs the modes a line may name; the page passes core's own list. */
 const MODES = [...MODE_ORDER];
@@ -43,7 +46,10 @@ function waiting(map = ''): LearnState {
 }
 
 /** Waiting, then a press. */
-function pressed(code: string, map = 'Enter        stop-or-describe\n'): LearnState {
+function pressed(
+  code: string,
+  map = 'Enter        stop-or-describe\n',
+): LearnState {
   return pressButton(waiting(map), code);
 }
 
@@ -53,7 +59,12 @@ function actionFor(code: string, action: string, map?: string): LearnState {
 }
 
 /** A button that has been pressed, answered, and bound. */
-function bound(code: string, action: string, hold = false, map?: string): LearnState {
+function bound(
+  code: string,
+  action: string,
+  hold = false,
+  map?: string,
+): LearnState {
   return choosePressKind(actionFor(code, action, map), hold);
 }
 
@@ -68,12 +79,16 @@ describe('the map a named button is added to', () => {
     expect(text).toContain('KeyV');
     // The ten buttons that answer with two letters stay paired in the text, or naming
     // one button would take the ring apart one letter at a time.
-    expect(text.match(/^pair /gm)).toHaveLength(REMOTE_PROFILES['r1-keys'].pairs.length);
+    expect(text.match(/^pair /gm)).toHaveLength(
+      REMOTE_PROFILES['r1-keys'].pairs.length,
+    );
     expect(parseRemoteMap(text, { modes: MODES }).errors).toEqual([]);
   });
 
   it('uses the map this browser wrote once it has one', () => {
-    expect(workingMap('custom', 'KeyZ         mute\n')).toBe('KeyZ         mute\n');
+    expect(workingMap('custom', 'KeyZ         mute\n')).toBe(
+      'KeyZ         mute\n',
+    );
   });
 
   it('starts from the example with nothing to go on', () => {
@@ -113,9 +128,20 @@ describe('what each step says', () => {
 
 describe('naming a button', () => {
   it('takes the key the browser reported, and a direction whatever way it is spelled', () => {
-    expect(pressed('KeyZ').step).toEqual({ kind: 'action', code: 'KeyZ', partner: null, at: 0 });
-    expect(pressed('arrow:up').step).toMatchObject({ kind: 'action', code: 'ArrowUp' });
-    expect(pressed('ArrowUp').step).toMatchObject({ kind: 'action', code: 'ArrowUp' });
+    expect(pressed('KeyZ').step).toEqual({
+      kind: 'action',
+      code: 'KeyZ',
+      partner: null,
+      at: 0,
+    });
+    expect(pressed('arrow:up').step).toMatchObject({
+      kind: 'action',
+      code: 'ArrowUp',
+    });
+    expect(pressed('ArrowUp').step).toMatchObject({
+      kind: 'action',
+      code: 'ArrowUp',
+    });
   });
 
   it('explains a modifier and stays open for the next press', () => {
@@ -138,23 +164,31 @@ describe('naming a button', () => {
 
   it('offers what a button can do in words, and never an action this page refuses', () => {
     const choices = choicesFor(pressed('KeyZ'));
-    expect(choices[0]?.label).toBe(describeCommand({ action: 'stop-or-describe' }));
+    expect(choices[0]?.label).toBe(
+      describeCommand({ action: 'stop-or-describe' }),
+    );
     expect(choices.some((choice) => choice.value === 'quit')).toBe(false);
     expect(choices.some((choice) => choice.value === 'mode')).toBe(true);
-    expect(choices.every((choice) => choice.label === choice.label.trim())).toBe(true);
+    expect(
+      choices.every((choice) => choice.label === choice.label.trim()),
+    ).toBe(true);
   });
 
   it('lists every mode when the answer is a mode', () => {
     const state = choose(pressed('KeyZ'), 'mode');
     expect(state.step.kind).toBe('mode');
-    expect(choicesFor(state).map((choice) => choice.value)).toEqual([...MODE_ORDER]);
+    expect(choicesFor(state).map((choice) => choice.value)).toEqual([
+      ...MODE_ORDER,
+    ]);
   });
 
   it('refuses an answer it never offered', () => {
     const state = pressed('KeyZ');
     expect(choose(state, 'quit')).toBe(state);
     expect(choose(state, 'nonsense')).toBe(state);
-    expect(choose(choose(state, 'mode'), 'no-such-mode')).toEqual(choose(state, 'mode'));
+    expect(choose(choose(state, 'mode'), 'no-such-mode')).toEqual(
+      choose(state, 'mode'),
+    );
   });
 
   it('changes nothing while it is not asking', () => {
@@ -176,7 +210,9 @@ describe('the binding itself', () => {
     const parsed = parseRemoteMap(state.map, { modes: MODES });
     expect(parsed.errors).toEqual([]);
     expect(parsed.keys.KeyZ).toEqual({ single: { action: 'mute' } });
-    expect(parsed.keys.Enter).toEqual({ single: { action: 'stop-or-describe' } });
+    expect(parsed.keys.Enter).toEqual({
+      single: { action: 'stop-or-describe' },
+    });
   });
 
   it('keeps the short press when the held one is named after it', () => {
@@ -188,13 +224,17 @@ describe('the binding itself', () => {
       single: { action: 'mute' },
       long: { action: 'stop' },
     });
-    expect(state.map.split('\n').filter((line) => line.startsWith('KeyZ'))).toHaveLength(2);
+    expect(
+      state.map.split('\n').filter((line) => line.startsWith('KeyZ')),
+    ).toHaveLength(2);
   });
 
   it('replaces a binding instead of doubling it', () => {
     let state = bound('KeyZ', 'mute');
     state = bound('KeyZ', 'stop', false, next(state).map);
-    expect(state.map.split('\n').filter((line) => line.startsWith('KeyZ'))).toHaveLength(1);
+    expect(
+      state.map.split('\n').filter((line) => line.startsWith('KeyZ')),
+    ).toHaveLength(1);
     expect(parseRemoteMap(state.map, { modes: MODES }).keys.KeyZ).toEqual({
       single: { action: 'stop' },
     });
@@ -219,11 +259,14 @@ describe('the binding itself', () => {
     // A button bound to a direction has to keep the anti-brush rules, which the
     // parser gives to any `Arrow…` code it reads.
     const state = bound('ArrowUp', 'run');
-    expect(parseRemoteMap(state.map, { modes: MODES }).directions).toContain('ArrowUp');
+    expect(parseRemoteMap(state.map, { modes: MODES }).directions).toContain(
+      'ArrowUp',
+    );
   });
 
   it('keeps notes and the rest of the map in place', () => {
-    const original = '# my ring\nEnter        stop-or-describe\nKeyV         mute\n';
+    const original =
+      '# my ring\nEnter        stop-or-describe\nKeyV         mute\n';
     expect(bound('KeyZ', 'mute', false, original).map).toBe(
       '# my ring\nEnter        stop-or-describe\nKeyV         mute\nKeyZ         mute\n',
     );
@@ -232,7 +275,15 @@ describe('the binding itself', () => {
   it('binds nothing for a key with no name, and leaves the map alone', () => {
     const map = 'Enter        stop-or-describe\n';
     const state = choosePressKind(
-      { map, step: { kind: 'press', code: '', partner: null, command: { action: 'stop' } } },
+      {
+        map,
+        step: {
+          kind: 'press',
+          code: '',
+          partner: null,
+          command: { action: 'stop' },
+        },
+      },
       false,
     );
     expect(state.map).toBe(map);
@@ -282,17 +333,21 @@ describe('waiting', () => {
 
   it('offers one answer while it listens, and none of its own', () => {
     expect(choicesFor(waiting('KeyZ mute'))).toEqual([]);
-    expect(choicesFor(pressed('ShiftLeft')).map((choice) => choice.value)).toEqual([
-      LEARN_NAV.another,
-    ]);
+    expect(
+      choicesFor(pressed('ShiftLeft')).map((choice) => choice.value),
+    ).toEqual([LEARN_NAV.another]);
   });
 
   it('keeps its own answers out of the words a map is written in', () => {
     // `@` can never be an action or a mode, so a wizard answer cannot be mistaken for
     // one — which is how `stop` once came to close the wizard instead of binding.
     const actions = choicesFor(pressed('KeyZ')).map((choice) => choice.value);
-    const modes = choicesFor(choose(pressed('KeyZ'), 'mode')).map((choice) => choice.value);
-    const navigation = choicesFor(bound('KeyZ', 'mute')).map((choice) => choice.value);
+    const modes = choicesFor(choose(pressed('KeyZ'), 'mode')).map(
+      (choice) => choice.value,
+    );
+    const navigation = choicesFor(bound('KeyZ', 'mute')).map(
+      (choice) => choice.value,
+    );
     expect(actions.filter((value) => value.startsWith('@'))).toEqual([]);
     expect(modes.filter((value) => value.startsWith('@'))).toEqual([]);
     expect(navigation).toEqual([LEARN_NAV.another, LEARN_NAV.finish]);
@@ -316,10 +371,17 @@ describe('a button that answers with two letters', () => {
 
   it('asks one question, and says the button sends two letters', () => {
     const state = pressedPair();
-    expect(state.step).toEqual({ kind: 'action', code: 'KeyV', partner: 'KeyL', at: 1_000 });
+    expect(state.step).toEqual({
+      kind: 'action',
+      code: 'KeyV',
+      partner: 'KeyL',
+      at: 1_000,
+    });
     expect(speakFor(state)).toContain('two letters');
     // One button, so one answer: the second letter must not have opened a second step.
-    expect(choicesFor(state).some((choice) => choice.value === 'mute')).toBe(true);
+    expect(choicesFor(state).some((choice) => choice.value === 'mute')).toBe(
+      true,
+    );
   });
 
   it('binds the button once and writes the pairing, so both letters stay the ring', () => {
@@ -334,13 +396,24 @@ describe('a button that answers with two letters', () => {
   it('takes a letter that comes much later as the next button', () => {
     // Two presses are tens of milliseconds apart at most, and a person pressing twice
     // asked for two answers. Only a letter in the same report is the same button.
-    const state = pressButton(pressButton(waiting(), 'KeyV', 1_000), 'KeyL', 3_000);
-    expect(state.step).toMatchObject({ kind: 'action', code: 'KeyV', partner: null });
+    const state = pressButton(
+      pressButton(waiting(), 'KeyV', 1_000),
+      'KeyL',
+      3_000,
+    );
+    expect(state.step).toMatchObject({
+      kind: 'action',
+      code: 'KeyV',
+      partner: null,
+    });
   });
 
   it('keeps a pairing the map already has, when the same button is named again', () => {
     const map = 'pair KeyL         KeyV\nKeyV         mute\n';
-    const state = choosePressKind(choose(pressedPair('KeyL', 'KeyV', map), 'repeat-last'), false);
+    const state = choosePressKind(
+      choose(pressedPair('KeyL', 'KeyV', map), 'repeat-last'),
+      false,
+    );
     const parsed = parseRemoteMap(state.map, { modes: MODES });
     expect(parsed.errors).toEqual([]);
     expect(parsed.pairs).toEqual([['KeyL', 'KeyV']]);
@@ -351,7 +424,10 @@ describe('a button that answers with two letters', () => {
     const shipped = workingMap('r1-keys', '');
     // Naming the voice button again rewrites its line; the ten pairings survive it.
     const state = choosePressKind(
-      choose(pressButton(pressButton(waiting(shipped), 'KeyV', 10), 'KeyL', 14), 'mute'),
+      choose(
+        pressButton(pressButton(waiting(shipped), 'KeyV', 10), 'KeyL', 14),
+        'mute',
+      ),
       false,
     );
     const parsed = parseRemoteMap(state.map, { modes: MODES });

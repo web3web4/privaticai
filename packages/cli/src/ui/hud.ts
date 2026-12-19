@@ -45,9 +45,13 @@ export class Hud {
       dim(s.source),
       dim(`${s.frames}f`),
       dim(`${s.descriptions}d`),
-      s.lastLatencyMs ? dim(`${(s.lastLatencyMs / 1000).toFixed(1)}s`) : dim('--'),
+      s.lastLatencyMs
+        ? dim(`${(s.lastLatencyMs / 1000).toFixed(1)}s`)
+        : dim('--'),
       s.muted ? yellow('muted') : green('voice'),
-      typeof s.recorded === 'number' ? dim(`rec ${s.recorded}`) : dim('rec off'),
+      typeof s.recorded === 'number'
+        ? dim(`rec ${s.recorded}`)
+        : dim('rec off'),
     ];
     return `⏺ ${parts.join(' ')} ${dim(s.model)}`;
   }
@@ -79,14 +83,20 @@ export class Hud {
    * A frame was understood but produced nothing to say. Shown dimly so the
    * user can tell "nothing here" apart from "the app is stuck".
    */
-  silent(info: { mode: AssistMode; reason: 'no-result' | 'empty'; latencyMs: number }): void {
+  silent(info: {
+    mode: AssistMode;
+    reason: 'no-result' | 'empty';
+    latencyMs: number;
+  }): void {
     const time = new Date().toLocaleTimeString([], { hour12: false });
     const msg =
       info.reason === 'no-result'
         ? `nothing to report (${info.mode})`
         : `no usable answer (${info.mode})`;
     if (this.interactive) {
-      this.writeLine(`${dim(time)} ${dim(`· ${msg} ${(info.latencyMs / 1000).toFixed(1)}s`)}`);
+      this.writeLine(
+        `${dim(time)} ${dim(`· ${msg} ${(info.latencyMs / 1000).toFixed(1)}s`)}`,
+      );
     } else {
       log.info(msg + `  [${info.mode} ${(info.latencyMs / 1000).toFixed(1)}s]`);
     }
@@ -125,7 +135,9 @@ export class Hud {
     if (record.outcome !== 'deduped') return;
     const msg = `same as before (${record.mode} ${(record.latencyMs / 1000).toFixed(1)}s)`;
     if (this.interactive) {
-      const time = new Date(record.capturedAt).toLocaleTimeString([], { hour12: false });
+      const time = new Date(record.capturedAt).toLocaleTimeString([], {
+        hour12: false,
+      });
       this.writeLine(`${dim(time)} ${dim(`· ${msg}`)}`);
     } else {
       log.info(msg);

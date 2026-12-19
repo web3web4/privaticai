@@ -63,7 +63,10 @@ function typed(text: string, origin?: string): Request {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  session.talkTurn.mockResolvedValue({ state: 'turn', turn: turn() } satisfies TalkResult);
+  session.talkTurn.mockResolvedValue({
+    state: 'turn',
+    turn: turn(),
+  } satisfies TalkResult);
 });
 
 describe('POST /api/talk', () => {
@@ -72,37 +75,67 @@ describe('POST /api/talk', () => {
     expect(res.status).toBe(200);
     // The sentences come from the `turn` event; this body must not carry them.
     await expect(res.json()).resolves.toEqual({ state: 'turn' });
-    expect(session.talkTurn).toHaveBeenCalledWith({ text: 'Where is the door?' });
+    expect(session.talkTurn).toHaveBeenCalledWith({
+      text: 'Where is the door?',
+    });
   });
 
   it('hands a recording to the session as bytes', async () => {
     const res = await POST(recording());
     expect(res.status).toBe(200);
-    const [sent] = session.talkTurn.mock.calls[0] as [{ audio?: Buffer; text?: string }];
+    const [sent] = session.talkTurn.mock.calls[0] as [
+      { audio?: Buffer; text?: string },
+    ];
     expect(Buffer.isBuffer(sent.audio)).toBe(true);
     expect([...(sent.audio ?? [])]).toEqual([1, 2, 3, 4]);
     expect(sent.text).toBeUndefined();
   });
 
   it('refuses a request from another site before it reads the body', async () => {
-    const res = await POST(typed('Where is the door?', 'http://elsewhere.example'));
+    const res = await POST(
+      typed('Where is the door?', 'http://elsewhere.example'),
+    );
     expect(res.status).toBe(403);
     expect(session.talkTurn).not.toHaveBeenCalled();
   });
 
+  it('accepts the page opened as localhost on a server bound to 127.0.0.1', async () => {
+    const form = new FormData();
+    form.append('text', 'Where is the door?');
+    const res = await POST(
+      new Request('http://127.0.0.1:3000/api/talk', {
+        method: 'POST',
+        body: form,
+        headers: { origin: 'http://localhost:3000' },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(session.talkTurn).toHaveBeenCalled();
+  });
+
   it('says what a usable body looks like when there is nothing in it', async () => {
-    const empty = new Request(`${HERE}/api/talk`, { method: 'POST', body: new FormData() });
+    const empty = new Request(`${HERE}/api/talk`, {
+      method: 'POST',
+      body: new FormData(),
+    });
     const res = await POST(empty);
     expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toMatchObject({ error: expect.stringContaining('audio') });
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringContaining('audio'),
+    });
     expect(session.talkTurn).not.toHaveBeenCalled();
   });
 
   it('will not guess which of a recording and a typed sentence to answer', async () => {
     const form = new FormData();
-    form.append('audio', new Blob([new Uint8Array([1, 2])], { type: 'audio/webm' }));
+    form.append(
+      'audio',
+      new Blob([new Uint8Array([1, 2])], { type: 'audio/webm' }),
+    );
     form.append('text', 'Where is the door?');
-    const res = await POST(new Request(`${HERE}/api/talk`, { method: 'POST', body: form }));
+    const res = await POST(
+      new Request(`${HERE}/api/talk`, { method: 'POST', body: form }),
+    );
     expect(res.status).toBe(400);
     expect(session.talkTurn).not.toHaveBeenCalled();
   });
@@ -148,7 +181,10 @@ describe('POST /api/talk', () => {
 
   it('answers a body that is not multipart at all with the same 400', async () => {
     const res = await POST(
-      new Request(`${HERE}/api/talk`, { method: 'POST', body: 'where is the door' }),
+      new Request(`${HERE}/api/talk`, {
+        method: 'POST',
+        body: 'where is the door',
+      }),
     );
     expect(res.status).toBe(400);
   });
@@ -165,34 +201,44 @@ describe('POST /api/talk', () => {
     ['busy', 409],
     ['failed', 502],
   ];
-  it.each(statuses)('maps a %s turn onto the status a page can announce', async (state, code) => {
-    session.talkTurn.mockResolvedValue(
-      state === 'silent'
-        ? ({ state } as TalkResult)
-        : ({ state, reason: 'the conversation is switched off on this page' } as TalkResult),
-    );
-    const res = await POST(typed('Where is the door?'));
-    expect(res.status).toBe(code);
-    const body = await res.json();
-    expect(body.state).toBe(state);
-    if (state === 'refused' || state === 'failed') {
-      // The reason came from the session, in the words the page shows.
-      expect(body.error).toMatch(/switched off/);
-    }
-    if (state === 'busy') expect(body.error).toMatch(/already being answered/);
-    if (state === 'silent') expect(body.error).toBeUndefined();
-  });
+  it.each(statuses)(
+    'maps a %s turn onto the status a page can announce',
+    async (state, code) => {
+      session.talkTurn.mockResolvedValue(
+        state === 'silent'
+          ? ({ state } as TalkResult)
+          : ({
+              state,
+              reason: 'the conversation is switched off on this page',
+            } as TalkResult),
+      );
+      const res = await POST(typed('Where is the door?'));
+      expect(res.status).toBe(code);
+      const body = await res.json();
+      expect(body.state).toBe(state);
+      if (state === 'refused' || state === 'failed') {
+        // The reason came from the session, in the words the page shows.
+        expect(body.error).toMatch(/switched off/);
+      }
+      if (state === 'busy')
+        expect(body.error).toMatch(/already being answered/);
+      if (state === 'silent') expect(body.error).toBeUndefined();
+    },
+  );
 
   it('turns a throwing session into a readable 500', async () => {
     session.talkTurn.mockRejectedValue(new Error('ollama went away'));
     const res = await POST(typed('Where is the door?'));
     expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toMatchObject({ error: 'ollama went away' });
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'ollama went away',
+    });
   });
 });
 
 describe('GET /api/turns', () => {
-  const get = (query = '') => GET(new Request(`${HERE}/api/turns${query}`)) as Promise<Response>;
+  const get = (query = '') =>
+    GET(new Request(`${HERE}/api/turns${query}`)) as Promise<Response>;
 
   it('serves the page the session returned', async () => {
     session.listTurns.mockResolvedValue({ turns: [turn()], total: 1 });
@@ -234,6 +280,8 @@ describe('GET /api/turns', () => {
     session.listTurns.mockResolvedValue(null);
     const res = await get();
     expect(res.status).toBe(404);
-    await expect(res.json()).resolves.toMatchObject({ error: expect.stringContaining('record') });
+    await expect(res.json()).resolves.toMatchObject({
+      error: expect.stringContaining('record'),
+    });
   });
 });

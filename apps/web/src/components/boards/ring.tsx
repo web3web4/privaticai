@@ -31,7 +31,10 @@ export function RingBoard() {
         rtl={hud.languageRtl}
       />
 
-      <RemoteSettingsForm language={hud.language} canListen={hud.canListen} />
+      <RemoteSettingsForm
+        language={hud.language}
+        canListen={hud.canListen}
+      />
     </AppShell>
   );
 }

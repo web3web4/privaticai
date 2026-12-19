@@ -27,7 +27,9 @@ export function VoiceBoard() {
         description="The voice is the operating system's, chosen per browser. Nothing here changes the terminal or any other tab."
         aside={
           <span className="text-[0.8rem] text-muted">
-            {hud.speechSupported ? `${hud.voices.length} installed voices` : 'no speech engine'}
+            {hud.speechSupported
+              ? `${hud.voices.length} installed voices`
+              : 'no speech engine'}
           </span>
         }
       >
@@ -37,8 +39,8 @@ export function VoiceBoard() {
           label="Read each new sentence out loud"
         />
         <Note>
-          A browser stays silent until you have pressed something on the page, so the first sentence
-          after opening it may appear as a caption only.
+          A browser stays silent until you have pressed something on the page,
+          so the first sentence after opening it may appear as a caption only.
         </Note>
         <div className="mt-4 border-t border-line pt-4">
           <VoiceSliders hud={hud} />
@@ -56,7 +58,11 @@ export function VoiceBoard() {
           rows={hud.languageChoices.map((option) => ({
             code: option.code,
             name: `${option.nativeName} (${option.name})`,
-            answers: option.supports ? (option.known ? 'yes' : 'untested') : 'no',
+            answers: option.supports
+              ? option.known
+                ? 'yes'
+                : 'untested'
+              : 'no',
             speaks: hud.speakable.has(option.code) ? 'yes' : 'captions only',
             chosen: option.code === hud.language,
           }))}
@@ -73,12 +79,15 @@ export function VoiceBoard() {
           label="Read sentences by default"
         />
         <Note>
-          Stored on the machine that runs the server, so it is the same for the command line and for
-          every browser that connects to it.
+          Stored on the machine that runs the server, so it is the same for the
+          command line and for every browser that connects to it.
         </Note>
       </Section>
 
-      <TashkeelCard hud={hud} sources={sources} />
+      <TashkeelCard
+        hud={hud}
+        sources={sources}
+      />
     </AppShell>
   );
 }
@@ -90,24 +99,39 @@ export function VoiceBoard() {
 function LanguageTable({
   rows,
 }: {
-  rows: { code: string; name: string; answers: string; speaks: string; chosen: boolean }[];
+  rows: {
+    code: string;
+    name: string;
+    answers: string;
+    speaks: string;
+    chosen: boolean;
+  }[];
 }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-[0.85rem]">
         <caption className="sr-only">
-          Each offered language, whether the model answers in it, and whether this browser has a
-          voice for it
+          Each offered language, whether the model answers in it, and whether
+          this browser has a voice for it
         </caption>
         <thead>
           <tr className="border-b border-line text-[0.78rem] text-muted uppercase">
-            <th scope="col" className="py-2 pr-3 font-semibold">
+            <th
+              scope="col"
+              className="py-2 pr-3 font-semibold"
+            >
               Language
             </th>
-            <th scope="col" className="py-2 pr-3 font-semibold">
+            <th
+              scope="col"
+              className="py-2 pr-3 font-semibold"
+            >
               Model answers
             </th>
-            <th scope="col" className="py-2 font-semibold">
+            <th
+              scope="col"
+              className="py-2 font-semibold"
+            >
               Voice here
             </th>
           </tr>
@@ -118,9 +142,14 @@ function LanguageTable({
               key={row.code}
               className={`border-b border-line last:border-b-0 ${row.chosen ? 'text-accent' : ''}`}
             >
-              <th scope="row" className="py-2 pr-3 text-left font-[600]">
+              <th
+                scope="row"
+                className="py-2 pr-3 text-left font-[600]"
+              >
                 {row.name}
-                {row.chosen && <span className="ml-2 text-[0.78rem] uppercase">now</span>}
+                {row.chosen && (
+                  <span className="ml-2 text-[0.78rem] uppercase">now</span>
+                )}
               </th>
               <td className="py-2 pr-3">{row.answers}</td>
               <td className="py-2">{row.speaks}</td>

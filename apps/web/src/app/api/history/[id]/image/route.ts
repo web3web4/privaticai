@@ -15,7 +15,10 @@ import { getSession } from '@/server/session';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
   const { id } = await params;
   const rowId = parseId(id);
   if (rowId === null) return badRequest('"id" must be a positive number.');

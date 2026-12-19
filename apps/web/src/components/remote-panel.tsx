@@ -33,8 +33,9 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
         <>
           {remote.capturing && (
             <Note>
-              The setup below is waiting for you to press one button. Keys do not drive the page
-              while it waits: answer it, or press Escape to let the page go back to normal.
+              The setup below is waiting for you to press one button. Keys do
+              not drive the page while it waits: answer it, or press Escape to
+              let the page go back to normal.
             </Note>
           )}
           <p className="mt-0 text-[0.85rem]">
@@ -43,7 +44,10 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
               : remote.mapping.length > 0
                 ? 'Built-in map'
                 : 'No button is bound yet'}
-            {remote.cueDescription ? ` · a press answers with ${remote.cueDescription}` : ''}.
+            {remote.cueDescription
+              ? ` · a press answers with ${remote.cueDescription}`
+              : ''}
+            .
           </p>
           {remote.mapping.length > 0 && (
             <ul className="my-0 ml-0 list-none space-y-1 p-0 text-[0.85rem]">
@@ -51,7 +55,8 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
                 const [button, ...rest] = line.split(' — ');
                 return (
                   <li key={line}>
-                    <code className="rounded bg-raised px-1">{button}</code> — {rest.join(' — ')}
+                    <code className="rounded bg-raised px-1">{button}</code> —{' '}
+                    {rest.join(' — ')}
                   </li>
                 );
               })}
@@ -60,8 +65,9 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
         </>
       ) : (
         <Note>
-          This browser has no ring chosen. Pick one under “Ring remote” below, then press a button
-          on the ring: it appears in the list here as soon as it arrives.
+          This browser has no ring chosen. Pick one under “Ring remote” below,
+          then press a button on the ring: it appears in the list here as soon
+          as it arrives.
         </Note>
       )}
 
@@ -84,7 +90,9 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
                 <li key={line.id}>{line.text}</li>
               ))}
           </ul>
-          <Note>Newest first. Turn the key logger off below once the map is right.</Note>
+          <Note>
+            Newest first. Turn the key logger off below once the map is right.
+          </Note>
         </div>
       )}
     </Section>

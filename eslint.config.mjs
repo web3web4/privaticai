@@ -19,6 +19,8 @@ export default tseslint.config(
       '**/.next/**',
       '**/.turbo/**',
       '**/node_modules/**',
+      // Vendored by `npx skills`; the repo does not own their style.
+      '.agents/skills/**',
       'coverage/**',
       'task-plans/**',
       'agents-instructions/**',
@@ -46,7 +48,11 @@ export default tseslint.config(
       'object-shorthand': 'warn',
       '@typescript-eslint/no-unused-vars': [
         'error',
-        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' },
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrors: 'none',
+        },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/consistent-type-imports': [
@@ -76,7 +82,10 @@ export default tseslint.config(
   // The two emitters type their events by merging an interface with the class,
   // which is the pattern Node's own typings prescribe.
   {
-    files: ['packages/core/src/pipeline/engine.ts', 'packages/core/src/conversation/index.ts'],
+    files: [
+      'packages/core/src/pipeline/engine.ts',
+      'packages/core/src/conversation/index.ts',
+    ],
     rules: { '@typescript-eslint/no-unsafe-declaration-merging': 'off' },
   },
 

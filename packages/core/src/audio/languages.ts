@@ -8,17 +8,46 @@
  * no install API — so the hosts list what is present and
  * `docs/SPEECH-LANGUAGES.md` explains how to add the rest.
  */
-import type { LanguageOption, SpeechLanguage, SpokenLanguage } from '../types.js';
+import type {
+  LanguageOption,
+  SpeechLanguage,
+  SpokenLanguage,
+} from '../types.js';
 
 export const LANGUAGE_TABLE: readonly SpeechLanguage[] = [
-  { code: 'en', name: 'English', nativeName: 'English', tag: 'en-US', rtl: false },
-  { code: 'de', name: 'German', nativeName: 'Deutsch', tag: 'de-DE', rtl: false },
-  { code: 'ar', name: 'Arabic', nativeName: 'العربية', tag: 'ar-SA', rtl: true },
-  { code: 'tr', name: 'Turkish', nativeName: 'Türkçe', tag: 'tr-TR', rtl: false },
+  {
+    code: 'en',
+    name: 'English',
+    nativeName: 'English',
+    tag: 'en-US',
+    rtl: false,
+  },
+  {
+    code: 'de',
+    name: 'German',
+    nativeName: 'Deutsch',
+    tag: 'de-DE',
+    rtl: false,
+  },
+  {
+    code: 'ar',
+    name: 'Arabic',
+    nativeName: 'العربية',
+    tag: 'ar-SA',
+    rtl: true,
+  },
+  {
+    code: 'tr',
+    name: 'Turkish',
+    nativeName: 'Türkçe',
+    tag: 'tr-TR',
+    rtl: false,
+  },
 ];
 
 /** Languages this build has prompts for, in picker order. */
-export const SUPPORTED_LANGUAGES: readonly SpokenLanguage[] = LANGUAGE_TABLE.map((l) => l.code);
+export const SUPPORTED_LANGUAGES: readonly SpokenLanguage[] =
+  LANGUAGE_TABLE.map((l) => l.code);
 
 const BY_CODE = new Map(LANGUAGE_TABLE.map((l) => [l.code, l]));
 
@@ -44,8 +73,11 @@ export interface SpeechVoice {
  * region, and region codes collide with language codes (`ta-TR` is Tamil, not
  * Turkish), so matching them would offer the wrong voice.
  */
-export function languageForLangTag(tag: string | undefined): SpokenLanguage | null {
-  const first = (tag ?? '').trim().toLowerCase().replace(/_/g, '-').split('-')[0] ?? '';
+export function languageForLangTag(
+  tag: string | undefined,
+): SpokenLanguage | null {
+  const first =
+    (tag ?? '').trim().toLowerCase().replace(/_/g, '-').split('-')[0] ?? '';
   const alpha = first.replace(/[^a-z]/g, '');
   return alpha && isSpokenLanguage(alpha) ? alpha : null;
 }
@@ -65,7 +97,10 @@ export function languageForVoice(voice: SpeechVoice): SpokenLanguage | null {
  * correctly; an `en-US` voice does not read Turkish, so nothing is returned
  * rather than a voice that would mangle the sentence.
  */
-export function voiceNameForLanguage(voices: SpeechVoice[], code: SpokenLanguage): string | null {
+export function voiceNameForLanguage(
+  voices: SpeechVoice[],
+  code: SpokenLanguage,
+): string | null {
   const want = languageInfo(code).tag.toLowerCase();
   const same = (tag: string) => tag.trim().toLowerCase().replace(/_/g, '-');
   const exact = voices.find((v) => same(v.language ?? '') === want);
@@ -101,7 +136,11 @@ export function voiceNameForLanguages(
  * the POSIX `C`/`C.UTF-8` locales carry no language.
  */
 export function preferredLocales(): string[] {
-  const raw = [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG].find((value) => {
+  const raw = [
+    process.env.LC_ALL,
+    process.env.LC_MESSAGES,
+    process.env.LANG,
+  ].find((value) => {
     const t = (value ?? '').trim();
     return t !== '' && !t.toLowerCase().startsWith('c');
   });
@@ -127,7 +166,11 @@ export function defaultLanguage(voices: SpeechVoice[]): SpokenLanguage | null {
     const code = languageForLangTag(locale);
     if (code && voiceNameForLanguage(voices, code)) return code;
   }
-  return voiceNameForLanguages(voices, ['en'])?.code ?? selectableLanguages(voices)[0] ?? null;
+  return (
+    voiceNameForLanguages(voices, ['en'])?.code ??
+    selectableLanguages(voices)[0] ??
+    null
+  );
 }
 
 /**
@@ -191,7 +234,10 @@ export function modelLanguageSupport(model: string): ModelLanguageSupport {
  * and every language is left speakable, since the browser decides at speak
  * time.
  */
-export function languageOptions(model: string, voices?: SpeechVoice[]): LanguageOption[] {
+export function languageOptions(
+  model: string,
+  voices?: SpeechVoice[],
+): LanguageOption[] {
   const support = modelLanguageSupport(model);
   return SUPPORTED_LANGUAGES.map((code) => ({
     ...languageInfo(code),

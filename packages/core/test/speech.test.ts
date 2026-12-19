@@ -20,26 +20,34 @@ class FakeEngine implements SpeechEngine {
   readonly children: ChildProcess[] = [];
 
   speak(): ChildProcess {
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-      stdio: 'ignore',
-    });
+    const child = spawn(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)'],
+      {
+        stdio: 'ignore',
+      },
+    );
     this.children.push(child);
     return child;
   }
 
   get playing(): number {
-    return this.children.filter((c) => c.exitCode === null && c.signalCode === null).length;
+    return this.children.filter(
+      (c) => c.exitCode === null && c.signalCode === null,
+    ).length;
   }
 
   async settle(): Promise<void> {
     for (const child of this.children) {
-      if (child.exitCode === null && child.signalCode === null) await once(child, 'close');
+      if (child.exitCode === null && child.signalCode === null)
+        await once(child, 'close');
     }
   }
 
   dispose(): void {
     for (const child of this.children) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill('SIGKILL');
     }
   }
 }
@@ -113,7 +121,12 @@ describe('Speech.speaking', () => {
 
   it('is false for a run with speech disabled', () => {
     const fake = made();
-    const s = new Speech({ enabled: false, voice: 'Test Voice', rate: 180, engine: fake });
+    const s = new Speech({
+      enabled: false,
+      voice: 'Test Voice',
+      rate: 180,
+      engine: fake,
+    });
     s.say('Nothing.');
     expect(s.speaking).toBe(false);
     expect(fake.children).toHaveLength(0);
@@ -123,7 +136,9 @@ describe('Speech.speaking', () => {
 /** Whether a process is stopped by a signal right now (`T` in `ps` state). */
 function stopped(pid: number | undefined): boolean {
   if (pid === undefined) return false;
-  const out = spawnSync('ps', ['-o', 'state=', '-p', String(pid)], { encoding: 'utf8' });
+  const out = spawnSync('ps', ['-o', 'state=', '-p', String(pid)], {
+    encoding: 'utf8',
+  });
   return out.stdout.includes('T');
 }
 
@@ -200,7 +215,12 @@ describe('Speech.pause', () => {
     const s = speech(fake);
     expect(s.canPause).toBe(process.platform !== 'win32');
 
-    const silent = new Speech({ enabled: false, voice: '', rate: 180, engine: fake });
+    const silent = new Speech({
+      enabled: false,
+      voice: '',
+      rate: 180,
+      engine: fake,
+    });
     expect(silent.canPause).toBe(false);
   });
 });

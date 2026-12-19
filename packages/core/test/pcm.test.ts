@@ -111,18 +111,18 @@ describe('decodeToWav16kMono', () => {
   it('refuses bytes that are not audio', async () => {
     const ffmpeg = aFfmpeg();
     if (!ffmpeg) return;
-    await expect(decodeToWav16kMono(Buffer.from('not a recording'), ffmpeg)).rejects.toBeInstanceOf(
-      AudioFormatError,
-    );
+    await expect(
+      decodeToWav16kMono(Buffer.from('not a recording'), ffmpeg),
+    ).rejects.toBeInstanceOf(AudioFormatError);
   });
 
   it('refuses a decoder that never answers', async () => {
     const ffmpeg = aFfmpeg();
     if (!ffmpeg) return;
     // 1 ms is shorter than any real decode, so the timer must be what fires.
-    await expect(decodeToWav16kMono(Buffer.alloc(1024, 7), ffmpeg, 1)).rejects.toBeInstanceOf(
-      AudioFormatError,
-    );
+    await expect(
+      decodeToWav16kMono(Buffer.alloc(1024, 7), ffmpeg, 1),
+    ).rejects.toBeInstanceOf(AudioFormatError);
   });
 });
 

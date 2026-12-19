@@ -13,7 +13,8 @@ edits:
 
 `docs/BRANDING.md` makes `PrivaticEye.com` the canonical product domain and
 `PrivaticAI.com` the company root that redirects to it. Nothing is served at either name
-today. The backlog already asks for this — the "Point the domains at something" item — and
+today. `todo/scratch.md` already asks for this — the `[P3]` "Point the domains at something"
+item — and
 the deploy analysis settled where a public page is allowed to live: rationale 9 keeps the
 org cloud stack out of the **product** and explicitly permits "static UI, marketing site,
 docs" there.
@@ -29,7 +30,7 @@ Two more facts the page has to reflect honestly:
 - the npm name `privaticai` is **not published** — `npm view privaticai` answers "not in this
   registry" — so the page must not print `npx privaticai` as an install step. Until the
   package is actually published, the install section says: clone and build, with the version
-  pinned to a tag. Publishing is not in `todo/backlog.md` yet; if the site should be able to
+  pinned to a tag. Publishing is not in `todo/scratch.md` yet; if the site should be able to
   print an `npx` line, that is a separate decision and a separate task.
 
 ## Where the boundary is
@@ -184,8 +185,8 @@ Verified on macOS is the honest statement about other operating systems. And no 
 privaticai` install line until the package is actually published — an install command that
 404s on a page for a tool that helps blind people is a bad way to demonstrate care.
 
-**Depends on:** nothing to build. Deploying needs the domains pointed, which is the backlog
-item this artifact closes. Pairs with
+**Depends on:** nothing to build. Deploying needs the domains pointed, which is the
+`todo/scratch.md` item this artifact closes. Pairs with
 `2026-12-17-2220-web-ui-structure-and-visuals.md`: the site's screenshots and the app's
 visual layer should be the same thing, so do that task's visual phase before publishing the
 final screenshots.
@@ -201,7 +202,7 @@ final screenshots.
 Reviewed against the code on 2026-12-17. Corrected: the demo source is
 `packages/core/src/sources/demoSource.ts`; the "we support / we recommend" phrasing is not in
 `docs/BRANDING.md` — its actual Voice rules are quoted instead, and the verifiable-claims rule
-comes from the slogans section; there is no "Publish on npm" item in `todo/backlog.md`, so the
+comes from the slogans section; there is no "Publish on npm" item in `todo/scratch.md`, so the
 unpublished npm name is stated as an observed fact rather than a waiting task; the export
 directory is not in `turbo.json` `build.outputs` and not in the root `clean` script, both of
 which need the new entry; and an `output: 'export'` build has no `next start`, so the site's

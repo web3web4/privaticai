@@ -7,7 +7,10 @@
  * source, so the placeholder is normal on first paint and must be replaced by
  * the live label the moment the engine reports one.
  */
-import type { ConversationTurn, SpokenLanguage } from '@web3web4/privatic-core/types';
+import type {
+  ConversationTurn,
+  SpokenLanguage,
+} from '@web3web4/privatic-core/types';
 import { SOURCE_PENDING, type StatsDto } from '../shared/protocol';
 
 /**
@@ -21,7 +24,10 @@ export { SOURCE_PENDING };
  * Where the frames are coming from, preferring the live value from `stats`
  * because `state` is only sent when a tab connects.
  */
-export function sourceLabel(stats: StatsDto | null | undefined, fallback?: string): string {
+export function sourceLabel(
+  stats: StatsDto | null | undefined,
+  fallback?: string,
+): string {
   // `||`, not `??`: an empty source id is as uninformative as a missing one.
   return stats?.source || fallback || SOURCE_PENDING;
 }
@@ -78,7 +84,10 @@ export function turnOutcomeLabel(outcome: string): string {
  * The second line is missing when nothing came back, and then nothing is claimed:
  * no line is invented for the language the answer did not arrive in.
  */
-export function turnLines(turn: ConversationTurn, directions: LanguageDirections): TurnLine[] {
+export function turnLines(
+  turn: ConversationTurn,
+  directions: LanguageDirections,
+): TurnLine[] {
   const lines: TurnLine[] = [];
   if (turn.text.trim()) {
     lines.push({
@@ -115,7 +124,9 @@ export type LanguageDirections = ReadonlyMap<string, TextDirection>;
 export function languageDirections(
   choices: readonly { code: SpokenLanguage; rtl: boolean }[],
 ): LanguageDirections {
-  return new Map(choices.map((option) => [option.code, option.rtl ? 'rtl' : 'ltr']));
+  return new Map(
+    choices.map((option) => [option.code, option.rtl ? 'rtl' : 'ltr']),
+  );
 }
 
 /**
@@ -166,7 +177,10 @@ export function clockTime(ms: number): string {
  * nothing to say, or a failed call — which is most of what the record keeps.
  * Rendering that stamp would print the epoch, so the capture time stands in.
  */
-export function entryTime(entry: { capturedAt: number; spokenAt: number }): string {
+export function entryTime(entry: {
+  capturedAt: number;
+  spokenAt: number;
+}): string {
   return clockTime(entry.spokenAt || entry.capturedAt);
 }
 

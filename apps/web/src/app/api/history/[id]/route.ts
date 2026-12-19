@@ -11,7 +11,10 @@ import { getSession } from '@/server/session';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
   const { id } = await params;
   const rowId = parseId(id);
   if (rowId === null) return badRequest('"id" must be a positive number.');
@@ -19,7 +22,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const detail = await getSession().historyDetail(rowId);
     if (!detail) {
-      return json({ error: `No stored analysis with id ${rowId}.` }, { status: 404 });
+      return json(
+        { error: `No stored analysis with id ${rowId}.` },
+        { status: 404 },
+      );
     }
     return json(detail);
   } catch (err) {

@@ -25,7 +25,8 @@ function installWindow(): { store: Map<string, string> } {
   const storageListeners = new Set<(event: { key: string | null }) => void>();
   const fake = {
     localStorage: {
-      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      getItem: (key: string) =>
+        store.has(key) ? (store.get(key) as string) : null,
       setItem: (key: string, value: string): void => {
         store.set(key, value);
       },
@@ -33,7 +34,10 @@ function installWindow(): { store: Map<string, string> } {
         store.delete(key);
       },
     },
-    addEventListener: (_type: string, listener: (event: { key: string | null }) => void): void => {
+    addEventListener: (
+      _type: string,
+      listener: (event: { key: string | null }) => void,
+    ): void => {
       storageListeners.add(listener);
     },
     removeEventListener: (
@@ -51,9 +55,14 @@ function installWindow(): { store: Map<string, string> } {
   return { store };
 }
 
-const asWindow = () => globalThis.window as unknown as { emitStorage(key: string | null): void };
+const asWindow = () =>
+  globalThis.window as unknown as { emitStorage(key: string | null): void };
 
-const row: RemoteSettings = { profile: 'r1-keys', log: 'press', map: 'KeyV mute' };
+const row: RemoteSettings = {
+  profile: 'r1-keys',
+  log: 'press',
+  map: 'KeyV mute',
+};
 
 let store: Map<string, string>;
 
@@ -84,12 +93,21 @@ describe('what is stored, and what comes back', () => {
   });
 
   it('drops a row that names no ring it knows instead of passing it to the parser', () => {
-    store.set(STORE_KEY, JSON.stringify({ profile: 'my-ring', log: 'everything', map: 7 }));
+    store.set(
+      STORE_KEY,
+      JSON.stringify({ profile: 'my-ring', log: 'everything', map: 7 }),
+    );
     expect(loadRemoteSettings()).toEqual(DEFAULT_REMOTE);
   });
 
   it('drops a row that is not the shape it expects', () => {
-    for (const raw of ['not json', '[]', 'null', '"custom"', '{"profile":42}']) {
+    for (const raw of [
+      'not json',
+      '[]',
+      'null',
+      '"custom"',
+      '{"profile":42}',
+    ]) {
       store.set(STORE_KEY, raw);
       expect(loadRemoteSettings()).toEqual(DEFAULT_REMOTE);
     }
@@ -97,16 +115,27 @@ describe('what is stored, and what comes back', () => {
 
   it('keeps a ring it knows and repairs the rest of a half-written row', () => {
     store.set(STORE_KEY, JSON.stringify({ profile: 'r1-stick' }));
-    expect(loadRemoteSettings()).toEqual({ profile: 'r1-stick', log: 'off', map: '' });
+    expect(loadRemoteSettings()).toEqual({
+      profile: 'r1-stick',
+      log: 'off',
+      map: '',
+    });
   });
 
   it('repairs a row that names a ring this build does not have', () => {
     // A browser that was told to use a profile that is no longer shipped must fall back
     // to no ring rather than hand its keys to a map that no longer exists.
     for (const retired of ['r1', 's22', 'r1-keys-x']) {
-      store.set(STORE_KEY, JSON.stringify({ profile: retired, log: 'press', map: 'KeyV mute' }));
+      store.set(
+        STORE_KEY,
+        JSON.stringify({ profile: retired, log: 'press', map: 'KeyV mute' }),
+      );
       // Only the field that names nothing is repaired: a logger someone turned on stays on.
-      expect(loadRemoteSettings()).toEqual({ profile: 'off', log: 'press', map: 'KeyV mute' });
+      expect(loadRemoteSettings()).toEqual({
+        profile: 'off',
+        log: 'press',
+        map: 'KeyV mute',
+      });
     }
   });
 
@@ -164,7 +193,10 @@ describe('following the choice', () => {
   it('tells every page that is open — the one writing and the one wearing the ring', () => {
     const ringPage = vi.fn();
     const livePage = vi.fn();
-    const stops = [onRemoteSettingsChanged(ringPage), onRemoteSettingsChanged(livePage)];
+    const stops = [
+      onRemoteSettingsChanged(ringPage),
+      onRemoteSettingsChanged(livePage),
+    ];
 
     saveRemoteSettings({ profile: 'custom', log: 'off', map: 'KeyM mute' });
     expect(ringPage).toHaveBeenCalledTimes(1);

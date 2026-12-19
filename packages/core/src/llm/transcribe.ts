@@ -11,7 +11,13 @@
  * Windows, macOS and Linux and inside React Native with a fetch polyfill.
  */
 import { createLogger } from '../logger.js';
-import { authHeaders, httpError, isUnreachable, redactEndpoint, unreachable } from './endpoint.js';
+import {
+  authHeaders,
+  httpError,
+  isUnreachable,
+  redactEndpoint,
+  unreachable,
+} from './endpoint.js';
 
 const log = createLogger('transcribe');
 
@@ -44,7 +50,8 @@ interface TranscriptionResponse {
 export const PREFERRED_SPEECH_MODEL = 'gemma4:e4b';
 
 /** The reason a recording could not be read, in the shape the caller branches on. */
-export type TranscribeFailure = 'audio-unsupported' | 'timeout' | 'unreachable' | 'failed';
+export type TranscribeFailure =
+  'audio-unsupported' | 'timeout' | 'unreachable' | 'failed';
 
 /** Raised by {@link OllamaTranscriber.transcribe} with {@link TranscribeFailure} in `stage`. */
 export class TranscribeError extends Error {
@@ -87,7 +94,11 @@ export class OllamaTranscriber {
   async transcribe(pcm: Buffer, hint?: string): Promise<string> {
     const form = new FormData();
     form.append('model', this.cfg.model);
-    form.append('file', new Blob([new Uint8Array(pcm)], { type: 'audio/wav' }), 'turn.wav');
+    form.append(
+      'file',
+      new Blob([new Uint8Array(pcm)], { type: 'audio/wav' }),
+      'turn.wav',
+    );
     if (hint) form.append('language', hint);
 
     const controller = new AbortController();
@@ -103,20 +114,31 @@ export class OllamaTranscriber {
         const err = await httpError(res);
         throw new TranscribeError(audioFailure(err.message), err.message);
       }
-      const data = (await res.json().catch(() => ({}))) as TranscriptionResponse;
+      const data = (await res
+        .json()
+        .catch(() => ({}))) as TranscriptionResponse;
       const text = typeof data.text === 'string' ? data.text.trim() : '';
       if (!text && data.error) {
-        const message = typeof data.error === 'string' ? data.error : (data.error.message ?? '');
+        const message =
+          typeof data.error === 'string'
+            ? data.error
+            : (data.error.message ?? '');
         throw new TranscribeError(audioFailure(message), message);
       }
       return text;
     } catch (e) {
       if (e instanceof TranscribeError) throw e;
       if ((e as Error).name === 'AbortError') {
-        throw new TranscribeError('timeout', `Speech aborted after ${this.cfg.timeoutMs / 1000}s`);
+        throw new TranscribeError(
+          'timeout',
+          `Speech aborted after ${this.cfg.timeoutMs / 1000}s`,
+        );
       }
       if (isUnreachable(e))
-        throw new TranscribeError('unreachable', unreachable(this.endpoint, e).message);
+        throw new TranscribeError(
+          'unreachable',
+          unreachable(this.endpoint, e).message,
+        );
       throw new TranscribeError('failed', (e as Error).message);
     } finally {
       clearTimeout(timer);
@@ -133,7 +155,9 @@ export class OllamaTranscriber {
  * down".
  */
 export function audioFailure(message: string): TranscribeFailure {
-  return /does not support audio|audio input|no audio|media expansion/i.test(message)
+  return /does not support audio|audio input|no audio|media expansion/i.test(
+    message,
+  )
     ? 'audio-unsupported'
     : 'failed';
 }

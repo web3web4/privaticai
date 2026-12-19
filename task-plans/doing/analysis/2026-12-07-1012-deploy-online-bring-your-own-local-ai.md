@@ -60,7 +60,7 @@ Execution order is therefore **1 → 2 → 3 → 4a (LAN HTTPS) → 6 → 4b (tu
 ### Phase 0 — Decisions (made 2026-12-07)
 
 - [x] **Camera on mobile: the phone's own camera, via a PWA `getUserMedia`
-      uploader into a host-side `FrameSource`.** The native app (backlog P2) is
+      uploader into a host-side `FrameSource`.** The native app (`todo/scratch.md` `[P2]`) is
       the later step, not the first one. The desktop-camera / remote-control idea
       is dropped, so D28 stands untouched.
 - [x] **Auth: a per-machine bearer token. No accounts, no identity provider in
@@ -258,7 +258,7 @@ beyond it.
 - [ ] Add a camera permission state to the HUD: denied, unavailable (insecure
       context — say so explicitly, it is the most likely support ticket), and
       active.
-- [ ] Then the real port (backlog P2): native `FrameSource` (VisionCamera /
+- [ ] Then the real port (`todo/scratch.md` `[P2]`): native `FrameSource` (VisionCamera /
       CameraX) + native `SpeechEngine` (`expo-speech` / `AVSpeechSynthesizer`).
       D4 already guarantees `speechSynthesis` quality is good enough there. The
       PWA uploader is not a throwaway: it is the same host-side `FrameSource`
@@ -288,10 +288,10 @@ beyond it.
       note is "needs auth + one session per user (M6)"; extend it with the
       connection-profile shape.
 - [ ] README §1/§6 and `agents-instructions/architecture-reference.md` in step;
-      the backlog line "Phone-browsable UI over the network… out of scope while
-      single-user" is this same question and must be re-worded, not left to
-      contradict the plan.
-- [ ] A deployed target is what D29 says unlocks Playwright e2e (backlog P3) —
+      the `todo/scratch.md` line "Phone as a second pair of eyes" is this same
+      question and must be re-worded, not left to contradict the plan.
+- [ ] A deployed target is what D29 says unlocks Playwright e2e
+      (`todo/scratch.md` `[P3]`) —
       add it as part of Phase 4, not as a separate epilogue.
 - [ ] `pnpm typecheck` · `pnpm build` · `pnpm test` · `pnpm lint` ·
       `pnpm format:check` · `pnpm lint:md` ·
@@ -359,7 +359,7 @@ _If needed — for reviewers_
    (`avfoundation|dshow|v4l2`), and a phone browser cannot reach that device.
    Since D28 deleted the network-camera sources on purpose, the plan took the
    other branch: `getUserMedia` in the browser feeding a host-side
-   `FrameSource`, with the native app (backlog P2) as the later, better version
+   `FrameSource`, with the native app (`todo/scratch.md` `[P2]`) as the later, better version
    of the same contract. The "phone as remote control for the laptop's camera"
    option is closed — it would have needed either a reintroduced network camera
    source or a second streaming path.

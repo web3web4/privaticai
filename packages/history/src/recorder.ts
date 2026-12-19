@@ -237,7 +237,9 @@ interface SqliteDatabase {
 type SqliteValue = string | number | bigint | null | Uint8Array;
 
 /** Dynamic so a Node without `node:sqlite` fails here and nowhere else. */
-async function openDatabase(path: string): Promise<SqliteDatabase | HistoryFailure> {
+async function openDatabase(
+  path: string,
+): Promise<SqliteDatabase | HistoryFailure> {
   let mod: { DatabaseSync: new (path: string) => SqliteDatabase };
   try {
     mod = (await import('node:sqlite')) as unknown as typeof mod;
@@ -286,7 +288,10 @@ const LIST_COLUMNS = `id, captured_at, spoken_at, source, mode, question, model,
  * Shared WHERE builder for `list` and `total`. `before` is a paging cursor, so
  * only `list` asks for it; a total that moved while you paged would be useless.
  */
-function filters(query: HistoryQuery, withBefore: boolean): { sql: string; params: SqliteValue[] } {
+function filters(
+  query: HistoryQuery,
+  withBefore: boolean,
+): { sql: string; params: SqliteValue[] } {
   const where: string[] = [];
   const params: SqliteValue[] = [];
   if (withBefore && query.before && query.before > 0) {
@@ -514,17 +519,25 @@ class SqliteHistory implements HistoryStore {
     this.assertOpen();
     const row = await this.serial(() =>
       this.db
-        .prepare(`SELECT ${LIST_COLUMNS}, system_prompt, prompt FROM records WHERE id = ?`)
+        .prepare(
+          `SELECT ${LIST_COLUMNS}, system_prompt, prompt FROM records WHERE id = ?`,
+        )
         .get(id),
     );
     if (!row) return null;
-    return { ...toEntry(row), system: str(row, 'system_prompt'), prompt: str(row, 'prompt') };
+    return {
+      ...toEntry(row),
+      system: str(row, 'system_prompt'),
+      prompt: str(row, 'prompt'),
+    };
   }
 
   async image(id: number): Promise<{ body: Buffer; mime: string } | null> {
     this.assertOpen();
     const row = await this.serial(() =>
-      this.db.prepare('SELECT image, display FROM records WHERE id = ?').get(id),
+      this.db
+        .prepare('SELECT image, display FROM records WHERE id = ?')
+        .get(id),
     );
     if (!row) return null;
     const display = blob(row, 'display');
@@ -535,7 +548,9 @@ class SqliteHistory implements HistoryStore {
 
   async count(): Promise<number> {
     this.assertOpen();
-    const row = await this.serial(() => this.db.prepare('SELECT COUNT(*) AS n FROM records').get());
+    const row = await this.serial(() =>
+      this.db.prepare('SELECT COUNT(*) AS n FROM records').get(),
+    );
     return row ? num(row, 'n') : 0;
   }
 
@@ -543,7 +558,9 @@ class SqliteHistory implements HistoryStore {
     this.assertOpen();
     const filter = filters(query, false);
     const row = await this.serial(() =>
-      this.db.prepare(`SELECT COUNT(*) AS n FROM records ${filter.sql}`).get(...filter.params),
+      this.db
+        .prepare(`SELECT COUNT(*) AS n FROM records ${filter.sql}`)
+        .get(...filter.params),
     );
     return row ? num(row, 'n') : 0;
   }
@@ -590,7 +607,10 @@ class SqliteHistory implements HistoryStore {
     });
   }
 
-  listTurns(query: TurnQuery = {}): { rows: ConversationTurn[]; total: number } {
+  listTurns(query: TurnQuery = {}): {
+    rows: ConversationTurn[];
+    total: number;
+  } {
     if (this.closed) return { rows: [], total: 0 };
     const filter = turnFilters(query);
     const limit = Math.max(1, Math.min(500, query.limit ?? DEFAULT_LIST_LIMIT));
@@ -617,7 +637,11 @@ class SqliteHistory implements HistoryStore {
 
   stats(): HistoryStats {
     if (this.closed) {
-      return { records: 0, turns: 0, turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 } };
+      return {
+        records: 0,
+        turns: 0,
+        turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
+      };
     }
     const row = this.db.prepare(STATS_SQL).get() ?? {};
     return {
@@ -676,7 +700,9 @@ export async function openHistory(
   try {
     await mkdir(dir, { recursive: true });
   } catch (err) {
-    return { failure: { reason: `could not create ${dir}: ${(err as Error).message}` } };
+    return {
+      failure: { reason: `could not create ${dir}: ${(err as Error).message}` },
+    };
   }
   const db = await openDatabase(options.path);
   if ('reason' in db) return { failure: db };

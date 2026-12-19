@@ -103,7 +103,9 @@ function browserHost(isMuted: () => boolean): CueHost {
     audio() {
       if (typeof window === 'undefined') return null;
       if (shared !== undefined) return shared;
-      const Ctor = window.AudioContext ?? (window as unknown as WebkitAudio).webkitAudioContext;
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as WebkitAudio).webkitAudioContext;
       try {
         shared = Ctor ? new Ctor() : null;
       } catch {
@@ -138,7 +140,10 @@ function browserHost(isMuted: () => boolean): CueHost {
  * vibration, a context that will not start, a page that is muted — ends the same
  * way: silence, and the press still recorded in the log.
  */
-export function createCuePlayer(options: { isMuted: () => boolean; host?: CueHost }): CuePlayer {
+export function createCuePlayer(options: {
+  isMuted: () => boolean;
+  host?: CueHost;
+}): CuePlayer {
   const host = options.host ?? browserHost(options.isMuted);
   /** Until when a tone is still sounding, measured on the audio clock. */
   let busyUntil = 0;

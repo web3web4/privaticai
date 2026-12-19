@@ -19,7 +19,8 @@ vi.mock('@web3web4/privatic-core', async (importOriginal) => ({
   checkEnvironment: (...args: unknown[]) => checkEnvironment(...args),
 }));
 
-const { flattenHealth, getHealth, resetHealthCache } = await import('../src/server/health.js');
+const { flattenHealth, getHealth, resetHealthCache } =
+  await import('../src/server/health.js');
 const { readSettings } = await import('../src/server/settings.js');
 
 function report(overrides: Partial<HealthReport> = {}): HealthReport {
@@ -28,7 +29,11 @@ function report(overrides: Partial<HealthReport> = {}): HealthReport {
     problems: 0,
     items: [
       { status: 'ok', group: 'runtime', text: 'Node v22.22.0' },
-      { status: 'ok', group: 'vision', text: 'Ollama answered at http://127.0.0.1:11434' },
+      {
+        status: 'ok',
+        group: 'vision',
+        text: 'Ollama answered at http://127.0.0.1:11434',
+      },
       { status: 'ok', group: 'speech', text: 'System voice ready: Samantha' },
     ],
     ...overrides,
@@ -123,7 +128,12 @@ describe('flattenHealth', () => {
       report({
         problems: 1,
         items: [
-          { status: 'problem', group: 'speech', text: 'No system voice.', hint: 'Install one.' },
+          {
+            status: 'problem',
+            group: 'speech',
+            text: 'No system voice.',
+            hint: 'Install one.',
+          },
           { status: 'ok', group: 'runtime', text: 'Node v22.22.0' },
         ],
       }),
@@ -148,9 +158,17 @@ describe('getHealth', () => {
 
   it('forwards the configured Ollama URL and model', async () => {
     checkEnvironment.mockResolvedValue(report());
-    await getHealth(readSettings({ OLLAMA_URL: 'http://gpu:11435/', OLLAMA_MODEL: 'llava:13b' }));
+    await getHealth(
+      readSettings({
+        OLLAMA_URL: 'http://gpu:11435/',
+        OLLAMA_MODEL: 'llava:13b',
+      }),
+    );
     const arg = checkEnvironment.mock.calls[0]![0] as Record<string, unknown>;
-    expect(arg).toMatchObject({ ollamaUrl: 'http://gpu:11435', model: 'llava:13b' });
+    expect(arg).toMatchObject({
+      ollamaUrl: 'http://gpu:11435',
+      model: 'llava:13b',
+    });
   });
 
   it('reaches a protected endpoint with the configured credential', async () => {

@@ -21,15 +21,32 @@ import {
   spokenTime,
   type LanguageDirections,
 } from './labels';
-import { NO_FILTERS, useHistoryBrowser, type HistoryFilters } from './use-history';
+import {
+  NO_FILTERS,
+  useHistoryBrowser,
+  type HistoryFilters,
+} from './use-history';
 
 /** Same 16:9 thumb the HUD panel uses, so the two agree. */
 const THUMB_STYLE = { width: 148, height: 83 } as const;
 
-export function HistoryBrowser({ directions }: { directions: LanguageDirections }) {
+export function HistoryBrowser({
+  directions,
+}: {
+  directions: LanguageDirections;
+}) {
   const [filters, setFilters] = useState<HistoryFilters>(NO_FILTERS);
-  const { page, error, loading, pageNumber, pageTotal, canGoBack, canGoForward, next, previous } =
-    useHistoryBrowser(filters);
+  const {
+    page,
+    error,
+    loading,
+    pageNumber,
+    pageTotal,
+    canGoBack,
+    canGoForward,
+    next,
+    previous,
+  } = useHistoryBrowser(filters);
 
   function setFilter(name: keyof HistoryFilters, value: string) {
     setFilters((prev) => ({ ...prev, [name]: value }));
@@ -42,19 +59,28 @@ export function HistoryBrowser({ directions }: { directions: LanguageDirections 
           id="filter-mode"
           label="Mode"
           value={filters.mode}
-          options={MODE_ORDER.map((key) => ({ value: key, label: MODES[key].label }))}
+          options={MODE_ORDER.map((key) => ({
+            value: key,
+            label: MODES[key].label,
+          }))}
           onChange={(value) => setFilter('mode', value)}
         />
         <FilterSelect
           id="filter-outcome"
           label="Outcome"
           value={filters.outcome}
-          options={OUTCOME_OPTIONS.map((value) => ({ value, label: outcomeLabel(value) }))}
+          options={OUTCOME_OPTIONS.map((value) => ({
+            value,
+            label: outcomeLabel(value),
+          }))}
           onChange={(value) => setFilter('outcome', value)}
         />
       </div>
 
-      <p className="m-0 text-[0.95rem] text-muted" aria-live="polite">
+      <p
+        className="m-0 text-[0.95rem] text-muted"
+        aria-live="polite"
+      >
         {loading
           ? 'Loading…'
           : page
@@ -80,16 +106,31 @@ export function HistoryBrowser({ directions }: { directions: LanguageDirections 
       {page && page.entries.length > 0 ? (
         <ul className="flex list-none flex-col gap-3 p-0">
           {page.entries.map((entry) => (
-            <HistoryRow key={entry.id} entry={entry} directions={directions} />
+            <HistoryRow
+              key={entry.id}
+              entry={entry}
+              directions={directions}
+            />
           ))}
         </ul>
       ) : null}
 
-      <nav className="flex items-center gap-3" aria-label="Record pages">
-        <button type="button" disabled={!canGoBack} onClick={previous}>
+      <nav
+        className="flex items-center gap-3"
+        aria-label="Record pages"
+      >
+        <button
+          type="button"
+          disabled={!canGoBack}
+          onClick={previous}
+        >
           Newer
         </button>
-        <button type="button" disabled={!canGoForward || loading} onClick={next}>
+        <button
+          type="button"
+          disabled={!canGoForward || loading}
+          onClick={next}
+        >
           Older
         </button>
       </nav>
@@ -111,12 +152,22 @@ function FilterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label htmlFor={id} className="flex flex-col gap-1 text-[0.9rem] font-bold text-muted">
+    <label
+      htmlFor={id}
+      className="flex flex-col gap-1 text-[0.9rem] font-bold text-muted"
+    >
       {label}
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
         <option value="">All</option>
         {options.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option
+            key={option.value}
+            value={option.value}
+          >
             {option.label}
           </option>
         ))}
@@ -155,8 +206,12 @@ function HistoryRow({
               <span className="rounded-full bg-raised px-[0.7em] py-[0.1em]">
                 {outcomeLabel(entry.outcome)}
               </span>
-              {entry.question ? <span className="italic">“{entry.question}”</span> : null}
-              <span className="ml-auto font-mono text-[0.85rem]">#{entry.id}</span>
+              {entry.question ? (
+                <span className="italic">“{entry.question}”</span>
+              ) : null}
+              <span className="ml-auto font-mono text-[0.85rem]">
+                #{entry.id}
+              </span>
             </p>
             <p
               className="mt-2 mb-0 text-[1.1rem] leading-[1.4] break-words"
@@ -173,23 +228,53 @@ function HistoryRow({
 
         <div className="border-t border-line px-4 py-3">
           {typeof detail === 'string' ? (
-            <p role="alert" className="m-0 text-error">
+            <p
+              role="alert"
+              className="m-0 text-error"
+            >
               {detail}
             </p>
           ) : !detail ? (
             <p className="m-0 text-muted">Loading the prompt…</p>
           ) : (
             <>
-              <PromptBlock label="System prompt sent" text={detail.system} />
-              <PromptBlock label="User prompt sent" text={detail.prompt} />
+              <PromptBlock
+                label="System prompt sent"
+                text={detail.system}
+              />
+              <PromptBlock
+                label="User prompt sent"
+                text={detail.prompt}
+              />
               <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.95rem]">
-                <DetailTerm label="Captured" value={fullTime(detail.capturedAt)} />
-                <DetailTerm label="Spoken" value={spokenTime(detail.spokenAt)} />
-                <DetailTerm label="Frame source" value={detail.source} />
-                <DetailTerm label="Model" value={detail.model} />
-                <DetailTerm label="Language" value={detail.language} />
-                <DetailTerm label="Outcome" value={outcomeLabel(detail.outcome)} />
-                <DetailTerm label="Latency" value={`${detail.latencyMs} ms`} />
+                <DetailTerm
+                  label="Captured"
+                  value={fullTime(detail.capturedAt)}
+                />
+                <DetailTerm
+                  label="Spoken"
+                  value={spokenTime(detail.spokenAt)}
+                />
+                <DetailTerm
+                  label="Frame source"
+                  value={detail.source}
+                />
+                <DetailTerm
+                  label="Model"
+                  value={detail.model}
+                />
+                <DetailTerm
+                  label="Language"
+                  value={detail.language}
+                />
+                <DetailTerm
+                  label="Outcome"
+                  value={outcomeLabel(detail.outcome)}
+                />
+                <DetailTerm
+                  label="Latency"
+                  value={`${detail.latencyMs} ms`}
+                />
               </dl>
             </>
           )}
@@ -202,7 +287,9 @@ function HistoryRow({
 function PromptBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="mt-3 first:mt-0">
-      <p className="m-0 mb-1 text-[0.9rem] font-bold uppercase text-muted">{label}</p>
+      <p className="m-0 mb-1 text-[0.9rem] font-bold uppercase text-muted">
+        {label}
+      </p>
       <pre className="m-0 overflow-x-auto rounded-card border border-line bg-raised px-3 py-2 font-mono text-[0.95rem] leading-[1.4] whitespace-pre-wrap break-words">
         {text || '(empty)'}
       </pre>

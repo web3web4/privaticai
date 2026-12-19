@@ -129,7 +129,9 @@ export function modelSupportsAudio(model: ModelInfo): boolean {
   return model.audio ?? isAudioModel(model.name);
 }
 
-export async function checkEnvironment(opts: HealthOptions): Promise<HealthReport> {
+export async function checkEnvironment(
+  opts: HealthOptions,
+): Promise<HealthReport> {
   const items: CheckItem[] = [];
   const problems = () => items.filter((i) => i.status === 'problem').length;
   const wantDevices = opts.devices !== false;
@@ -138,7 +140,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
   try {
     const bin = await findFfmpeg();
     const version = await ffmpegVersion(bin);
-    items.push({ status: 'ok', group: 'ffmpeg', text: `ffmpeg ${version} (${bin.ffmpeg})` });
+    items.push({
+      status: 'ok',
+      group: 'ffmpeg',
+      text: `ffmpeg ${version} (${bin.ffmpeg})`,
+    });
     items.push({
       status: 'ok',
       group: 'ffmpeg',
@@ -162,7 +168,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
       );
     }
   } catch (e) {
-    items.push({ status: 'problem', group: 'ffmpeg', text: (e as Error).message });
+    items.push({
+      status: 'problem',
+      group: 'ffmpeg',
+      text: (e as Error).message,
+    });
   }
 
   // ---- Ollama -----------------------------------------------------------
@@ -179,7 +189,11 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
   const endpoint = redactEndpoint(opts.ollamaUrl) || opts.ollamaUrl;
   try {
     const models = await vision.listModels();
-    items.push({ status: 'ok', group: 'ollama', text: `Ollama reachable at ${endpoint}` });
+    items.push({
+      status: 'ok',
+      group: 'ollama',
+      text: `Ollama reachable at ${endpoint}`,
+    });
     const pulled = new Set(models.map((m) => m.name));
     const selected = models.find((m) => m.name === opts.model);
     if (pulled.has(opts.model)) {
@@ -239,7 +253,9 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
         text: `model ${opts.model} is not pulled`,
         hint: `ollama pull ${opts.model}`,
       });
-      const candidates = models.filter((m) => modelSupportsVision(m)).map((m) => m.name);
+      const candidates = models
+        .filter((m) => modelSupportsVision(m))
+        .map((m) => m.name);
       items.push(
         candidates.length
           ? {
@@ -260,7 +276,9 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
     // take audio and is measured not to translate usefully, so this is a second
     // setting and a second thing to get wrong. Only checked when a host uses it.
     if (opts.speechModel) {
-      const listeners = models.filter((m) => modelSupportsAudio(m)).map((m) => m.name);
+      const listeners = models
+        .filter((m) => modelSupportsAudio(m))
+        .map((m) => m.name);
       const speech = models.find((m) => m.name === opts.speechModel);
       if (!speech) {
         items.push({
@@ -361,9 +379,17 @@ export async function checkEnvironment(opts: HealthOptions): Promise<HealthRepor
         hint: 'pnpm --filter @web3web4/privatic-core add ichkil  (or --tashkeel-engine llm)',
       });
     } else if (voweller.ready) {
-      items.push({ status: 'ok', group: 'tashkeel', text: 'local Arabic voweller ready' });
+      items.push({
+        status: 'ok',
+        group: 'tashkeel',
+        text: 'local Arabic voweller ready',
+      });
     } else if (voweller.loading) {
-      items.push({ status: 'ok', group: 'tashkeel', text: 'local Arabic voweller loading' });
+      items.push({
+        status: 'ok',
+        group: 'tashkeel',
+        text: 'local Arabic voweller loading',
+      });
     } else if (voweller.failed) {
       items.push({
         status: 'warn',

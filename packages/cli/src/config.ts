@@ -14,7 +14,10 @@
 import { z } from 'zod';
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
-import { REMOTE_PROFILE_IDS, type RemoteProfileId } from '@web3web4/privatic-remote';
+import {
+  REMOTE_PROFILE_IDS,
+  type RemoteProfileId,
+} from '@web3web4/privatic-remote';
 import {
   isReasoningModel,
   isSpokenLanguage,
@@ -134,7 +137,11 @@ export interface Config {
 
 /** What `--remote-log` accepts, and what `PRIVATIC_REMOTE_LOG` may hold. */
 export type RemoteLogLevel = 'off' | 'press' | 'all';
-export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = ['off', 'press', 'all'];
+export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = [
+  'off',
+  'press',
+  'all',
+];
 
 /**
  * Environment variables the CLI reads, validated in one place. Every key
@@ -161,16 +168,22 @@ const envSchema = z.object({
   PRIVATIC_THINKING_BUDGET: envInt(0),
   PRIVATIC_TTS_VOICE: envText(''),
   // A language nobody typed must never stop a run: bad input reads as unset.
-  PRIVATIC_LANGUAGE: envText('').transform((v) => (isSpokenLanguage(v) ? v : '')),
+  PRIVATIC_LANGUAGE: envText('').transform((v) =>
+    isSpokenLanguage(v) ? v : '',
+  ),
   // Arabic tashkeel is on unless explicitly switched off.
-  PRIVATIC_TASHKEEL: envText('').transform((v) => v !== '0' && v.toLowerCase() !== 'false'),
+  PRIVATIC_TASHKEEL: envText('').transform(
+    (v) => v !== '0' && v.toLowerCase() !== 'false',
+  ),
   // An engine nobody recognises reads as unset, so the default stands.
   PRIVATIC_TASHKEEL_ENGINE: envText('').transform((v) => {
     const value = v.trim().toLowerCase();
     return isTashkeelEngine(value) ? value : TASHKEEL_ENGINE;
   }),
   PRIVATIC_TASHKEEL_MODEL: envText(TASHKEEL_MODEL),
-  PRIVATIC_RECORD: envText('').transform((v) => v === '1' || v.toLowerCase() === 'true'),
+  PRIVATIC_RECORD: envText('').transform(
+    (v) => v === '1' || v.toLowerCase() === 'true',
+  ),
   PRIVATIC_HISTORY_DB: envText(''),
   PRIVATIC_HISTORY_LIMIT: envInt(DEFAULT_MAX_ROWS),
   // A remote nobody named, or named wrong, reads as 'off': keys stay with the
@@ -184,7 +197,9 @@ const envSchema = z.object({
   PRIVATIC_REMOTE_MAP: envText(''),
   PRIVATIC_REMOTE_LOG: envText('off').transform((v) => {
     const value = v.trim().toLowerCase();
-    return REMOTE_LOG_LEVELS.includes(value as RemoteLogLevel) ? (value as RemoteLogLevel) : 'off';
+    return REMOTE_LOG_LEVELS.includes(value as RemoteLogLevel)
+      ? (value as RemoteLogLevel)
+      : 'off';
   }),
 });
 
@@ -330,7 +345,12 @@ const FLAGS: FlagDef[] = [
       'demo     : built-in synthetic frames (no camera, no files)',
     ],
   },
-  { name: 'demo', kind: 'bool', marks: ['source'], apply: (c) => void (c.source = 'demo') },
+  {
+    name: 'demo',
+    kind: 'bool',
+    marks: ['source'],
+    apply: (c) => void (c.source = 'demo'),
+  },
 
   // --- assist mode --------------------------------------------------------
   {
@@ -418,7 +438,10 @@ const FLAGS: FlagDef[] = [
     min: 1000,
     max: 600_000,
     arg: '<ms>',
-    help: ['per-frame deadline, default: 45000', '(a late answer is dropped, never spoken late)'],
+    help: [
+      'per-frame deadline, default: 45000',
+      '(a late answer is dropped, never spoken late)',
+    ],
   },
   {
     name: 'thinking-budget',
@@ -486,7 +509,9 @@ const FLAGS: FlagDef[] = [
     map: (v) => v.trim().toLowerCase(),
     validate: (v) => {
       if (isTashkeelEngine(v)) return v;
-      throw new Error(`Unknown --tashkeel-engine "${v}". Choose: ${TASHKEEL_ENGINES.join(', ')}.`);
+      throw new Error(
+        `Unknown --tashkeel-engine "${v}". Choose: ${TASHKEEL_ENGINES.join(', ')}.`,
+      );
     },
     help: [
       'Arabic only: what adds the vowel marks.',
@@ -611,7 +636,10 @@ const FLAGS: FlagDef[] = [
     arg: '<n>',
     display: '--history-limit <n>',
     col: 34,
-    help: ['newest records kept, older ones deleted', '(camera images are the bulk of the size).'],
+    help: [
+      'newest records kept, older ones deleted',
+      '(camera images are the bulk of the size).',
+    ],
   },
   {
     name: 'history-list',
@@ -623,7 +651,10 @@ const FLAGS: FlagDef[] = [
     optionalValue: true,
     display: '--history-list [n]',
     col: 34,
-    help: ['print the n newest stored records and exit.', 'With no n, prints the newest 20.'],
+    help: [
+      'print the n newest stored records and exit.',
+      'With no n, prints the newest 20.',
+    ],
   },
   {
     name: 'history-clear',
@@ -663,7 +694,12 @@ const FLAGS: FlagDef[] = [
     arg: '<sec>',
     help: "don't repeat the same sentence for N seconds, default: 20",
   },
-  { name: 'plain', field: 'plain', kind: 'bool', help: 'line output instead of the live HUD' },
+  {
+    name: 'plain',
+    field: 'plain',
+    kind: 'bool',
+    help: 'line output instead of the live HUD',
+  },
 
   // ── remote control ────────────────────────────────────────────────────────
   {
@@ -673,7 +709,8 @@ const FLAGS: FlagDef[] = [
     arg: '<profile>',
     map: (v) => v.trim().toLowerCase(),
     validate: (v) => {
-      if (v === 'off' || (REMOTE_PROFILE_IDS as readonly string[]).includes(v)) return v;
+      if (v === 'off' || (REMOTE_PROFILE_IDS as readonly string[]).includes(v))
+        return v;
       throw new Error(
         `Unknown --remote "${v}". Choose: ${[...REMOTE_PROFILE_IDS, 'off'].join(', ')}.`,
       );
@@ -697,7 +734,9 @@ const FLAGS: FlagDef[] = [
     map: (v) => v.trim().toLowerCase(),
     validate: (v) => {
       if (REMOTE_LOG_LEVELS.includes(v as RemoteLogLevel)) return v;
-      throw new Error(`Unknown --remote-log "${v}". Choose: ${REMOTE_LOG_LEVELS.join(', ')}.`);
+      throw new Error(
+        `Unknown --remote-log "${v}". Choose: ${REMOTE_LOG_LEVELS.join(', ')}.`,
+      );
     },
     help: 'print what the remote sends, to build a map: press | all | off, default: off',
   },
@@ -723,7 +762,13 @@ function looksLikeOption(token: string): boolean {
 }
 
 const FLAG_INDEX: Map<string, FlagDef> = new Map(
-  FLAGS.flatMap((f) => [[f.name, f], ...(f.alias ?? []).map((a) => [a, f])] as [string, FlagDef][]),
+  FLAGS.flatMap(
+    (f) =>
+      [[f.name, f], ...(f.alias ?? []).map((a) => [a, f])] as [
+        string,
+        FlagDef,
+      ][],
+  ),
 );
 /* ------------------------------------------------------------------------ *
  * Parsing
@@ -737,7 +782,10 @@ const FLAG_INDEX: Map<string, FlagDef> = new Map(
  * `explicit` is the set of `Config` fields a typed flag wrote. The caller needs
  * it: the stored settings must not outrank something the user actually typed.
  */
-export function parseFlags(inputArgv: string[]): { config: Config; explicit: Set<string> } {
+export function parseFlags(inputArgv: string[]): {
+  config: Config;
+  explicit: Set<string>;
+} {
   // `pnpm run start -- --demo` forwards the bare `--` separator into the
   // script's argv. This CLI has no positional arguments at all (every token
   // must be a `--flag`), so the separator can never carry meaning here.
@@ -785,7 +833,9 @@ export function parseFlags(inputArgv: string[]): { config: Config; explicit: Set
         return def.fallback ?? (def.field ? String(cfg[def.field]) : '');
       }
       if (looksLikeOption(next)) {
-        throw new Error(`--${def.name} needs a value (found option "${next}" instead).`);
+        throw new Error(
+          `--${def.name} needs a value (found option "${next}" instead).`,
+        );
       }
       i++;
       return next;
@@ -846,10 +896,14 @@ export function finishConfig(
   storedDevice = false,
 ): Config {
   if (!MODE_ORDER.includes(cfg.mode)) {
-    throw new Error(`Unknown --mode "${cfg.mode}". Choose: ${MODE_ORDER.join(', ')}`);
+    throw new Error(
+      `Unknown --mode "${cfg.mode}". Choose: ${MODE_ORDER.join(', ')}`,
+    );
   }
   if (!SOURCES.includes(cfg.source)) {
-    throw new Error(`Unknown --source "${cfg.source}". Choose: ${SOURCES.join(', ')}`);
+    throw new Error(
+      `Unknown --source "${cfg.source}". Choose: ${SOURCES.join(', ')}`,
+    );
   }
   if (cfg.language && !isSpokenLanguage(cfg.language)) {
     throw new Error(
@@ -866,7 +920,9 @@ export function finishConfig(
   // so the failure looked like a missing demo asset (exit 1) instead of a
   // missing flag. Fail as a bad-flag error (exit 2) instead.
   if (cfg.source === 'file' && !explicit.has('device') && !storedDevice) {
-    throw new Error('--source file needs a folder of images: --device ./photos   (see --help)');
+    throw new Error(
+      '--source file needs a folder of images: --device ./photos   (see --help)',
+    );
   }
   // A custom profile is only a name until a map file gives it keys. Saying so
   // here beats a run where every press answers "no binding".
@@ -882,9 +938,12 @@ export function finishConfig(
   // smaller `num_predict` also means a slightly faster call). Only applied
   // when the user left it alone.
   const reserveWasSet =
-    explicit.has('thinkingReserve') || process.env.PRIVATIC_THINKING_RESERVE !== undefined;
+    explicit.has('thinkingReserve') ||
+    process.env.PRIVATIC_THINKING_RESERVE !== undefined;
   if (!reserveWasSet)
-    cfg.thinkingReserve = isReasoningModel(cfg.model) ? THINKING_RESERVE_DEFAULT : 0;
+    cfg.thinkingReserve = isReasoningModel(cfg.model)
+      ? THINKING_RESERVE_DEFAULT
+      : 0;
 
   return cfg;
 }
@@ -901,14 +960,19 @@ function display(f: FlagDef): string {
 /** column where a flag's description starts when the flag itself is short */
 const DEFAULT_HELP_COL = 28;
 
-function helpLines(rows: (FlagDef | undefined)[], sectionCol: number): string[] {
+function helpLines(
+  rows: (FlagDef | undefined)[],
+  sectionCol: number,
+): string[] {
   const out: string[] = [];
   for (const f of rows) {
     if (!f) throw new Error('helpText: unknown flag in HELP_SECTIONS');
     const col = f.col ?? sectionCol;
     const flag = `  ${display(f)}`;
     const desc = typeof f.help === 'string' ? [f.help] : (f.help ?? []);
-    out.push(`${flag.padEnd(Math.max(col, flag.length + 2))}${desc[0] ?? ''}`.trimEnd());
+    out.push(
+      `${flag.padEnd(Math.max(col, flag.length + 2))}${desc[0] ?? ''}`.trimEnd(),
+    );
     for (const more of desc.slice(1)) out.push(`${' '.repeat(col)}${more}`);
     for (const c of f.cont ?? []) out.push(`      ${c}`);
   }
@@ -916,7 +980,11 @@ function helpLines(rows: (FlagDef | undefined)[], sectionCol: number): string[] 
 }
 
 /** Sections of `--help`: which flags appear where, and their description column. */
-const HELP_SECTIONS: { title: string; col?: number; names: (string | null)[] }[] = [
+const HELP_SECTIONS: {
+  title: string;
+  col?: number;
+  names: (string | null)[];
+}[] = [
   {
     title: 'SOURCE',
     col: 47,
@@ -1014,7 +1082,8 @@ export function helpText(): string {
     for (const name of sec.names) {
       if (name === null) {
         // the mode list is generated from the mode table in vision/prompts.ts
-        for (const m of MODE_ORDER) out.push(`      ${m.padEnd(8)}${MODES[m].hint}`);
+        for (const m of MODE_ORDER)
+          out.push(`      ${m.padEnd(8)}${MODES[m].hint}`);
       } else {
         out.push(...helpLines([FLAG_INDEX.get(name)], col));
       }

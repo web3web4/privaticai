@@ -149,7 +149,9 @@ export function settingsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
  * `PRIVATIC_SETTINGS_DB=off` is how a test suite avoids the real home
  * directory; `PRIVATIC_SETTINGS=0` switches the store off for every host.
  */
-export function settingsPath(env: NodeJS.ProcessEnv = process.env): string | null {
+export function settingsPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
   if (!settingsEnabled(env)) return null;
   const fromEnv = (env['PRIVATIC_SETTINGS_DB'] ?? '').trim();
   if (fromEnv === 'off' || fromEnv === '0') return null;
@@ -283,13 +285,16 @@ function isBusy(err: unknown): boolean {
  * Open the database, or explain the failure. `node:sqlite` stays a dynamic
  * import so a runtime without it still typechecks and reaches one value.
  */
-async function openDatabase(path: string): Promise<DatabaseSync | { reason: string }> {
+async function openDatabase(
+  path: string,
+): Promise<DatabaseSync | { reason: string }> {
   let Database: typeof DatabaseSync;
   try {
     ({ DatabaseSync: Database } = await import('node:sqlite'));
   } catch {
     return {
-      reason: 'this Node build has no node:sqlite; settings stay in the environment',
+      reason:
+        'this Node build has no node:sqlite; settings stay in the environment',
     };
   }
   try {
@@ -305,7 +310,10 @@ async function openDatabase(path: string): Promise<DatabaseSync | { reason: stri
 class SqliteSettings implements SettingsStore {
   readonly path: string;
   private readonly db: DatabaseSync;
-  private readonly statements = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  private readonly statements = new Map<
+    string,
+    ReturnType<DatabaseSync['prepare']>
+  >();
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;
 
@@ -352,9 +360,13 @@ class SqliteSettings implements SettingsStore {
     return row ? str(row as Row, 'value') : null;
   }
 
-  async all(): Promise<Array<{ key: string; value: string; updatedAt: number }>> {
+  async all(): Promise<
+    Array<{ key: string; value: string; updatedAt: number }>
+  > {
     const rows = await this.serial(() =>
-      this.prepare('SELECT key, value, updated_at FROM settings ORDER BY updated_at DESC').all(),
+      this.prepare(
+        'SELECT key, value, updated_at FROM settings ORDER BY updated_at DESC',
+      ).all(),
     );
     return (rows as Row[]).map((row) => ({
       key: str(row, 'key'),
@@ -390,7 +402,9 @@ class SqliteSettings implements SettingsStore {
   }
 
   async remove(key: SettingsKey): Promise<void> {
-    await this.serial(() => this.prepare('DELETE FROM settings WHERE key = ?').run(key));
+    await this.serial(() =>
+      this.prepare('DELETE FROM settings WHERE key = ?').run(key),
+    );
   }
 
   async clear(): Promise<void> {
@@ -414,11 +428,18 @@ class SqliteSettings implements SettingsStore {
 export async function openSettings(
   options: SettingsOptions = {},
 ): Promise<{ store: SettingsStore } | { failure: SettingsFailure }> {
-  const path = options.path && options.path.trim() ? options.path.trim() : defaultSettingsPath();
+  const path =
+    options.path && options.path.trim()
+      ? options.path.trim()
+      : defaultSettingsPath();
   try {
     await mkdir(dirname(path), { recursive: true });
   } catch (err) {
-    return { failure: { reason: `could not create ${dirname(path)}: ${(err as Error).message}` } };
+    return {
+      failure: {
+        reason: `could not create ${dirname(path)}: ${(err as Error).message}`,
+      },
+    };
   }
   const db = await openDatabase(path);
   if ('reason' in db) return { failure: db };

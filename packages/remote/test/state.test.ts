@@ -6,7 +6,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cueFor, INITIAL_APP_STATE, resolveCommand } from '../src/state.js';
-import type { RemoteAppState, RemoteCapabilities, RemoteCommand } from '../src/types.js';
+import type {
+  RemoteAppState,
+  RemoteCapabilities,
+  RemoteCommand,
+} from '../src/types.js';
 
 const PAUSABLE = {
   release: true,
@@ -27,7 +31,11 @@ function speaking(state: Partial<RemoteAppState> = {}): RemoteAppState {
   return { ...INITIAL_APP_STATE, speech: 'speaking', ...state };
 }
 
-function action(command: RemoteCommand, state: RemoteAppState, caps: RemoteCapabilities): string {
+function action(
+  command: RemoteCommand,
+  state: RemoteAppState,
+  caps: RemoteCapabilities,
+): string {
   return resolveCommand(command, state, caps).action;
 }
 
@@ -36,14 +44,16 @@ describe('the voice button', () => {
 
   it('holds a sentence, and gives it back from where it stopped', () => {
     expect(action(pause, speaking(), PAUSABLE)).toBe('speech-pause');
-    expect(action(pause, { ...INITIAL_APP_STATE, speech: 'paused' }, PAUSABLE)).toBe(
-      'speech-resume',
-    );
+    expect(
+      action(pause, { ...INITIAL_APP_STATE, speech: 'paused' }, PAUSABLE),
+    ).toBe('speech-resume');
   });
 
   it('stops the voice on a surface that can only stop it, and paused counts as mid-sentence', () => {
     expect(action(pause, speaking(), PLAIN)).toBe('stop');
-    expect(action(pause, { ...INITIAL_APP_STATE, speech: 'paused' }, PLAIN)).toBe('stop');
+    expect(
+      action(pause, { ...INITIAL_APP_STATE, speech: 'paused' }, PLAIN),
+    ).toBe('stop');
   });
 
   it('describes when the app is quiet, so no button is wasted', () => {
@@ -54,7 +64,9 @@ describe('the voice button', () => {
 
   it('means be quiet while a sentence plays, held or not, and says it again when quiet', () => {
     expect(action(repeat, speaking(), PAUSABLE)).toBe('stop');
-    expect(action(repeat, { ...INITIAL_APP_STATE, speech: 'paused' }, PAUSABLE)).toBe('stop');
+    expect(
+      action(repeat, { ...INITIAL_APP_STATE, speech: 'paused' }, PAUSABLE),
+    ).toBe('stop');
     expect(action(repeat, INITIAL_APP_STATE, PAUSABLE)).toBe('repeat-last');
   });
 
@@ -69,7 +81,9 @@ describe('the camera button', () => {
 
   it('reads the camera, not the voice', () => {
     expect(action(start, INITIAL_APP_STATE, PAUSABLE)).toBe('run');
-    expect(action(start, { ...INITIAL_APP_STATE, running: true }, PAUSABLE)).toBe('pause');
+    expect(
+      action(start, { ...INITIAL_APP_STATE, running: true }, PAUSABLE),
+    ).toBe('pause');
     // A held sentence does not change what the camera control does.
     expect(action(start, speaking({ running: true }), PAUSABLE)).toBe('pause');
   });
@@ -80,9 +94,13 @@ describe('the microphone button', () => {
 
   it('opens a recording, and the next press ends it and sends it', () => {
     expect(action(mic, INITIAL_APP_STATE, PAUSABLE)).toBe('listen');
-    expect(action(mic, { ...INITIAL_APP_STATE, recording: true }, PAUSABLE)).toBe('send');
+    expect(
+      action(mic, { ...INITIAL_APP_STATE, recording: true }, PAUSABLE),
+    ).toBe('send');
     // Neither the voice nor the camera changes which half of the press this is.
-    expect(action(mic, speaking({ running: true, recording: true }), PAUSABLE)).toBe('send');
+    expect(
+      action(mic, speaking({ running: true, recording: true }), PAUSABLE),
+    ).toBe('send');
   });
 });
 

@@ -13,9 +13,15 @@ import {
   probeCaptureModes,
   type CaptureMode,
 } from './ffmpeg.js';
-import { FfmpegStreamSource, type FfmpegStreamOptions } from './ffmpegStreamSource.js';
+import {
+  FfmpegStreamSource,
+  type FfmpegStreamOptions,
+} from './ffmpegStreamSource.js';
 
-export interface WebcamOptions extends Omit<FfmpegStreamOptions, 'inputArgs' | 'label'> {
+export interface WebcamOptions extends Omit<
+  FfmpegStreamOptions,
+  'inputArgs' | 'label'
+> {
   /**
    * OS device id:
    * - macOS: avfoundation index (`"0"`) or exact device name
@@ -46,7 +52,8 @@ export class WebcamSource extends FfmpegStreamSource {
       // permission and ffmpeg never blocks waiting for one.
       return `${d}:none`;
     }
-    if (process.platform === 'linux') return d.startsWith('/dev/') ? d : `/dev/video${d}`;
+    if (process.platform === 'linux')
+      return d.startsWith('/dev/') ? d : `/dev/video${d}`;
     return d;
   }
 
@@ -55,7 +62,9 @@ export class WebcamSource extends FfmpegStreamSource {
     // mode table claims a range, so ask for what the probe reported and drop
     // to the requested fps with the output filter below.
     const fps = String(this.mode?.maxFps ?? this.opts.fps);
-    const size = this.mode ? ['-video_size', `${this.mode.width}x${this.mode.height}`] : [];
+    const size = this.mode
+      ? ['-video_size', `${this.mode.width}x${this.mode.height}`]
+      : [];
     if (process.platform === 'darwin') {
       return [
         '-f',
@@ -70,7 +79,17 @@ export class WebcamSource extends FfmpegStreamSource {
       ];
     }
     if (process.platform === 'linux') {
-      return ['-f', 'v4l2', '-framerate', fps, '-input_format', 'mjpeg', ...size, '-i', this.input];
+      return [
+        '-f',
+        'v4l2',
+        '-framerate',
+        fps,
+        '-input_format',
+        'mjpeg',
+        ...size,
+        '-i',
+        this.input,
+      ];
     }
     return ['-f', 'dshow', '-framerate', fps, '-i', `video=${this.cam.device}`];
   }
@@ -81,7 +100,9 @@ export class WebcamSource extends FfmpegStreamSource {
    */
   protected override videoFilter(): string {
     const scale = `scale='min(${this.opts.width},iw)':-2`;
-    return this.mode && this.mode.maxFps > this.opts.fps ? `fps=${this.opts.fps},${scale}` : scale;
+    return this.mode && this.mode.maxFps > this.opts.fps
+      ? `fps=${this.opts.fps},${scale}`
+      : scale;
   }
 
   /**
@@ -103,7 +124,9 @@ export class WebcamSource extends FfmpegStreamSource {
     if (!mode) return;
     this.mode = mode;
     if (mode.width < this.opts.width) {
-      this.log.info(`camera tops out at ${mode.width}x${mode.height}; frames stay at that size`);
+      this.log.info(
+        `camera tops out at ${mode.width}x${mode.height}; frames stay at that size`,
+      );
     }
   }
 

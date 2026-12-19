@@ -96,14 +96,22 @@ export function Pill({
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col">
-      <span className="text-[0.8rem] font-semibold text-muted uppercase">{label}</span>
+      <span className="text-[0.8rem] font-semibold text-muted uppercase">
+        {label}
+      </span>
       <span className="truncate text-[0.85rem] font-semibold">{value}</span>
     </div>
   );
 }
 
 /** Plain words for what a section should know but does not show. */
-export function Note({ tone = 'info', children }: { tone?: 'info' | 'warn'; children: ReactNode }) {
+export function Note({
+  tone = 'info',
+  children,
+}: {
+  tone?: 'info' | 'warn';
+  children: ReactNode;
+}) {
   return (
     <p
       className={`mb-0 mt-2 text-[0.8rem] leading-[1.45] ${

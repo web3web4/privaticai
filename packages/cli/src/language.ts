@@ -2,7 +2,11 @@
  * Which language this machine should speak, shared by the run path and
  * `--doctor`.
  */
-import { defaultLanguage, detectSpeechEngine, type SpokenLanguage } from '@web3web4/privatic-core';
+import {
+  defaultLanguage,
+  detectSpeechEngine,
+  type SpokenLanguage,
+} from '@web3web4/privatic-core';
 import type { Config } from './config.js';
 
 export interface ResolvedLanguage {
@@ -18,7 +22,9 @@ export interface ResolvedLanguage {
  * when a voice can speak it — the language someone's computer is set to is a
  * better first guess than English.
  */
-export async function resolveSpokenLanguage(cfg: Config): Promise<ResolvedLanguage> {
+export async function resolveSpokenLanguage(
+  cfg: Config,
+): Promise<ResolvedLanguage> {
   if (cfg.language) return { language: cfg.language, notice: '' };
   const detected = await detectSpeechEngine();
   const language = defaultLanguage(detected?.voices ?? []);

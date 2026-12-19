@@ -30,3 +30,6 @@ pnpm-debug.log*
 
 # prompt-lab: personal webcam frames and run results
 tools/prompt-lab/data/
+
+# task-plans board: the lock a crashed script left behind must not reach another clone
+task-plans/.board.lock

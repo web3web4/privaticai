@@ -39,7 +39,10 @@ export function StatusBar({ hud }: { hud: Hud }) {
     <>
       <div className="app-status-items">
         {items.map((item) => (
-          <Pill key={item.id} tone={item.tone}>
+          <Pill
+            key={item.id}
+            tone={item.tone}
+          >
             <span className="app-status-label">{item.label}</span>
             {item.value}
           </Pill>
@@ -51,8 +54,14 @@ export function StatusBar({ hud }: { hud: Hud }) {
           disabled={!hud.connected}
           onToggle={() => hud.setRunning(!running)}
         />
-        <DescribeButton disabled={!hud.connected} onDescribe={() => hud.describeNow()} />
-        <VoiceButton on={hud.speech.speak} onToggle={hud.toggleMute} />
+        <DescribeButton
+          disabled={!hud.connected}
+          onDescribe={() => hud.describeNow()}
+        />
+        <VoiceButton
+          on={hud.speech.speak}
+          onToggle={hud.toggleMute}
+        />
       </div>
     </>
   );

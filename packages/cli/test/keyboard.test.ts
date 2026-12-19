@@ -33,7 +33,10 @@ function fakeStdin(): FakeStdin {
 const realStdin = process.stdin;
 
 afterEach(() => {
-  Object.defineProperty(process, 'stdin', { value: realStdin, configurable: true });
+  Object.defineProperty(process, 'stdin', {
+    value: realStdin,
+    configurable: true,
+  });
   vi.useRealTimers();
 });
 
@@ -132,7 +135,11 @@ describe('installKeyboard: with no remote', () => {
     await r.send('m');
     await r.send(' ');
     await r.send('\t');
-    expect(r.calls).toEqual(['setMuted:true', 'describeNow', `setMode:${MODE_ORDER[1]}`]);
+    expect(r.calls).toEqual([
+      'setMuted:true',
+      'describeNow',
+      `setMode:${MODE_ORDER[1]}`,
+    ]);
   });
 
   it('ignores an arrow key, which is what it always did', async () => {
@@ -189,7 +196,9 @@ describe('installKeyboard: with a remote attached', () => {
     const remote: RemoteKeySink = { listening: true, claim };
     const r = rig({ remote });
     await r.send('g');
-    expect(claim).toHaveBeenCalledWith(expect.objectContaining({ code: 'KeyG' }));
+    expect(claim).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'KeyG' }),
+    );
 
     const quiet: RemoteKeySink = { listening: false, claim };
     const second = rig({ remote: quiet });
@@ -219,7 +228,10 @@ describe('installKeyboard: not a terminal', () => {
   it('does nothing when stdin is piped, so a script keeps its keys', () => {
     const stdin = fakeStdin();
     stdin.isTTY = false;
-    Object.defineProperty(process, 'stdin', { value: stdin, configurable: true });
+    Object.defineProperty(process, 'stdin', {
+      value: stdin,
+      configurable: true,
+    });
     const setRawMode = vi.fn();
     stdin.setRawMode = setRawMode;
     const engine = { setMode: vi.fn() } as unknown as Engine;

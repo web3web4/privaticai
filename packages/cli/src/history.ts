@@ -19,7 +19,8 @@ import type { Config } from './config.js';
 const DISPLAY_WIDTH = 960;
 const DISPLAY_QUALITY = 70;
 
-export type HistoryOpen = { ok: true; store: HistoryStore } | { ok: false; reason: string };
+export type HistoryOpen =
+  { ok: true; store: HistoryStore } | { ok: false; reason: string };
 
 /** Where the record lives for this run. */
 export function historyPath(cfg: Config): string {
@@ -38,7 +39,10 @@ export async function openHistoryStore(cfg: Config): Promise<HistoryOpen> {
 }
 
 /** `privatic --history-list [n]`: newest rows first, one line each. */
-export async function printHistoryList(cfg: Config, limit: number): Promise<string> {
+export async function printHistoryList(
+  cfg: Config,
+  limit: number,
+): Promise<string> {
   const opened = await openHistoryStore(cfg);
   if (!opened.ok) return `History: ${opened.reason}\n`;
   try {

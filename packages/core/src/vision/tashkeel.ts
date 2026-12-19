@@ -47,7 +47,10 @@ export const TASHKEEL_ENGINES: readonly TashkeelEngine[] = ['ichkil', 'llm'];
 
 /** Boundary check for a value read from a flag, an env var, or a request body. */
 export function isTashkeelEngine(value: unknown): value is TashkeelEngine {
-  return typeof value === 'string' && (TASHKEEL_ENGINES as readonly string[]).includes(value);
+  return (
+    typeof value === 'string' &&
+    (TASHKEEL_ENGINES as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -83,9 +86,16 @@ async function vowelWithModel(
 ): Promise<string | null> {
   let answer: string;
   try {
-    answer = await textModel.textPass({ system: PASS_SYSTEM, prompt: text, model, timeoutMs });
+    answer = await textModel.textPass({
+      system: PASS_SYSTEM,
+      prompt: text,
+      model,
+      timeoutMs,
+    });
   } catch (err) {
-    log.debug(`text model skipped: ${err instanceof Error ? err.message : String(err)}`);
+    log.debug(
+      `text model skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return null;
   }
   // An opener in the answer ("تفضل:") would survive as a plain word and be
@@ -115,9 +125,11 @@ export async function addTashkeel(
 ): Promise<string> {
   const text = caption.trim();
   if (!text || !needsTashkeel(text)) return caption;
-  const withModel = (): Promise<string | null> => vowelWithModel(text, textModel, model, timeoutMs);
+  const withModel = (): Promise<string | null> =>
+    vowelWithModel(text, textModel, model, timeoutMs);
   const withLocal = (): Promise<string | null> => vowelLocally(text);
-  const attempts = engine === 'ichkil' ? [withLocal, withModel] : [withModel, withLocal];
+  const attempts =
+    engine === 'ichkil' ? [withLocal, withModel] : [withModel, withLocal];
   for (const attempt of attempts) {
     const voweled = await attempt();
     if (voweled) return voweled;

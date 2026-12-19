@@ -40,7 +40,9 @@ export function useTranscript(live: ConversationTurn | null) {
         return;
       }
       const body = payload as { turns?: unknown; total?: unknown } | null;
-      setStored(Array.isArray(body?.turns) ? (body.turns as ConversationTurn[]) : []);
+      setStored(
+        Array.isArray(body?.turns) ? (body.turns as ConversationTurn[]) : [],
+      );
       setTotal(typeof body?.total === 'number' ? body.total : 0);
       setError(null);
     } catch {
@@ -58,7 +60,9 @@ export function useTranscript(live: ConversationTurn | null) {
   useEffect(() => {
     if (!live || live.seq === lastSeq.current) return;
     lastSeq.current = live.seq;
-    setWitnessed((prev) => [live, ...prev.filter((turn) => turn.seq !== live.seq)].slice(0, PAGE));
+    setWitnessed((prev) =>
+      [live, ...prev.filter((turn) => turn.seq !== live.seq)].slice(0, PAGE),
+    );
   }, [live]);
 
   const turns = useMemo(() => {

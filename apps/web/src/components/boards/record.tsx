@@ -21,7 +21,10 @@ export function RecordBoard() {
 
   return (
     <AppShell hud={hud}>
-      <RecordCard hud={hud} sources={sources} />
+      <RecordCard
+        hud={hud}
+        sources={sources}
+      />
       <HistoryBrowser directions={languageDirections(hud.languageChoices)} />
     </AppShell>
   );

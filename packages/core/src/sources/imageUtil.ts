@@ -33,7 +33,11 @@ function isJpeg(b: Buffer): boolean {
  * Resize to `width` (longest edge) and encode JPEG. Returns the input untouched
  * if sharp is unavailable or anything goes wrong — never blocks the pipeline.
  */
-export async function normalizeImage(buf: Buffer, width: number, quality = 5): Promise<Buffer> {
+export async function normalizeImage(
+  buf: Buffer,
+  width: number,
+  quality = 5,
+): Promise<Buffer> {
   // Small JPEGs are already in the exact form we want; don't burn CPU on them.
   if (isJpeg(buf) && buf.length < 220_000) return buf;
   const sharp = await loadSharp();
@@ -60,7 +64,11 @@ function qualityToJpeg(q: number): number {
  * Returns null when sharp is unavailable or the image cannot be decoded, so a
  * missing optional dependency costs a thumbnail and nothing else.
  */
-export async function encodeWebp(buf: Buffer, width: number, quality = 70): Promise<Buffer | null> {
+export async function encodeWebp(
+  buf: Buffer,
+  width: number,
+  quality = 70,
+): Promise<Buffer | null> {
   const sharp = await loadSharp();
   if (!sharp) return null;
   try {
