@@ -9,6 +9,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { MODE_ORDER, MODES } from '@web3web4/privatic-core/modes';
+import type { LanguageOption } from '@web3web4/privatic-core/types';
 import type {
   DiscardedDto,
   ModeDto,
@@ -16,9 +17,16 @@ import type {
   StatsDto,
 } from '../src/shared/protocol';
 import { describe, expect, it } from 'vitest';
-import { isActive, NAV, railSections, sectionFor } from '../src/components/nav';
+import {
+  isActive,
+  NAV,
+  railGroups,
+  railSections,
+  sectionFor,
+} from '../src/components/nav';
 import {
   duration,
+  languageLabel,
   modeLabel,
   pitchActionFor,
   PITCH_CLAIMS,
@@ -34,6 +42,30 @@ const MODES_SENT: ModeDto[] = MODE_ORDER.map((key) => ({
   hint: MODES[key].hint,
   keyHint: MODES[key].key,
 }));
+
+/** Two of the languages the server sends; only the name and code matter here. */
+const LANGUAGES_SENT: LanguageOption[] = [
+  {
+    code: 'en',
+    name: 'English',
+    nativeName: 'English',
+    tag: 'en-US',
+    rtl: false,
+    voice: '',
+    supports: true,
+    known: true,
+  },
+  {
+    code: 'ar',
+    name: 'Arabic',
+    nativeName: 'العربية',
+    tag: 'ar-SA',
+    rtl: true,
+    voice: '',
+    supports: true,
+    known: true,
+  },
+];
 
 function runtime(over: Partial<RuntimeDto> = {}): RuntimeDto {
   return {
@@ -64,8 +96,28 @@ function runtime(over: Partial<RuntimeDto> = {}): RuntimeDto {
       their: 'tr',
       speechModel: 'gemma4:e4b',
       textModel: 'gemma4:e4b',
+      languageModel: '',
+      modelCap: 3,
       speakTheirs: true,
     },
+    session: {
+      allowed: true,
+      running: false,
+      variety: 'en',
+      channels: [{ id: 'en', variety: 'en', mode: 'source' }],
+      segments: 0,
+      captions: 0,
+      dropped: 0,
+      noise: 0,
+      backlog: 0,
+      lastError: null,
+      refusal: null,
+      speechModel: 'gemma4:e4b',
+      textModel: 'gemma4:e4b',
+      speakDefault: true,
+      storedCaptions: null,
+    },
+    prompts: [],
     settingsFile: '/home/tester/.privatic/settings.db',
     ...over,
   };
@@ -92,22 +144,40 @@ function bar(
   over: Partial<StatsDto> = {},
   input: {
     mode?: string;
+    language?: string;
     voiceIsOn?: boolean;
     lastNotice?: string;
     ring?: string;
   } = {},
 ) {
-  const items = statusItems({
+  return Object.fromEntries(
+    items(over, input).map((item) => [item.id, item.value]),
+  );
+}
+
+/** The same bar, with the whole item, for the tests about where a chip leads. */
+function items(
+  over: Partial<StatsDto> = {},
+  input: {
+    mode?: string;
+    language?: string;
+    voiceIsOn?: boolean;
+    lastNotice?: string;
+    ring?: string;
+  } = {},
+) {
+  return statusItems({
     stats: stats(over),
     modes: MODES_SENT,
     connected: true,
     hasState: true,
     mode: input.mode,
+    language: input.language,
+    languages: LANGUAGES_SENT,
     lastNotice: input.lastNotice,
     voiceIsOn: input.voiceIsOn ?? true,
     ring: input.ring,
   });
-  return Object.fromEntries(items.map((item) => [item.id, item.value]));
 }
 
 function tone(id: string, over: Partial<StatsDto> = {}): string | undefined {
@@ -127,9 +197,11 @@ describe('nav', () => {
     '/',
     '/modes',
     '/talk',
+    '/translate',
+    '/conference',
+    '/ring',
     '/voice',
     '/record',
-    '/ring',
     '/setup',
     '/diagnostics',
   ];
@@ -148,26 +220,95 @@ describe('nav', () => {
   });
 
   it('lists every section whatever the server closed, and marks the closed one', () => {
-    expect(railSections({ talk: true }).map((entry) => entry.href)).toEqual(
-      routes,
-    );
     expect(
-      railSections({ talk: true }).every((entry) => entry.closed === null),
+      railSections({ talk: true, conference: true }).map((entry) => entry.href),
+    ).toEqual(routes);
+    expect(
+      railSections({ talk: true, conference: true }).every(
+        (entry) => entry.closed === null,
+      ),
     ).toBe(true);
 
-    const closed = railSections({ talk: false });
+    const closed = railSections({ talk: false, conference: true });
     // The pages are prerendered, so the rail may not depend on a runtime answer:
     // a missing row makes the browser redraw the whole page. See `railSections`.
     expect(closed.map((entry) => entry.href)).toEqual(routes);
-    expect(closed.find((entry) => entry.href === '/talk')?.closed).toContain(
-      'PRIVATIC_TALK',
-    );
+    for (const href of ['/talk', '/translate']) {
+      expect(closed.find((entry) => entry.href === href)?.closed).toContain(
+        'PRIVATIC_TALK',
+      );
+    }
+    const conferenceClosed = railSections({ talk: true, conference: false });
+    expect(
+      conferenceClosed.find((entry) => entry.href === '/conference')?.closed,
+    ).toContain('PRIVATIC_CONFERENCE');
+    expect(
+      conferenceClosed.find((entry) => entry.href === '/talk')?.closed,
+    ).toBeNull();
+
     // Everything this server still does is unmarked and keeps its place.
+    const gated = new Set(
+      NAV.filter((section) => section.needs).map((section) => section.href),
+    );
     expect(
       closed
-        .filter((entry) => entry.href !== '/talk')
-        .every((e) => e.closed === null),
+        .filter((entry) => !gated.has(entry.href))
+        .every((entry) => entry.closed === null),
     ).toBe(true);
+    expect(
+      conferenceClosed
+        .filter((entry) => !gated.has(entry.href))
+        .every((entry) => entry.closed === null),
+    ).toBe(true);
+  });
+
+  it('groups every section, contiguously and in first-appearance order', () => {
+    const groups = NAV.map((section) => section.group);
+    expect(groups.every((group) => group.length > 0)).toBe(true);
+
+    // One run per group: a group that reappears later renders its label twice.
+    const runs: string[] = [];
+    for (const group of groups) {
+      if (runs[runs.length - 1] !== group) runs.push(group);
+    }
+    expect(runs).toEqual([...new Set(groups)]);
+  });
+
+  it('puts each page in the group whose question it answers', () => {
+    // The groups are not labels someone can shuffle: each answers one question,
+    // so a page that looks like it could sit in two has to be re-read, not
+    // duplicated. See the `NavGroup` doc.
+    const byGroup = Object.fromEntries(
+      ['now', 'doing', 'machine'].map((group) => [
+        group,
+        NAV.filter((section) => section.group === group).map(
+          (section) => section.href,
+        ),
+      ]),
+    );
+    expect(byGroup).toEqual({
+      now: ['/'],
+      doing: ['/modes', '/talk', '/translate', '/conference', '/ring'],
+      machine: ['/voice', '/record', '/setup', '/diagnostics'],
+    });
+  });
+
+  it('cuts the rail into groups without adding or dropping a row', () => {
+    for (const open of [true, false]) {
+      const grouped = railGroups({ talk: open, conference: open });
+      expect(grouped.flatMap((group) => group.entries)).toEqual(
+        railSections({ talk: open, conference: open }),
+      );
+      expect(grouped.map((group) => group.label)).toEqual([
+        'Now',
+        'Doing',
+        'This machine',
+      ]);
+      for (const group of grouped) {
+        expect(group.entries.length).toBeGreaterThan(0);
+        expect(group.entries.length).toBeLessThanOrEqual(NAV.length);
+      }
+    }
   });
 
   it('labels every page with one word and a line about what happens there', () => {
@@ -232,6 +373,53 @@ describe('status bar', () => {
     expect(bar({}, { mode: 'hazard' }).mode).toBe('Hazards');
     expect(bar({}, { mode: 'ask' }).mode).toBe('Answer a question');
     expect(modeLabel('newmode', MODES_SENT)).toBe('newmode');
+  });
+
+  it('shows the language the sentences come in, in its own words', () => {
+    expect(bar({}, { language: 'en' }).language).toBe('English');
+    expect(bar({}, { language: 'ar' }).language).toBe('العربية');
+    // A code the server's list has not landed for is shown as it arrived, not
+    // dropped: the bar keeps no copy of the language table.
+    expect(languageLabel('tr', undefined)).toBe('tr');
+    expect(languageLabel('tr', LANGUAGES_SENT)).toBe('tr');
+  });
+
+  it('links every chip that reports a changeable setting to its page', () => {
+    // Each setting lives on exactly one page, so the bar is what makes a
+    // setting reachable from anywhere. A new setting chip without an address
+    // reads as a fixed fact — that is how a control looks like it went missing.
+    const withLanguage = items({}, { mode: 'guide', language: 'en' });
+    expect(
+      Object.fromEntries(
+        withLanguage
+          .filter((item) => item.href)
+          .map((item) => [item.id, item.href]),
+      ),
+    ).toEqual({
+      mode: '/modes',
+      source: '/setup',
+      model: '/setup',
+      language: '/voice',
+      pace: '/modes',
+      record: '/record',
+      ring: '/ring',
+    });
+    for (const item of withLanguage) {
+      if (!item.href) continue;
+      const owner = NAV.find((section) => section.href === item.href);
+      expect(
+        owner,
+        `${item.id} links to ${item.href}, which is not a page`,
+      ).toBeDefined();
+    }
+    // Facts are not settings: they have no page that changes them.
+    expect(
+      withLanguage
+        .filter((item) =>
+          ['run', 'answer', 'looks', 'voice', 'link'].includes(item.id),
+        )
+        .every((item) => item.href === undefined),
+    ).toBe(true);
   });
 
   it('shows the record count only while something is being written', () => {
@@ -384,6 +572,7 @@ describe('the shell itself', () => {
       'live',
       'modes',
       'talk',
+      'translate',
       'voice',
       'record',
       'ring',
@@ -398,6 +587,28 @@ describe('the shell itself', () => {
         '<Notices',
       );
     }
+  });
+
+  it('leaves the second-screen view outside the shell, on purpose', () => {
+    // `/conference/<language>` is a screen at the front of a room: one language
+    // and nothing else. A rail beside it invites somebody at a lectern to click
+    // away from the captions, so this route is not a board and is not in `NAV`.
+    // The language travels in the path so the address can be handed to somebody
+    // else and reloaded without losing what it shows.
+    expect(existsSync('src/app/conference/[channel]/page.tsx')).toBe(true);
+    const viewer = readFileSync('src/components/conference-viewer.tsx', 'utf8');
+    expect(viewer).not.toContain('<AppShell');
+
+    const board = readFileSync('src/components/boards/conference.tsx', 'utf8');
+    expect(board).toContain('/conference/${encodeURIComponent(channel.id)}');
+    // The table is the presenter's own screen, so a column opens its viewer in a
+    // second tab instead of navigating away from the table.
+    const viewerLink = board.match(/<Link[^>]*target="_blank"[^>]*>/);
+    expect(
+      viewerLink,
+      'a column must open its viewer in a new tab',
+    ).not.toBeNull();
+    expect(viewerLink?.[0]).toContain('rel="noopener"');
   });
 
   it('reads a failure out loud, on every page, without a second place to look', () => {

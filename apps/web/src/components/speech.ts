@@ -9,10 +9,12 @@
  */
 import type { RemoteAppState } from '@web3web4/privatic-remote';
 import type {
+  CaptionRecord,
   ConversationTurn,
   LanguageOption,
   Priority,
   SpokenLanguage,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 
 export interface SpeechSettings {
@@ -234,4 +236,37 @@ export function pauseSpeech(): void {
 /** Gives the held sentence back, from where it was held. */
 export function resumeSpeech(): void {
   if (speechSupported()) window.speechSynthesis.resume();
+}
+
+/**
+ * Whether one caption of the continuous session is spoken here, and in what
+ * language.
+ *
+ * Three things have to line up, and each of them is a rule rather than a detail:
+ *
+ * - This browser follows exactly one channel. Following every channel is the
+ *   presenter's view, and reading four languages at once out of one speaker is
+ *   noise, not service.
+ * - The person there asked for speech.
+ * - The caption is actually the channel's own answer. A `source-only` caption is
+ *   the room's words, shown because the answer was refused; reading it out with
+ *   the channel's voice and the channel's language tag would speak words nobody
+ *   translated as if somebody had. It stays on the screen, where its reason is
+ *   printed next to it.
+ *
+ * The language comes from the caption's own variety, not from the page's spoken
+ * language: one session shows several languages at once, and the voice has to
+ * match the sentence, as it does for the two sides of a conversation.
+ */
+export function captionSpeech(
+  caption: CaptionRecord,
+  choice: { channel: string; speak: boolean },
+  varieties: readonly { id: VarietyId; language: SpokenLanguage }[],
+): { text: string; language: SpokenLanguage } | null {
+  if (!choice.speak) return null;
+  if (choice.channel === '' || caption.channel !== choice.channel) return null;
+  if (caption.outcome !== 'ok') return null;
+  const variety = varieties.find((row) => row.id === caption.variety);
+  if (!variety || !caption.text.trim()) return null;
+  return { text: caption.text, language: variety.language };
 }

@@ -155,6 +155,31 @@ audible rather than a single run-on sentence.
   `speakTheirs` (off with `PRIVATIC_TALK_SPEAK_THEIRS=0`) decides whether the
   second line is read aloud in the browser at all.
 
+### A room is read in the caption's own variety
+
+A continuous session (`/conference`) shows several languages on one screen at the
+same time, so the page's spoken language cannot decide the voice — the caption
+does.
+
+- A caption is read in the language of **its own variety**, and a pinned voice is
+  not used, exactly as in a conversation. A standard-Arabic caption and an English
+  caption on the same screen each get a voice that can pronounce them.
+- Only the browser that **follows** that channel and asked for speech says it.
+  Both choices live in that browser (`privatic.conference` in `localStorage`), so
+  one listener turning speech on cannot make everyone else's phone talk, and two
+  tabs on one machine can disagree. The server's `PRIVATIC_CONFERENCE_*` variables
+  decide what the room hears and which channels exist; the server has no speech
+  switch because it is not the machine that would speak.
+- A caption is read only when it is the channel's own answer (`ok`). A
+  `source-only` caption is the room's words shown because the answer was refused;
+  reading it out with the channel's voice would speak words nobody translated as
+  if somebody had, so it stays on the screen next to its reason.
+- Nothing is spoken before the first interaction with the page, and the page's own
+  mute switch stops a room mid-sentence.
+- Because each channel needs a voice for its own language, a room with three
+  channels needs three voices installed on each listener's machine. `speakableLanguages()`
+  on `/voice` lists what this browser can actually pronounce.
+
 ## 7. Which models answer in which language
 
 The voice is only half of it: a small local model may answer a German prompt in
@@ -179,26 +204,49 @@ The language list and the model are separate choices. A model that cannot take
 an image at all — the Ollama server says so, and the Setup page repeats it —
 is still useful as the vowelling model of section 8, so it is listed there.
 
-### The two models of a conversation
+### The models of a conversation
 
-A spoken exchange uses two models and neither of them is the vision model. The
+A spoken exchange uses two models by default, and never the vision model. The
 table above is about pictures; hearing and writing a sentence is a different
 job, and on this machine the shipped vision model is measurably bad at it —
 `Eczane nerede?` came back as `أينarmacy؟`.
 
-| Setting (`/talk`) | Environment                  | Job                                       | Rule                                                           |
-| ----------------- | ---------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| speech model      | `PRIVATIC_TALK_SPEECH_MODEL` | reads the microphone into words           | it must accept audio, or every press fails                     |
-| text model        | `PRIVATIC_TALK_TEXT_MODEL`   | writes the sentence in the other language | a model that answers in one language gives one-sided exchanges |
+| Setting (`/talk`) | Environment                    | Job                                                               | Rule                                                                                            |
+| ----------------- | ------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| speech model      | `PRIVATIC_TALK_SPEECH_MODEL`   | reads the microphone into words                                   | it must accept audio, or every press fails                                                      |
+| text model        | `PRIVATIC_TALK_TEXT_MODEL`     | writes the sentence in the other language, and names the language | a model that answers in one language gives one-sided exchanges                                  |
+| language model    | `PRIVATIC_TALK_LANGUAGE_MODEL` | works out which language a spoken sentence is in                  | empty by default, which means the text model does it; a name here is a third model to keep warm |
 
-Both default to `gemma4:e4b`, which does both jobs on the four languages this
-build speaks. `/diagnostics` checks the speech model against the Ollama server's
-own list and names the models on that machine that can take audio, because the
-route that hears a recording answers `400 … does not support audio input` for one
-that cannot.
+Both required models default to `gemma4:e4b`, which does both jobs on the four
+languages this build speaks. `/diagnostics` checks the speech model against the
+Ollama server's own list and names the models on that machine that can take
+audio, because the route that hears a recording answers `400 … does not support
+audio input` for one that cannot.
+
+Naming the language is worth a model of its own only when the answering model is
+weak at it, because every extra name is a model Ollama may have to load before
+the person hears the first word. One turn is capped at three different names,
+and the web host refuses a fourth with that reason written in the refusal and in
+the field's own help.
 
 An exchange is as wide as the two voices allow: each line is read in its own
 language, so a pair needs a voice for both (sections 3–6).
+
+### The models of a room
+
+A continuous session uses the same two jobs — hear the audio, then write the
+sentence — with names of their own so a room can be tuned apart from a
+conversation:
+
+| Setting              | Environment                        | Default                      | Job                                           |
+| -------------------- | ---------------------------------- | ---------------------------- | --------------------------------------------- |
+| session speech model | `PRIVATIC_CONFERENCE_SPEECH_MODEL` | `PRIVATIC_TALK_SPEECH_MODEL` | hears the room                                |
+| session text model   | `PRIVATIC_CONFERENCE_TEXT_MODEL`   | `PRIVATIC_TALK_TEXT_MODEL`   | rewrites a dialect, then answers each channel |
+
+The same rules apply: the speech model must accept audio, and the text model must
+answer in more than one language. A room runs the two jobs many times a minute
+rather than once per press, which is the stronger reason not to spend the vision
+model on them.
 
 Every non-English prompt states the positive case first ("is a person visible?
 then say where") and names the one-word silence answer only as the exception
@@ -397,3 +445,8 @@ turn has to be answered in the pair the server used, not the one a tab happens t
 be showing — and is changed on **/talk**. Which language a given sentence was
 spoken in is not a setting at all: the script decides it when the two are written
 differently, and one short model call decides it otherwise.
+
+A room is split the same way. Which variety the room speaks and which channels
+exist live on the server, because the models have to answer them; which channel
+this browser follows and whether it speaks stay local, because that is a
+per-listener preference — and it is on **/conference**, not on `/voice`.

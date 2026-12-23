@@ -81,8 +81,57 @@ export {
   checkTranslation,
   MAX_ANSWER_RATIO,
   translateSystem,
+  TRANSLATE_SYSTEM_DEFAULT,
 } from './conversation/translate.js';
 export { detectLanguage } from './conversation/language.js';
+export {
+  VARIETIES,
+  VARIETY_ORDER,
+  REWRITE_RULES,
+  isVarietyId,
+  needsRewrite,
+  varietyById,
+  rewriteSystem,
+  REWRITE_SYSTEM_DEFAULT,
+  checkRewrite,
+  MAX_REWRITE_RATIO,
+  type Rewrite,
+  type RewriteRule,
+  type Variety,
+  type VarietyId,
+} from './conversation/variety.js';
+export {
+  ContinuousSession,
+  SpeechSegmenter,
+  type SessionChannel,
+  type SessionEvents,
+  type SessionGap,
+  type SessionOptions,
+  type SessionSettings,
+  type SessionStats,
+  type CaptionOutcome,
+  type CaptionRecord,
+  type SegmentInfo,
+  type SpeechSegment,
+  type SegmenterOptions,
+  type SegmenterResult,
+} from './conversation/session.js';
+export {
+  CHECK_RULES,
+  STAGE_ORDER,
+  TRANSLATE_STAGES,
+  isTranslateStage,
+  stageBudgetMs,
+  stageModels,
+  MAX_TURN_MODELS,
+  turnModelCount,
+  type CheckRule,
+  type TurnModelNames,
+  type StageFallback,
+  type StageModel,
+  type TranslateStage,
+  type TranslateStageSpec,
+} from './conversation/stages.js';
 
 /* ----- speech in --------------------------------------------------------- */
 export {

@@ -53,7 +53,7 @@ export function HistoryBrowser({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="stack gap-4">
       <div className="flex flex-wrap items-end gap-4">
         <FilterSelect
           id="filter-mode"
@@ -78,7 +78,7 @@ export function HistoryBrowser({
       </div>
 
       <p
-        className="m-0 text-[0.95rem] text-muted"
+        className="m-0 break-words text-body text-muted"
         aria-live="polite"
       >
         {loading
@@ -91,7 +91,7 @@ export function HistoryBrowser({
       {error ? (
         <p
           role="alert"
-          className="m-0 rounded-card border border-error bg-panel px-4 py-3 text-[1.05rem] text-error"
+          className="m-0 break-words rounded-card border border-error bg-panel px-4 py-3 text-lead text-error"
         >
           {error}
         </p>
@@ -104,7 +104,7 @@ export function HistoryBrowser({
       ) : null}
 
       {page && page.entries.length > 0 ? (
-        <ul className="flex list-none flex-col gap-3 p-0">
+        <ul className="stack list-none gap-3 p-0">
           {page.entries.map((entry) => (
             <HistoryRow
               key={entry.id}
@@ -154,7 +154,7 @@ function FilterSelect({
   return (
     <label
       htmlFor={id}
-      className="flex flex-col gap-1 text-[0.9rem] font-bold text-muted"
+      className="stack gap-1 text-meta font-bold text-muted"
     >
       {label}
       <select
@@ -195,10 +195,10 @@ function HistoryRow({
   return (
     <li className="overflow-hidden rounded-card border border-line bg-panel">
       <details onToggle={onToggle}>
-        <summary className="flex cursor-pointer flex-col gap-2 px-4 py-3 sm:flex-row">
+        <summary className="stack cursor-pointer gap-2 px-4 py-3 sm:flex-row">
           <HistoryImage entry={entry} />
           <div className="min-w-0 flex-1">
-            <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.95rem] text-muted">
+            <p className="m-0 inline-wrap gap-x-2 gap-y-1 text-body text-muted">
               <span className="font-mono">{entryTime(entry)}</span>
               <span className="rounded-full bg-raised px-[0.7em] py-[0.1em] font-bold">
                 {entry.mode}
@@ -209,17 +209,15 @@ function HistoryRow({
               {entry.question ? (
                 <span className="italic">“{entry.question}”</span>
               ) : null}
-              <span className="ml-auto font-mono text-[0.85rem]">
-                #{entry.id}
-              </span>
+              <span className="ml-auto font-mono text-meta">#{entry.id}</span>
             </p>
             <p
-              className="mt-2 mb-0 text-[1.1rem] leading-[1.4] break-words"
+              className="mt-2 mb-0 text-lead leading-snug break-words"
               {...rowTextTag(entry.language, directions)}
             >
               {entry.text || entry.error || outcomeLabel(entry.outcome)}
             </p>
-            <p className="mt-1 mb-0 text-[0.9rem] text-muted">
+            <p className="mt-1 mb-0 text-meta text-muted">
               {entry.model} · {entry.source} · {entry.language}
               {entry.latencyMs > 0 ? ` · ${entry.latencyMs} ms` : ''}
             </p>
@@ -246,7 +244,7 @@ function HistoryRow({
                 label="User prompt sent"
                 text={detail.prompt}
               />
-              <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.95rem]">
+              <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body">
                 <DetailTerm
                   label="Captured"
                   value={fullTime(detail.capturedAt)}
@@ -287,10 +285,10 @@ function HistoryRow({
 function PromptBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="mt-3 first:mt-0">
-      <p className="m-0 mb-1 text-[0.9rem] font-bold uppercase text-muted">
+      <p className="m-0 mb-1 text-meta font-bold uppercase text-muted">
         {label}
       </p>
-      <pre className="m-0 overflow-x-auto rounded-card border border-line bg-raised px-3 py-2 font-mono text-[0.95rem] leading-[1.4] whitespace-pre-wrap break-words">
+      <pre className="m-0 overflow-x-auto rounded-card border border-line bg-raised px-3 py-2 font-mono text-body leading-snug whitespace-pre-wrap break-words">
         {text || '(empty)'}
       </pre>
     </div>
@@ -310,7 +308,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
   if (!entry.hasImage) {
     return (
       <div
-        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-[0.8rem] text-muted"
+        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-micro text-muted"
         style={THUMB_STYLE}
       >
         no picture

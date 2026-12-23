@@ -20,13 +20,13 @@ export function PitchStrip({ hud }: { hud: Hud }) {
   return (
     <section
       aria-label="What this is"
-      className="rounded-card border border-accent/40 bg-[linear-gradient(135deg,rgba(77,163,255,0.14),rgba(26,26,33,0)_60%)] p-4 sm:p-5"
+      className="panel border-accent/40 bg-[linear-gradient(135deg,rgba(77,163,255,0.14),rgba(26,26,33,0)_60%)] p-4 sm:p-5"
     >
-      <p className="m-0 text-[1.05rem] leading-[1.35] font-semibold sm:text-[1.2rem]">
+      <p className="m-0 text-lead leading-snug font-semibold sm:text-title">
         A camera that reads the room to you, in one sentence — on this machine,
         with no cloud in the way.
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 inline-wrap gap-2">
         {PITCH_CLAIMS.map((claim) => (
           <Pill
             key={claim}
@@ -37,11 +37,11 @@ export function PitchStrip({ hud }: { hud: Hud }) {
         ))}
       </div>
       {action !== 'wait' && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="mt-4 inline-wrap gap-3">
           {action === 'demo' ? (
             <button
               type="button"
-              className="border-accent bg-accent font-[650] text-[#06121f]"
+              className="border-accent bg-accent font-strong text-on-accent"
               disabled={!hud.connected}
               onClick={() => {
                 hud.setSource('demo');
@@ -53,14 +53,14 @@ export function PitchStrip({ hud }: { hud: Hud }) {
           ) : (
             <button
               type="button"
-              className="border-accent bg-accent font-[650] text-[#06121f]"
+              className="border-accent bg-accent font-strong text-on-accent"
               disabled={!hud.connected}
               onClick={() => hud.describeNow()}
             >
               Say what it sees, right now
             </button>
           )}
-          <span className="text-[0.78rem] text-muted">
+          <span className="text-micro text-muted">
             {action === 'demo'
               ? 'Drawn frames: no camera to allow, nothing plugged in.'
               : 'One model call, and the answer lands below in the caption.'}

@@ -35,6 +35,10 @@ const session = vi.hoisted(() => ({
   setTalkModels: vi.fn(async () => {}),
   setTalkSpeakTheirs: vi.fn(async () => {}),
   clearTurns: vi.fn(async () => {}),
+  startSession: vi.fn(async () => {}),
+  stopSession: vi.fn(async () => {}),
+  setSessionChannels: vi.fn(async () => {}),
+  clearSessionCaptions: vi.fn(async () => {}),
   resetSettings: vi.fn(async () => {}),
 }));
 
@@ -160,6 +164,21 @@ describe('POST /api/command', () => {
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({
       error: 'recording is off, so there is nothing to erase',
+    });
+  });
+
+  it('answers a session that cannot start with 409 and the reason', async () => {
+    // The presenter pressed Start with a model that is not installed; the page
+    // has to be able to say which one, and 500 would blame this server.
+    session.startSession.mockRejectedValueOnce(
+      new RefusedError('the model gemma4:e4b is not installed'),
+    );
+    const res = await POST(
+      command({ type: 'sessionStart', variety: 'ar-eg', channels: ['ar'] }),
+    );
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({
+      error: 'the model gemma4:e4b is not installed',
     });
   });
 

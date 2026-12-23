@@ -23,13 +23,13 @@ function Cell({
 }) {
   return (
     <div
-      className="bg-panel px-[0.7rem] py-[0.55rem]"
+      className="bg-panel px-3 py-2"
       title={title}
     >
-      <dt className="text-[0.78rem] uppercase tracking-[0.06em] text-muted">
+      <dt className="text-micro uppercase tracking-label text-muted">
         {label}
       </dt>
-      <dd className="mt-[0.15rem] mb-0 font-[600] [font-variant-numeric:tabular-nums]">
+      <dd className="mt-0.5 mb-0 font-semibold [font-variant-numeric:tabular-nums]">
         {value}
       </dd>
     </div>

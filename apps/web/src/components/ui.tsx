@@ -31,12 +31,12 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="m-0 rounded-card border border-line bg-panel p-[1rem] sm:p-5">
+    <section className="panel m-0 p-4 sm:p-5">
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="mt-0 mb-0 text-[1rem] font-bold">{title}</h2>
+        <h2 className="mt-0 mb-0 text-body font-bold">{title}</h2>
         {aside}
       </div>
-      <p className="mt-0 mb-4 text-[0.8rem] text-muted">{description}</p>
+      <p className="mt-0 mb-4 text-micro text-muted">{description}</p>
       {children}
     </section>
   );
@@ -53,14 +53,14 @@ export function Switch({
   label: string;
 }) {
   return (
-    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[0.85rem]">
+    <label className="flex min-h-control cursor-pointer items-center gap-2 text-meta">
       <input
         type="checkbox"
         role="switch"
         checked={checked}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
-      <span className="font-[600]">{label}</span>
+      <span className="font-semibold">{label}</span>
     </label>
   );
 }
@@ -75,7 +75,12 @@ export function Pill({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-[0.4em] rounded-[999px] border px-[0.6em] py-[0.15em] font-semibold whitespace-nowrap ${
+      /*
+       * No `whitespace-nowrap`: a claim longer than a 320px screen is a whole
+       * sentence, and a chip that cannot wrap pushes the page sideways instead.
+       * It still sits on one line whenever the line it is on is wide enough.
+       */
+      className={`inline-flex items-center gap-[0.4em] rounded-full border px-[0.6em] py-[0.15em] font-semibold ${
         {
           idle: 'border-line text-fg',
           ok: 'border-ok/50 text-ok',
@@ -95,11 +100,11 @@ export function Pill({
 /** A live value: the word the person reads, then the number or name beside it. */
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 flex-col">
-      <span className="text-[0.8rem] font-semibold text-muted uppercase">
+    <div className="stack min-w-0">
+      <span className="text-micro font-semibold text-muted uppercase">
         {label}
       </span>
-      <span className="truncate text-[0.85rem] font-semibold">{value}</span>
+      <span className="truncate text-meta font-semibold">{value}</span>
     </div>
   );
 }
@@ -114,7 +119,7 @@ export function Note({
 }) {
   return (
     <p
-      className={`mb-0 mt-2 text-[0.8rem] leading-[1.45] ${
+      className={`mb-0 mt-2 text-micro leading-normal ${
         tone === 'warn' ? 'text-warn' : 'text-muted'
       }`}
       role={tone === 'warn' ? 'status' : undefined}
@@ -130,9 +135,9 @@ export function Notices({ notices }: { notices: string[] }) {
   return (
     <div
       role="alert"
-      className="rounded-card border border-warn/50 bg-warn/10 px-[0.9rem] py-[0.7rem] text-[0.82rem] text-warn"
+      className="rounded-card border border-warn/50 bg-warn/10 px-4 py-3 text-micro text-warn"
     >
-      <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+      <ul className="stack m-0 list-disc gap-1 pl-4">
         {notices.map((notice) => (
           <li key={notice}>{notice}</li>
         ))}

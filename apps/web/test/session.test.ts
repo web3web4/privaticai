@@ -8,7 +8,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  MAX_TURN_MODELS,
   MODE_ORDER,
+  REWRITE_SYSTEM_DEFAULT,
+  TRANSLATE_SYSTEM_DEFAULT,
   languageOptions,
   type Engine,
 } from '@web3web4/privatic-core';
@@ -18,7 +21,7 @@ import {
   openHistory,
 } from '@web3web4/privatic-history';
 import { WebSession } from '../src/server/session.js';
-import type { AnalysisRecord } from '@web3web4/privatic-core';
+import type { AnalysisRecord, CaptionRecord } from '@web3web4/privatic-core';
 import type { ModelInfo } from '@web3web4/privatic-core/types';
 import type { DeviceDto, ServerEvent } from '../src/shared/protocol.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -280,8 +283,50 @@ describe('WebSession: runtime settings', () => {
         their: 'en',
         speechModel: session.settings.talkSpeechModel,
         textModel: session.settings.talkTextModel,
+        // Empty by default: the model that answers also names the language.
+        languageModel: '',
+        modelCap: MAX_TURN_MODELS,
         speakTheirs: true,
       },
+      // The conference has its own page too. It is not running: nothing has
+      // started it, and a start only happens when a person presses there.
+      session: {
+        allowed: true,
+        running: false,
+        variety: session.settings.conferenceVariety,
+        channels: session.settings.conferenceChannels,
+        segments: 0,
+        captions: 0,
+        dropped: 0,
+        noise: 0,
+        backlog: 0,
+        lastError: null,
+        refusal: null,
+        speechModel: session.settings.conferenceSpeechModel,
+        textModel: session.settings.conferenceTextModel,
+        speakDefault: session.settings.speakDefault,
+        storedCaptions: null,
+      },
+      // Both features are on here, so both editable rules are offered, each
+      // carrying the built-in text it currently stands for.
+      prompts: [
+        {
+          kind: 'translate',
+          label: expect.any(String),
+          pages: expect.any(Array),
+          builtIn: TRANSLATE_SYSTEM_DEFAULT,
+          value: TRANSLATE_SYSTEM_DEFAULT,
+          edited: false,
+        },
+        {
+          kind: 'rewrite',
+          label: expect.any(String),
+          pages: expect.any(Array),
+          builtIn: REWRITE_SYSTEM_DEFAULT,
+          value: REWRITE_SYSTEM_DEFAULT,
+          edited: false,
+        },
+      ],
       settingsFile: null,
     });
     // The same numbers ride on every stats event, which is what the UI reads.
@@ -542,6 +587,26 @@ function storedRecord(id: number): AnalysisRecord {
   };
 }
 
+/** One caption of an Egyptian room, as the core session would emit it. */
+function spokenCaption(over: Partial<CaptionRecord> = {}): CaptionRecord {
+  return {
+    seq: 1,
+    segment: 1,
+    saidAt: 1_700_000_000_000,
+    channel: 'ar!',
+    variety: 'ar',
+    roomVariety: 'ar-eg',
+    source: 'أنا ذاهب إلى السوق الآن',
+    text: 'أنا ذاهب إلى السوق الآن',
+    rewritten: true,
+    outcome: 'ok',
+    latencyMs: 900,
+    transcribeModel: 'gemma4:e4b',
+    translateModel: 'gemma4:e4b',
+    ...over,
+  };
+}
+
 describe('WebSession: the record', () => {
   const saved = { ...process.env };
   let dir = '';
@@ -658,6 +723,56 @@ describe('WebSession: the record', () => {
         'Sentence 2',
         'Sentence 1',
       ]);
+      await session.close();
+    },
+  );
+
+  it.skipIf(!SQLITE)(
+    'records captions from a session that never built an engine',
+    async () => {
+      dir = await mkdtemp(join(tmpdir(), 'privatic-web-captions-'));
+      process.env.PRIVATIC_RECORD = '1';
+      process.env.PRIVATIC_HISTORY_DB = join(dir, 'history.db');
+      process.env.PRIVATIC_CONFERENCE_VARIETY = 'ar-eg';
+      process.env.PRIVATIC_CONFERENCE_SPEECH_MODEL = 'gemma4:e4b';
+      process.env.PRIVATIC_CONFERENCE_TEXT_MODEL = 'gemma4:e4b';
+
+      const session = new WebSession();
+      // The start checks the two models are on the machine; that request is not
+      // what this test is about.
+      vi.spyOn(
+        session as unknown as {
+          listModels(): Promise<{
+            models: ModelInfo[];
+            error: string | null;
+          }>;
+        },
+        'listModels',
+      ).mockResolvedValue({
+        models: [{ name: 'gemma4:e4b', vision: false }],
+        error: null,
+      });
+
+      // No `ensure()`, no `setRecord()`: a session started by the ring or by a
+      // fresh page has never had a record writer attached, and that must not
+      // cost the talk its transcript.
+      await session.startSession({ variety: 'ar-eg', channels: ['ar', 'ar!'] });
+      const room = (
+        session as unknown as {
+          session: { emit(event: 'caption', caption: CaptionRecord): boolean };
+        }
+      ).session;
+      room.emit(
+        'caption',
+        spokenCaption({ channel: 'ar', text: 'رايح السوق' }),
+      );
+      room.emit('caption', spokenCaption({ channel: 'ar!' }));
+
+      const page = await session.listCaptions({ limit: 10 });
+      expect(page).not.toBeNull();
+      expect(page?.total).toBe(2);
+      expect(page?.captions.map((c) => c.channel)).toEqual(['ar!', 'ar']);
+
       await session.close();
     },
   );
@@ -847,6 +962,57 @@ describe('WebSession spoken language', () => {
   });
 });
 
+describe('WebSession: the model that names the language', () => {
+  // The defaults give a turn two models — the answer model also names the
+  // language, and the voweller is the second. A fourth name is what has to be
+  // refused, so the three the defaults did not already pay for are made
+  // different here.
+  const THREE = {
+    PRIVATIC_TALK_SPEECH_MODEL: 'hear:1b',
+    PRIVATIC_TALK_TEXT_MODEL: 'answer:4b',
+    PRIVATIC_TASHKEEL: '1',
+    PRIVATIC_TASHKEEL_MODEL: 'voweller:8b',
+  };
+
+  it('refuses a name that would push a turn past the cap', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, THREE);
+    try {
+      const { session } = makeSession();
+      expect(session.runtime().talk.modelCap).toBe(MAX_TURN_MODELS);
+      await expect(session.setTalkLanguageModel('tiny:0.5b')).rejects.toThrow(
+        new RegExp(`${MAX_TURN_MODELS} models at most`),
+      );
+      expect(session.runtime().talk.languageModel).toBe('');
+    } finally {
+      for (const key of Object.keys(THREE)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it('takes a name that replaces one the turn already paid for', async () => {
+    // Without the voweller the same fourth name costs nothing extra: it is a
+    // rename, not another model.
+    const saved = { ...process.env };
+    Object.assign(process.env, THREE, { PRIVATIC_TASHKEEL: '0' });
+    try {
+      const { session } = makeSession();
+      await session.setTalkLanguageModel(' tiny:0.5b ');
+      expect(session.runtime().talk.languageModel).toBe('tiny:0.5b');
+      // Blank is a real value: it hands the job back to the answer model.
+      await session.setTalkLanguageModel('');
+      expect(session.runtime().talk.languageModel).toBe('');
+    } finally {
+      for (const key of Object.keys(THREE)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+});
+
 /**
  * An engine that only has to hand over its handlers, so a test can be the engine.
  */
@@ -958,5 +1124,89 @@ describe('what the engine tells an open page', () => {
     const events = await relayed('vision-unsupported', 'llama3:8b');
     expect(types(events)).toEqual(['log']);
     expect((events[0] as { text: string }).text).toContain('llama3:8b');
+  });
+});
+
+describe('WebSession: the rules a person may rewrite', () => {
+  function promptOf(session: WebSession, kind: 'translate' | 'rewrite') {
+    return session.runtime().prompts.find((entry) => entry.kind === kind);
+  }
+
+  it('ignores an environment value, since only the page stores a rule', async () => {
+    const saved = process.env.PRIVATIC_TRANSLATE_PROMPT;
+    process.env.PRIVATIC_TRANSLATE_PROMPT = 'Written by a variable.';
+    try {
+      const { session } = makeSession();
+      expect(promptOf(session, 'translate')).toMatchObject({
+        edited: false,
+        value: TRANSLATE_SYSTEM_DEFAULT,
+      });
+    } finally {
+      if (saved === undefined) delete process.env.PRIVATIC_TRANSLATE_PROMPT;
+      else process.env.PRIVATIC_TRANSLATE_PROMPT = saved;
+    }
+  });
+
+  it('marks a saved rule as edited and seeds the box with it', async () => {
+    const { session } = makeSession();
+    await session.setTranslatePrompt('Answer in one short sentence.');
+    const entry = promptOf(session, 'translate');
+    expect(entry?.edited).toBe(true);
+    expect(entry?.value).toBe('Answer in one short sentence.');
+    // The built-in stays with the DTO so the page can show what was replaced.
+    expect(entry?.builtIn).toBe(TRANSLATE_SYSTEM_DEFAULT);
+  });
+
+  it('hands a rule back to the built-in when the text is empty', async () => {
+    const { session } = makeSession();
+    await session.setRewritePrompt('One clause only.');
+    expect(promptOf(session, 'rewrite')?.edited).toBe(true);
+    await session.setRewritePrompt('   ');
+    expect(promptOf(session, 'rewrite')).toMatchObject({
+      edited: false,
+      value: REWRITE_SYSTEM_DEFAULT,
+    });
+  });
+
+  it('tells every subscribed tab the new text', async () => {
+    const { session } = makeSession();
+    const { events, stop } = recorder(session);
+    await settle();
+    events.length = 0;
+    await session.setTranslatePrompt('Be literal.');
+    await settle();
+    const stats = events.filter((e) => e.type === 'stats');
+    expect(stats.length).toBeGreaterThan(0);
+    const last = stats[stats.length - 1] as {
+      stats: { runtime: { prompts: { kind: string; value: string }[] } };
+    };
+    expect(
+      last.stats.runtime.prompts.find((entry) => entry.kind === 'translate')
+        ?.value,
+    ).toBe('Be literal.');
+    stop();
+  });
+
+  it('offers only the rules this server can use', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      PRIVATIC_TALK: '0',
+      PRIVATIC_CONFERENCE: '0',
+    });
+    try {
+      const { session } = makeSession();
+      expect(session.runtime().prompts).toEqual([]);
+      await expect(session.setTranslatePrompt('x')).rejects.toThrow(
+        /no conversation/,
+      );
+      await expect(session.setRewritePrompt('x')).rejects.toThrow(
+        /switched off/,
+      );
+    } finally {
+      for (const key of ['PRIVATIC_TALK', 'PRIVATIC_CONFERENCE']) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
   });
 });

@@ -5,7 +5,7 @@
  * because a person who pressed a button needs to know it worked, and nobody needs
  * a transcript in the corner of a camera view.
  *
- * The pair of languages, the two models and whether the other person's sentence is
+ * The pair of languages, the models and whether the other person's sentence is
  * spoken live on the server rather than in this page: a second tab showing the
  * same conversation must not offer a different pair, and a turn has to be answered
  * in the pair the server used, not the one a tab happens to be displaying.
@@ -137,13 +137,16 @@ export function TalkBoard() {
                 const textModel = field(event, 'text-model');
                 if (speechModel && textModel)
                   void hud.setTalkModels(speechModel, textModel);
+                // Empty is a choice, not a skipped field: it hands the naming
+                // back to the model that answers.
+                void hud.setTalkLanguageModel(field(event, 'language-model'));
               }}
-              key={`${talk.speechModel}|${talk.textModel}`}
+              key={`${talk.speechModel}|${talk.textModel}|${talk.languageModel}`}
             >
-              <div className="flex flex-col gap-2">
+              <div className="stack gap-2">
                 <label
                   htmlFor="speech-model"
-                  className="text-[0.8rem] font-[600]"
+                  className="text-micro font-semibold"
                 >
                   Model that hears
                 </label>
@@ -155,10 +158,10 @@ export function TalkBoard() {
                   defaultValue={talk.speechModel}
                 />
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="stack gap-2">
                 <label
                   htmlFor="text-model"
-                  className="text-[0.8rem] font-[600]"
+                  className="text-micro font-semibold"
                 >
                   Model that answers
                 </label>
@@ -168,6 +171,22 @@ export function TalkBoard() {
                   name="text-model"
                   list="model-names"
                   defaultValue={talk.textModel}
+                />
+              </div>
+              <div className="stack gap-2">
+                <label
+                  htmlFor="language-model"
+                  className="text-micro font-semibold"
+                >
+                  Model that names the language (optional)
+                </label>
+                <input
+                  type="text"
+                  id="language-model"
+                  name="language-model"
+                  list="model-names"
+                  placeholder={talk.textModel}
+                  defaultValue={talk.languageModel}
                 />
               </div>
               <datalist id="model-names">
@@ -188,6 +207,16 @@ export function TalkBoard() {
               server that can listen; a press on one that cannot answers with
               the reason instead of a sentence.
             </Note>
+            <Note>
+              {`A sentence has to be recognised as one language before it can be
+              answered, and by default the model that answers does that itself —
+              leave the last field empty unless one model is not naming the
+              languages correctly. One conversation can use ${talk.modelCap}
+              models at most. Every extra model is one more that Ollama may have
+              to load before you hear the first word, and a press that waits
+              that long is a press that failed, so a name past the limit is
+              refused rather than tried.`}
+            </Note>
           </Section>
 
           <Section
@@ -203,7 +232,7 @@ export function TalkBoard() {
               </Note>
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-wrap gap-3">
                   <button
                     type="button"
                     data-talk
@@ -253,10 +282,10 @@ export function TalkBoard() {
                     void mic.say(field(event, 'said'));
                   }}
                 >
-                  <div className="flex min-w-[16rem] flex-grow flex-col gap-2">
+                  <div className="stack min-w-0 grow gap-2">
                     <label
                       htmlFor="said"
-                      className="text-[0.8rem] font-[600]"
+                      className="text-micro font-semibold"
                     >
                       Or write it
                     </label>
@@ -277,6 +306,7 @@ export function TalkBoard() {
           <Transcript
             transcript={transcript}
             directions={directions}
+            myLanguage={talk.my}
             onClear={() => void hud.clearTurns()}
           />
         </>
@@ -300,10 +330,10 @@ function LanguageSelect({
   onChange: (code: SpokenLanguage) => void;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="stack gap-2">
       <label
         htmlFor={id}
-        className="text-[0.8rem] font-[600]"
+        className="text-micro font-semibold"
       >
         {label}
       </label>
@@ -329,10 +359,12 @@ function LanguageSelect({
 function Transcript({
   transcript,
   directions,
+  myLanguage,
   onClear,
 }: {
   transcript: ReturnType<typeof useTranscript>;
   directions: LanguageDirections;
+  myLanguage: string;
   onClear: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -351,12 +383,10 @@ function Transcript({
       title="The conversation"
       description="Everything said since it was last cleared, newest first."
       aside={
-        <span className="text-[0.8rem] text-muted">
-          {transcript.total} kept
-        </span>
+        <span className="text-micro text-muted">{transcript.total} kept</span>
       }
     >
-      <div className="flex flex-col gap-2">
+      <div className="stack gap-2">
         {transcript.turns.length === 0 && (
           <Note>Nothing has been said yet.</Note>
         )}
@@ -365,10 +395,11 @@ function Transcript({
             key={turn.seq}
             turn={turn}
             directions={directions}
+            myLanguage={myLanguage}
           />
         ))}
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <div className="mt-4 inline-wrap gap-3 border-t border-line pt-4">
         {confirming ? (
           <>
             <button
@@ -396,7 +427,7 @@ function Transcript({
             Erase the conversation
           </button>
         )}
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           Exchanges are kept while the record of pictures is on, in the same
           file. Erasing them leaves the record of pictures alone.
         </span>

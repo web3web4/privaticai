@@ -26,7 +26,7 @@ export function VoiceBoard() {
         title="Speak in this browser"
         description="The voice is the operating system's, chosen per browser. Nothing here changes the terminal or any other tab."
         aside={
-          <span className="text-[0.8rem] text-muted">
+          <span className="text-micro text-muted">
             {hud.speechSupported
               ? `${hud.voices.length} installed voices`
               : 'no speech engine'}
@@ -109,13 +109,13 @@ function LanguageTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left text-[0.85rem]">
+      <table className="w-full border-collapse text-left text-meta">
         <caption className="sr-only">
           Each offered language, whether the model answers in it, and whether
           this browser has a voice for it
         </caption>
         <thead>
-          <tr className="border-b border-line text-[0.78rem] text-muted uppercase">
+          <tr className="border-b border-line text-micro text-muted uppercase">
             <th
               scope="col"
               className="py-2 pr-3 font-semibold"
@@ -144,11 +144,11 @@ function LanguageTable({
             >
               <th
                 scope="row"
-                className="py-2 pr-3 text-left font-[600]"
+                className="py-2 pr-3 text-left font-semibold"
               >
                 {row.name}
                 {row.chosen && (
-                  <span className="ml-2 text-[0.78rem] uppercase">now</span>
+                  <span className="ml-2 text-micro uppercase">now</span>
                 )}
               </th>
               <td className="py-2 pr-3">{row.answers}</td>

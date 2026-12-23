@@ -8,10 +8,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODE_ORDER } from '@web3web4/privatic-core';
+import { MAX_PROMPT } from '@web3web4/privatic-settings/limits';
 import {
   applyCommand,
   badRequest,
   json,
+  parseCaptionQuery,
   parseHistoryQuery,
   parseId,
   parseMode,
@@ -47,6 +49,9 @@ const session = {
   setTashkeelEngine: vi.fn(async (engine: string) =>
     calls.push(`setTashkeelEngine:${engine}`),
   ),
+  setTalkLanguageModel: vi.fn(async (model: string) =>
+    calls.push(`setTalkLanguageModel:${model}`),
+  ),
   setOllamaUrl: vi.fn(async (url: string, authorization?: string) =>
     calls.push(
       `setOllamaUrl:${url}:${authorization === undefined ? '-' : authorization}`,
@@ -62,6 +67,20 @@ const session = {
   setSpeak: vi.fn(async (on: boolean) => calls.push(`setSpeak:${on}`)),
   setHistoryLimit: vi.fn(async (rows: number) =>
     calls.push(`setHistoryLimit:${rows}`),
+  ),
+  startSession: vi.fn(async (start: { variety: string; channels: string[] }) =>
+    calls.push(`startSession:${start.variety}:${start.channels.join('+')}`),
+  ),
+  stopSession: vi.fn(async () => calls.push('stopSession')),
+  setSessionChannels: vi.fn(async (channels: string[]) =>
+    calls.push(`setSessionChannels:${channels.join('+')}`),
+  ),
+  clearSessionCaptions: vi.fn(async () => calls.push('clearSessionCaptions')),
+  setTranslatePrompt: vi.fn(async (text: string) =>
+    calls.push(`setTranslatePrompt:${text}`),
+  ),
+  setRewritePrompt: vi.fn(async (text: string) =>
+    calls.push(`setRewritePrompt:${text}`),
   ),
   resetSettings: vi.fn(async () => calls.push('resetSettings')),
   // Not a command: awaited before every one, so it must not appear in `calls`.
@@ -289,6 +308,33 @@ describe('validateCommand', () => {
     expect(validateCommand({ type: 'hazard', every: -1 })).toMatch(/every/i);
   });
 
+  it('accepts an edited rule for either kind, and empty text too', () => {
+    // Empty is a real request: it hands the rule back to the built-in one.
+    expect(
+      validateCommand({ type: 'prompt', kind: 'translate', text: 'Be brief.' }),
+    ).toEqual({ type: 'prompt', kind: 'translate', text: 'Be brief.' });
+    expect(
+      validateCommand({ type: 'prompt', kind: 'rewrite', text: '' }),
+    ).toEqual({ type: 'prompt', kind: 'rewrite', text: '' });
+  });
+
+  it('rejects a rule whose kind is unknown or whose text is too long', () => {
+    expect(
+      validateCommand({ type: 'prompt', kind: 'transcribe', text: 'x' }),
+    ).toMatch(/kind/i);
+    expect(validateCommand({ type: 'prompt', text: 'x' })).toMatch(/kind/i);
+    expect(
+      validateCommand({
+        type: 'prompt',
+        kind: 'translate',
+        text: 'x'.repeat(MAX_PROMPT + 1),
+      }),
+    ).toMatch(/text/i);
+    expect(
+      validateCommand({ type: 'prompt', kind: 'translate', text: 5 }),
+    ).toMatch(/text/i);
+  });
+
   it('accepts the vision and record commands, and normalises what they carry', () => {
     expect(validateCommand({ type: 'model', model: ' gemma3:4b ' })).toEqual({
       type: 'model',
@@ -312,6 +358,25 @@ describe('validateCommand', () => {
       /engine/i,
     );
     expect(validateCommand({ type: 'tashkeelEngine' })).toMatch(/engine/i);
+    // The conversation's language model is the one optional name: blank means
+    // "the answer model names the language", so '' must survive validation.
+    expect(
+      validateCommand({ type: 'talkLanguageModel', model: ' aya:8b ' }),
+    ).toEqual({ type: 'talkLanguageModel', model: 'aya:8b' });
+    expect(validateCommand({ type: 'talkLanguageModel', model: '' })).toEqual({
+      type: 'talkLanguageModel',
+      model: '',
+    });
+    expect(
+      validateCommand({ type: 'talkLanguageModel', model: '   ' }),
+    ).toEqual({
+      type: 'talkLanguageModel',
+      model: '',
+    });
+    expect(
+      validateCommand({ type: 'talkLanguageModel', model: 'x'.repeat(65) }),
+    ).toMatch(/model/i);
+    expect(validateCommand({ type: 'talkLanguageModel' })).toMatch(/model/i);
     // The trailing slash is stripped: the client appends /api/... itself.
     expect(
       validateCommand({ type: 'ollama', url: 'http://127.0.0.1:11434/' }),
@@ -431,6 +496,63 @@ describe('validateCommand', () => {
     ]);
   });
 
+  it('validates the session commands by channel id', () => {
+    expect(
+      validateCommand({
+        type: 'sessionStart',
+        variety: 'ar-eg',
+        channels: ['ar', 'ar-eg!'],
+      }),
+    ).toEqual({
+      type: 'sessionStart',
+      variety: 'ar-eg',
+      channels: ['ar', 'ar-eg!'],
+    });
+    expect(
+      validateCommand({ type: 'sessionChannels', channels: [' ar-eg! '] }),
+    ).toEqual({ type: 'sessionChannels', channels: ['ar-eg!'] });
+    expect(validateCommand({ type: 'sessionStop' })).toEqual({
+      type: 'sessionStop',
+    });
+    expect(validateCommand({ type: 'sessionClear' })).toEqual({
+      type: 'sessionClear',
+    });
+    // A variety the rewrite table does not know would start a session that
+    // cannot standardise anything.
+    expect(
+      validateCommand({
+        type: 'sessionStart',
+        variety: 'ar-sa',
+        channels: ['ar'],
+      }),
+    ).toMatch(/variety/i);
+    expect(
+      validateCommand({ type: 'sessionStart', variety: 'ar', channels: [] }),
+    ).toMatch(/channel/i);
+    expect(
+      validateCommand({ type: 'sessionChannels', channels: ['en-slang'] }),
+    ).toMatch(/channel/i);
+    // One listener list per session, so it is capped rather than unbounded.
+    const tooMany = [
+      'en',
+      'de',
+      'tr',
+      'ar',
+      'ar-eg',
+      'en!',
+      'de!',
+      'tr!',
+      'ar!',
+    ];
+    expect(
+      validateCommand({ type: 'sessionChannels', channels: tooMany }),
+    ).toMatch(/channel/i);
+    // A channel listed twice would show the listener the same caption twice.
+    expect(
+      validateCommand({ type: 'sessionChannels', channels: ['ar', 'ar'] }),
+    ).toEqual({ type: 'sessionChannels', channels: ['ar'] });
+  });
+
   it('rejects a missing or unknown type and says what was wrong', () => {
     expect(validateCommand(null)).toMatch(/type/);
     expect(validateCommand({})).toMatch(/type/);
@@ -467,6 +589,7 @@ describe('applyCommand', () => {
     await applyCommand({ type: 'model', model: 'gemma3:4b' });
     await applyCommand({ type: 'tashkeelModel', model: 'aya-expanse:8b' });
     await applyCommand({ type: 'tashkeelEngine', engine: 'llm' });
+    await applyCommand({ type: 'talkLanguageModel', model: 'aya:8b' });
     await applyCommand({ type: 'ollama', url: 'http://localhost:11434' });
     await applyCommand({ type: 'hazard', every: 3 });
     await applyCommand({ type: 'dedup', on: false });
@@ -484,6 +607,7 @@ describe('applyCommand', () => {
       'setModel:gemma3:4b',
       'setTashkeelModel:aya-expanse:8b',
       'setTashkeelEngine:llm',
+      'setTalkLanguageModel:aya:8b',
       'setOllamaUrl:http://localhost:11434:-',
       'setHazardCheckEvery:3',
       'setDedup:false',
@@ -496,9 +620,41 @@ describe('applyCommand', () => {
     ]);
   });
 
+  it('routes each edited rule to the session method that owns it', async () => {
+    await applyCommand({
+      type: 'prompt',
+      kind: 'translate',
+      text: 'Be brief.',
+    });
+    await applyCommand({ type: 'prompt', kind: 'rewrite', text: '' });
+
+    expect(calls).toEqual([
+      'setTranslatePrompt:Be brief.',
+      'setRewritePrompt:',
+    ]);
+  });
+
   it('forces the health re-check: a browser asking means it wants fresh data', async () => {
     await applyCommand({ type: 'health' });
     expect(session.refreshHealth).toHaveBeenCalledWith(true);
+  });
+
+  it('routes the session commands to the session', async () => {
+    await applyCommand({
+      type: 'sessionStart',
+      variety: 'ar-eg',
+      channels: ['ar', 'ar-eg!'],
+    });
+    await applyCommand({ type: 'sessionChannels', channels: ['de'] });
+    await applyCommand({ type: 'sessionStop' });
+    await applyCommand({ type: 'sessionClear' });
+
+    expect(calls).toEqual([
+      'startSession:ar-eg:ar+ar-eg!',
+      'setSessionChannels:de',
+      'stopSession',
+      'clearSessionCaptions',
+    ]);
   });
 
   it('uses the one shared session, never a per-command engine', async () => {
@@ -578,6 +734,60 @@ describe('parseHistoryQuery', () => {
     expect('error' in res && res.error).toMatch(/limit/);
     expect('error' in res && res.error).toMatch(/before/);
     expect('error' in res && res.error).toMatch(/outcome/);
+  });
+});
+
+describe('parseCaptionQuery', () => {
+  it('yields an empty query for a bare URL', () => {
+    expect(parseCaptionQuery(new URLSearchParams(''))).toEqual({ query: {} });
+  });
+
+  it("renames `since` to the store's field and keeps the channel as sent", () => {
+    expect(
+      parseCaptionQuery(
+        new URLSearchParams(
+          'limit=40&offset=40&channel=ar-eg!&outcome=ok&since=1700000000000',
+        ),
+      ),
+    ).toEqual({
+      query: {
+        limit: 40,
+        offset: 40,
+        channel: 'ar-eg!',
+        outcome: 'ok',
+        sinceMs: 1_700_000_000_000,
+      },
+    });
+  });
+
+  it('does not vet the channel against the variety table', () => {
+    // A caption is filed under the id the session ran with; filtering by a
+    // channel that no longer exists is an empty list, not a spelling error.
+    expect(parseCaptionQuery(new URLSearchParams('channel=ar-sa'))).toEqual({
+      query: { channel: 'ar-sa' },
+    });
+  });
+
+  it('treats an empty channel as no filter, which is what a cleared select sends', () => {
+    expect(parseCaptionQuery(new URLSearchParams('channel=&outcome='))).toEqual(
+      {
+        query: {},
+      },
+    );
+  });
+
+  it('rejects a page or an outcome that cannot be served', () => {
+    for (const q of [
+      'limit=0',
+      'limit=501',
+      'limit=abc',
+      'offset=-1',
+      'outcome=maybe',
+      'since=-5',
+    ]) {
+      const res = parseCaptionQuery(new URLSearchParams(q));
+      expect('error' in res).toBe(true);
+    }
   });
 });
 

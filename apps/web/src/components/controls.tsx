@@ -29,7 +29,7 @@ export function RunButton({
   return (
     <button
       type="button"
-      className="border-accent bg-accent font-[650] text-[#06121f]"
+      className="border-accent bg-accent font-strong text-on-accent"
       onClick={onToggle}
       disabled={disabled}
     >
@@ -99,7 +99,7 @@ export function AskBox({ hud }: { hud: Hud }) {
     >
       <label
         htmlFor="question"
-        className="shrink-0 text-[0.85rem] font-[600]"
+        className="shrink-0 text-meta font-semibold"
       >
         Ask
       </label>
@@ -124,10 +124,10 @@ export function AskBox({ hud }: { hud: Hud }) {
 /** Which language the answer comes in, with the reason a row is not speakable. */
 export function LanguagePicker({ hud }: { hud: Hud }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="stack gap-2">
       <label
         htmlFor="language"
-        className="text-[0.8rem] font-[600]"
+        className="text-micro font-semibold"
       >
         Spoken language
       </label>
@@ -158,7 +158,7 @@ export function LanguagePicker({ hud }: { hud: Hud }) {
           </option>
         ))}
       </select>
-      <p className="m-0 text-[0.78rem] text-muted">
+      <p className="m-0 text-micro text-muted">
         {languageNote(
           hud.languageChoices,
           hud.language,
@@ -203,15 +203,15 @@ function languageNote(
 export function VoiceSliders({ hud }: { hud: Hud }) {
   if (!hud.speechSupported) {
     return (
-      <p className="m-0 text-[0.85rem] text-muted">
+      <p className="m-0 text-meta text-muted">
         This browser has no speech engine, so sentences appear as captions only.
         Everything else on this page still works.
       </p>
     );
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-      <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
+    <div className="grid gap-4 sm:grid-cards">
+      <label className="stack gap-1 text-meta text-muted">
         Rate
         <input
           type="range"
@@ -223,11 +223,11 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
             hud.updateSpeech({ rate: Number(event.target.value) })
           }
         />
-        <span className="font-mono text-[0.8rem] text-muted">
+        <span className="font-mono text-micro text-muted">
           {hud.speech.rate.toFixed(2)}×
         </span>
       </label>
-      <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
+      <label className="stack gap-1 text-meta text-muted">
         Pitch
         <input
           type="range"
@@ -239,11 +239,11 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
             hud.updateSpeech({ pitch: Number(event.target.value) })
           }
         />
-        <span className="font-mono text-[0.8rem] text-muted">
+        <span className="font-mono text-micro text-muted">
           {hud.speech.pitch.toFixed(2)}
         </span>
       </label>
-      <label className="flex flex-col gap-[0.3rem] text-[0.85rem] text-muted">
+      <label className="stack gap-1 text-meta text-muted">
         Voice
         <select
           value={hud.speech.voice}

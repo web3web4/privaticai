@@ -9,15 +9,25 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CHECK_RULES,
   Conversation,
+  MAX_TURN_MODELS,
+  STAGE_ORDER,
+  TRANSLATE_STAGES,
+  isTranslateStage,
+  stageBudgetMs,
+  stageModels,
+  turnModelCount,
   type ConversationSettings,
   type ConversationTurn,
   type SilentTurn,
   type TurnFailure,
 } from '../src/conversation/index.js';
+import { STAGE_RUNNERS } from '../src/conversation/runners.js';
 import {
   MAX_ANSWER_RATIO,
   checkTranslation,
+  TRANSLATE_SYSTEM_DEFAULT,
   translateSystem,
 } from '../src/conversation/translate.js';
 import { detectLanguage } from '../src/conversation/language.js';
@@ -34,6 +44,7 @@ interface TextCall {
   system: string;
   prompt: string;
   model: string;
+  timeoutMs: number;
   numPredict?: number;
 }
 
@@ -116,10 +127,12 @@ function talking(
   const turns: ConversationTurn[] = [];
   const silent: SilentTurn[] = [];
   const errors: { err: Error; ctx: TurnFailure }[] = [];
+  const statuses: string[] = [];
   conversation.on('turn', (turn) => turns.push(turn));
   conversation.on('silent', (info) => silent.push(info));
   conversation.on('error', (err, ctx) => errors.push({ err, ctx }));
-  return { conversation, text, speech, turns, silent, errors };
+  conversation.on('status', (message) => statuses.push(message));
+  return { conversation, text, speech, turns, silent, errors, statuses };
 }
 
 /* ------------------------------------------------------------------------ *
@@ -213,6 +226,43 @@ describe('translateSystem', () => {
     expect(system).toContain('Arabic');
     expect(system).toContain('Do not answer it');
     expect(system).toContain('Output only the translated sentence');
+  });
+
+  it('uses the built-in rules for an override that is empty or blank', () => {
+    expect(translateSystem('tr', 'ar', '')).toBe(translateSystem('tr', 'ar'));
+    expect(translateSystem('tr', 'ar', '   \n ')).toBe(
+      translateSystem('tr', 'ar'),
+    );
+    expect(translateSystem('tr', 'ar', undefined)).toContain('Turkish');
+    expect(translateSystem('tr', 'ar')).toBe(
+      TRANSLATE_SYSTEM_DEFAULT.replaceAll('{{from}}', 'Turkish').replaceAll(
+        '{{to}}',
+        'Modern Standard Arabic',
+      ),
+    );
+  });
+
+  it('fills an edited rule where it wrote the placeholders', () => {
+    const system = translateSystem(
+      'tr',
+      'ar',
+      'Say it plainly. {{from}} in, {{to}} out, nothing else.',
+    );
+    expect(system).toBe(
+      'Say it plainly. Turkish in, Modern Standard Arabic out, nothing else.',
+    );
+  });
+
+  it('adds the two languages back to an edited rule that named neither', () => {
+    const system = translateSystem('en', 'de', 'Keep the sentence short.');
+    expect(system).toContain('Keep the sentence short.');
+    expect(system).toContain('Translate from English into German.');
+  });
+
+  it('does not append a naming line to an edited rule that named one', () => {
+    expect(translateSystem('en', 'de', 'Answer in {{to}}.')).toBe(
+      'Answer in German.',
+    );
   });
 });
 
@@ -696,6 +746,298 @@ describe('ConversationTurn', () => {
         'via',
       ].sort(),
     );
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * The stage table
+ * ------------------------------------------------------------------------ */
+
+describe('TRANSLATE_STAGES', () => {
+  it('gives every stage a runner, and no runner anything else', () => {
+    expect(STAGE_ORDER).toEqual(Object.keys(TRANSLATE_STAGES));
+    expect(Object.keys(STAGE_RUNNERS).sort()).toEqual([...STAGE_ORDER].sort());
+    for (const stage of STAGE_ORDER) {
+      expect(STAGE_RUNNERS[stage]).toBeTypeOf('function');
+    }
+  });
+
+  it('names every stage in words a person can read', () => {
+    for (const stage of STAGE_ORDER) {
+      const label = TRANSLATE_STAGES[stage].label;
+      expect(label).toBe(label.trim());
+      expect(label).not.toBe('');
+    }
+  });
+
+  it('knows which names are stages', () => {
+    expect(isTranslateStage('hear')).toBe(true);
+    expect(isTranslateStage('translate')).toBe(false);
+    expect(isTranslateStage(7)).toBe(false);
+  });
+
+  it("gives a stage that calls no model no time, and the answer the turn's own", () => {
+    const turn = { timeoutMs: 9_000 };
+    expect(stageBudgetMs('quiet-test', turn, 1_000)).toBe(0);
+    expect(stageBudgetMs('clean', turn, 1_000)).toBe(0);
+    // The answer runs on the conversation's timeout, capped by what is left.
+    expect(stageBudgetMs('answer', turn, 30_000)).toBe(9_000);
+    expect(stageBudgetMs('answer', turn, 2_000)).toBe(2_000);
+    expect(stageBudgetMs('answer', turn, -10)).toBe(0);
+    // Naming the language has its own ceiling, shorter than the answer's: it
+    // decides whether the long call is worth making at all.
+    const naming = stageBudgetMs('language', turn, 30_000);
+    expect(naming).toBeGreaterThan(0);
+    expect(naming).toBeLessThan(9_000);
+  });
+
+  it('lists the models a turn needs, in the order a turn meets them', () => {
+    expect(stageModels()).toEqual(['transcribe', 'turn']);
+    expect(stageModels({ vowelMarks: true })).toEqual([
+      'transcribe',
+      'turn',
+      'vowels',
+    ]);
+  });
+
+  it('counts a model once when two stages name the same one', () => {
+    const plain = { transcribe: 'listen:1b', answer: 'answer:1b' };
+    expect(turnModelCount(plain, { vowelMarks: false })).toBe(2);
+    // A name that repeats the answer model is not a second model to load.
+    expect(
+      turnModelCount(
+        { ...plain, language: 'answer:1b' },
+        { vowelMarks: false },
+      ),
+    ).toBe(2);
+    expect(
+      turnModelCount(
+        { ...plain, language: 'tiny:0.5b' },
+        { vowelMarks: false },
+      ),
+    ).toBe(3);
+    // An empty name is no model, not a model with no letters in its name.
+    expect(
+      turnModelCount({ ...plain, language: '   ' }, { vowelMarks: true }),
+    ).toBe(2);
+  });
+
+  it('counts the voweller only when the Arabic pass is on', () => {
+    const names = {
+      transcribe: 'listen:1b',
+      answer: 'answer:1b',
+      vowels: 'voweller:1b',
+    };
+    expect(turnModelCount(names, { vowelMarks: false })).toBe(2);
+    expect(turnModelCount(names, { vowelMarks: true })).toBe(3);
+    // One machine holds three warm at most: to hear, to name and answer, to
+    // vowel. That is what the shipped defaults ask for, and it is the cap.
+    expect(MAX_TURN_MODELS).toBe(
+      turnModelCount(
+        { transcribe: 'listen:1b', answer: 'answer:1b', vowels: 'vowels:1b' },
+        { vowelMarks: true },
+      ),
+    );
+  });
+
+  it('holds a sentence back only at the stage that has one to hold', () => {
+    const withheld = STAGE_ORDER.filter(
+      (stage) => TRANSLATE_STAGES[stage].fallback === 'unsaid',
+    );
+    expect(withheld).toEqual(['check']);
+  });
+
+  it('tries a second engine only where a second engine exists', () => {
+    const seconds = STAGE_ORDER.filter(
+      (stage) => TRANSLATE_STAGES[stage].secondEngine,
+    );
+    expect(seconds).toEqual(['vowelling']);
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * Which model each stage asks
+ * ------------------------------------------------------------------------ */
+
+describe('the model behind each stage', () => {
+  it('asks the answer model for the language and the answer', async () => {
+    const t = talking({
+      heard: 'Merhaba',
+      replies: { ask: 'Turkish', translate: 'Hallo' },
+      settings: { languages: ['de', 'tr'] },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    expect(t.text.callsOf('ask').map((c) => c.model)).toEqual(['gemma4:e4b']);
+    expect(t.text.callsOf('translate').map((c) => c.model)).toEqual([
+      'gemma4:e4b',
+    ]);
+  });
+
+  it('asks the named model for the language, and still the answer model for the answer', async () => {
+    const t = talking({
+      heard: 'Merhaba',
+      replies: { ask: 'Turkish', translate: 'Hallo' },
+      settings: { languages: ['de', 'tr'], languageModel: 'tiny:0.5b' },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    expect(t.text.callsOf('ask').map((c) => c.model)).toEqual(['tiny:0.5b']);
+    expect(t.text.callsOf('translate').map((c) => c.model)).toEqual([
+      'gemma4:e4b',
+    ]);
+    expect(t.turns[0]).toMatchObject({ heard: 'tr', answer: 'de' });
+  });
+
+  it('asks the voweller for the vowel marks', async () => {
+    const t = talking({
+      heard: 'Eczane nerede?',
+      replies: { translate: 'أين الصيدلية؟', vowel: 'أَيْنَ الصَّيْدَلِيَّةُ؟' },
+      settings: { languages: ['tr', 'ar'], tashkeelModel: 'voweller:1b' },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    expect(t.text.callsOf('vowel').map((c) => c.model)).toEqual([
+      'voweller:1b',
+    ]);
+    expect(t.turns[0]?.translation).toBe('أَيْنَ الصَّيْدَلِيَّةُ؟');
+  });
+
+  it('gives each call the budget its stage has', async () => {
+    const t = talking({
+      heard: 'Merhaba',
+      replies: { ask: 'Turkish', translate: 'Hallo' },
+      settings: { languages: ['de', 'tr'], timeoutMs: 12_000 },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    const naming = t.text.callsOf('ask')[0]!;
+    const answering = t.text.callsOf('translate')[0]!;
+    // The turn keeps a little of its timeout in hand to say why it stopped, so
+    // both calls are under 12 seconds; the answer gets the rest of it, and the
+    // language stage keeps its own shorter ceiling.
+    expect(naming.timeoutMs).toBeGreaterThan(4_000);
+    expect(naming.timeoutMs).toBeLessThanOrEqual(
+      stageBudgetMs('language', { timeoutMs: 12_000 }, 12_000),
+    );
+    expect(answering.timeoutMs).toBeGreaterThan(naming.timeoutMs);
+    expect(answering.timeoutMs).toBeLessThan(12_000);
+  });
+
+  it('does not call a later stage once the turn has spent its time', async () => {
+    // A recording that took the whole turn is not followed by two more model
+    // calls the person will not hear the result of in time.
+    const speech = {
+      model: 'gemma4:e4b',
+      transcribe: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return 'Merhaba';
+      },
+      update: () => {},
+    } as unknown as OllamaTranscriber;
+    const text = new FakeText({ ask: 'Turkish', translate: 'Hallo' });
+    const conversation = new Conversation({
+      speech,
+      text,
+      settings: settings({ languages: ['de', 'tr'], timeoutMs: 2_500 }),
+    });
+    const errors: TurnFailure[] = [];
+    conversation.on('error', (_err, ctx) => errors.push(ctx));
+    await conversation.say({ audio: Buffer.from('wav') });
+
+    expect(text.calls).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.step).toBe('language');
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * What a stage that did not produce is worth
+ * ------------------------------------------------------------------------ */
+
+describe('the fallback of each stage', () => {
+  it('ends a turn in silence when nothing survived the clean-up', async () => {
+    const t = talking({ replies: { translate: 'nope' } });
+    // Typed, because a voice that heard only markup fails earlier, at the test
+    // for whether anyone spoke at all.
+    await t.conversation.say({ text: '**' });
+
+    expect(t.turns).toEqual([]);
+    expect(t.silent).toHaveLength(1);
+    expect(t.errors).toEqual([]);
+    expect(t.text.calls).toEqual([]);
+  });
+
+  it('keeps the sentence when the voweller is not there', async () => {
+    const t = talking({
+      heard: 'Eczane nerede?',
+      replies: {
+        translate: 'أين الصيدلية؟',
+        vowel: new Error('the voweller is not loaded'),
+      },
+      settings: { languages: ['tr', 'ar'] },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    // The answer without its vowel marks is still the answer.
+    expect(t.turns[0]).toMatchObject({
+      translation: 'أين الصيدلية؟',
+      speak: true,
+      outcome: 'ok',
+    });
+    expect(t.errors).toEqual([]);
+  });
+
+  it('names the stage that broke, in the half of the turn it belongs to', async () => {
+    const heard = talking({
+      heard: new TranscribeError(
+        'audio-unsupported',
+        'this model does not support audio input',
+      ),
+    });
+    await heard.conversation.say({ audio: Buffer.from('wav') });
+    expect(heard.errors[0]?.ctx).toMatchObject({
+      step: 'hear',
+      stage: 'transcribe',
+    });
+
+    const unnamed = talking({ heard: 'Bonjour', replies: { ask: 'French' } });
+    await unnamed.conversation.say({ audio: Buffer.from('wav') });
+    expect(unnamed.errors[0]?.ctx).toMatchObject({
+      step: 'language',
+      stage: 'translate',
+    });
+
+    const silent = talking({
+      heard: 'Merhaba',
+      replies: { ask: 'Turkish', translate: new Error('500') },
+      settings: { languages: ['de', 'tr'] },
+    });
+    await silent.conversation.say({ audio: Buffer.from('wav') });
+    expect(silent.errors[0]?.ctx).toMatchObject({
+      step: 'answer',
+      stage: 'translate',
+    });
+  });
+
+  it('keeps a refused answer as a turn and says which rule refused it', async () => {
+    const t = talking({
+      heard: 'Eczane nerede?',
+      replies: { translate: 'I cannot translate that.' },
+      settings: { languages: ['tr', 'ar'] },
+    });
+    await t.conversation.say({ audio: Buffer.from('wav') });
+
+    expect(t.turns[0]).toMatchObject({
+      text: 'Eczane nerede?',
+      translation: null,
+      speak: false,
+      outcome: 'none',
+    });
+    expect(t.statuses).toEqual([
+      `The answer was not spoken: ${CHECK_RULES.refused}.`,
+    ]);
+    expect(t.errors).toEqual([]);
   });
 });
 

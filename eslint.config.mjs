@@ -17,6 +17,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/.next/**',
+      '**/out/**',
       '**/.turbo/**',
       '**/node_modules/**',
       // Vendored by `npx skills`; the repo does not own their style.
@@ -79,12 +80,13 @@ export default tseslint.config(
     files: ['packages/core/src/logger.ts'],
     rules: { 'no-console': 'off' },
   },
-  // The two emitters type their events by merging an interface with the class,
+  // The three emitters type their events by merging an interface with the class,
   // which is the pattern Node's own typings prescribe.
   {
     files: [
       'packages/core/src/pipeline/engine.ts',
       'packages/core/src/conversation/index.ts',
+      'packages/core/src/conversation/session.ts',
     ],
     rules: { '@typescript-eslint/no-unsafe-declaration-merging': 'off' },
   },
@@ -105,7 +107,7 @@ export default tseslint.config(
   // this codebase deliberately does not follow: it targets React 19 with
   // hand-written memoization, and the compiler is not enabled.
   {
-    files: ['apps/web/src/**/*.{ts,tsx}'],
+    files: ['apps/web/src/**/*.{ts,tsx}', 'apps/site/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',

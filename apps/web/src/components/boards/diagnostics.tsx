@@ -34,7 +34,7 @@ export function DiagnosticsBoard() {
       <Section
         title="Counters"
         description="What this process has done since it started. The health check below was run by the server, not by this page."
-        aside={<span className="text-[0.8rem] text-muted">Link: {link}</span>}
+        aside={<span className="text-micro text-muted">Link: {link}</span>}
       >
         <StatsStrip
           stats={hud.stats}
@@ -48,7 +48,7 @@ export function DiagnosticsBoard() {
         title="Running configuration"
         description="What the engine is doing right now, as the server reports it. Each value is changed on the page named beside it."
       >
-        <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+        <div className="grid gap-3 sm:grid-cards">
           <Stat
             label="Source"
             value={runtime ? `${runtime.sourceKind} · ${runtime.device}` : '—'}
@@ -104,7 +104,7 @@ export function DiagnosticsBoard() {
             value={runtime ? (runtime.speak ? 'yes' : 'no') : '—'}
           />
         </div>
-        <p className="mb-0 mt-4 text-[0.78rem] text-muted">
+        <p className="mb-0 mt-4 text-micro text-muted">
           Source, model and address are changed on Setup · the pace and repeats
           on Modes · the voice and Arabic vowels on Voice · the record on Record
           · what a new browser does by default on Voice.
@@ -115,7 +115,7 @@ export function DiagnosticsBoard() {
         title="Keys"
         description="What the keyboard does on every page of this app. The same letters drive the terminal."
       >
-        <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]">
+        <ul className="m-0 grid list-none gap-2 p-0 sm:grid-sentences">
           <KeyRow keys={hud.modes.map((mode) => mode.keyHint)}>
             Choose that mode. The next look answers as it says.
           </KeyRow>
@@ -139,7 +139,7 @@ export function DiagnosticsBoard() {
  */
 function KeyRow({ keys, children }: { keys: string[]; children: ReactNode }) {
   return (
-    <li className="flex gap-2 text-[0.85rem] leading-[1.5]">
+    <li className="flex gap-2 text-meta leading-normal">
       <span className="flex shrink-0 gap-1">
         {keys.map((key) => (
           <kbd key={key}>{key}</kbd>

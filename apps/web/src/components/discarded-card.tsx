@@ -32,18 +32,18 @@ export function DiscardedCard({ discarded, modes, language, rtl }: Props) {
   if (!discarded) return null;
 
   return (
-    <section className="rounded-card border border-line bg-panel px-[1.1rem] py-3">
+    <section className="panel px-panel py-3">
       <header className="mb-1.5 flex flex-wrap items-baseline gap-x-2.5">
-        <span className="text-[0.8rem] font-bold uppercase tracking-[0.08em] text-warn">
+        <span className="text-micro font-bold uppercase tracking-heading text-warn">
           Not spoken
         </span>
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {OUTCOME[discarded.outcome]}
         </span>
       </header>
 
       <p
-        className="m-0 text-[0.95rem] break-words text-muted line-through"
+        className="m-0 text-body break-words text-muted line-through"
         lang={language}
         dir={rtl ? 'rtl' : 'ltr'}
         aria-hidden="true"
@@ -53,7 +53,7 @@ export function DiscardedCard({ discarded, modes, language, rtl }: Props) {
 
       {discarded.spoken !== null ? (
         <p
-          className="mt-2 mb-0 text-[0.95rem] break-words"
+          className="mt-2 mb-0 text-body break-words"
           lang={language}
           dir={rtl ? 'rtl' : 'ltr'}
         >
@@ -61,7 +61,7 @@ export function DiscardedCard({ discarded, modes, language, rtl }: Props) {
         </p>
       ) : null}
 
-      <p className="mt-2 mb-0 font-mono text-[0.8rem] text-muted">
+      <p className="mt-2 mb-0 font-mono text-micro text-muted">
         {modeLabel(discarded.mode, modes)} · frame #{discarded.frameSeq} ·
         repair {Math.round(discarded.repairMs)} ms
       </p>

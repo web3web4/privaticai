@@ -13,6 +13,7 @@ import {
   type ModeDto,
   type StatsDto,
 } from '../shared/protocol';
+import type { LanguageOption } from '@web3web4/privatic-core/types';
 import { sourceLabel } from './labels';
 
 export type PillTone = 'idle' | 'ok' | 'warn' | 'error' | 'off';
@@ -25,6 +26,17 @@ export interface StatusItem {
   value: string;
   /** Only a value worth colouring says so; the rest are plain. */
   tone?: PillTone;
+  /**
+   * The page that changes this value, for the chips that report a setting.
+   *
+   * The bar is the only thing guaranteed to be on screen, and a person reads a
+   * value there while standing on any page. Without the way to the control,
+   * "Model: qwen3-vl:2b" tells them the value and leaves them to guess that
+   * Setup is where it changes — which is how a changeable setting comes to look
+   * like it has no control at all. A chip that reports a fact rather than a
+   * setting (the engine, the link, the last notice) carries no address.
+   */
+  href?: string;
 }
 
 /** What the bar needs; every one of these can still be missing on first paint. */
@@ -37,6 +49,10 @@ export interface StatusInput {
   hasState: boolean;
   /** The standing mode's key, from `state.mode`; the name comes from `modes`. */
   mode?: string;
+  /** The spoken language's code, from `state.language`; the name comes from `languages`. */
+  language?: string;
+  /** The server's language list, for the name of `language`. */
+  languages?: LanguageOption[];
   /** The newest notice, `''` when nothing has gone wrong. */
   lastNotice?: string;
   /** This browser's own speech switch, which the server does not know. */
@@ -54,6 +70,20 @@ export interface StatusInput {
  */
 export function modeLabel(mode: string, modes: ModeDto[] | undefined): string {
   return modes?.find((entry) => entry.key === mode)?.label ?? mode;
+}
+
+/**
+ * The name of a spoken language, from the server's language list.
+ *
+ * Same contract as `modeLabel`: shown as it arrived when the list has not
+ * landed yet, so the bar never keeps its own copy of the language table.
+ */
+export function languageLabel(
+  language: string,
+  languages: LanguageOption[] | undefined,
+): string {
+  const option = languages?.find((entry) => entry.code === language);
+  return option ? option.nativeName : language;
 }
 
 /** A model call's duration, in the unit that reads best for its size. */
@@ -85,6 +115,8 @@ export function statusItems(input: StatusInput): StatusItem[] {
     connected,
     hasState,
     mode,
+    language,
+    languages,
     lastNotice,
     voiceIsOn,
     ring,
@@ -110,14 +142,34 @@ export function statusItems(input: StatusInput): StatusItem[] {
         id: 'mode',
         label: 'Looking for',
         value: modeLabel(mode, modes),
+        href: '/modes',
       });
     // The engine's own source id only exists once a frame has been read, so the
     // source the server was told to open is shown until then.
     const source = sourceLabel(stats, runtime?.sourceKind);
     if (source !== SOURCE_PENDING)
-      items.push({ id: 'source', label: 'Source', value: source });
+      items.push({
+        id: 'source',
+        label: 'Source',
+        value: source,
+        href: '/setup',
+      });
     if (runtime?.model)
-      items.push({ id: 'model', label: 'Model', value: runtime.model });
+      items.push({
+        id: 'model',
+        label: 'Model',
+        value: runtime.model,
+        href: '/setup',
+      });
+    // The language the sentences come in is the other setting a person changes
+    // while watching: the bar is where it is visible, Voice is where it changes.
+    if (language)
+      items.push({
+        id: 'language',
+        label: 'In',
+        value: languageLabel(language, languages),
+        href: '/voice',
+      });
     // The pace is set on /modes, but it is a live fact: a person watching a
     // sentence arrive wants to know how long the next look is away.
     if (runtime)
@@ -125,6 +177,7 @@ export function statusItems(input: StatusInput): StatusItem[] {
         id: 'pace',
         label: 'Every',
         value: `${runtime.intervalSec} s`,
+        href: '/modes',
       });
     const answer = duration(stats.lastLatencyMs);
     if (answer) {
@@ -147,6 +200,7 @@ export function statusItems(input: StatusInput): StatusItem[] {
       label: 'Record',
       value: runtime?.recording ? String(stats.stored ?? 0) : 'off',
       tone: runtime?.recording ? 'ok' : 'off',
+      href: '/record',
     });
     items.push({
       id: 'voice',
@@ -158,6 +212,7 @@ export function statusItems(input: StatusInput): StatusItem[] {
       label: 'Ring',
       value: ringLabel(ring),
       tone: ring ? 'ok' : 'off',
+      href: '/ring',
     });
   }
 

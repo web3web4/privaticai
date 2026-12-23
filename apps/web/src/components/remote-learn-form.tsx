@@ -96,10 +96,10 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
   const options = choicesFor(learn);
 
   return (
-    <div className="flex flex-col gap-3 rounded-card border border-line bg-panel p-[0.9rem]">
+    <div className="stack gap-3 rounded-card border border-line bg-panel p-4">
       <div>
-        <h3 className="m-0 text-[0.85rem] font-bold">Name a button</h3>
-        <p className="mt-1 mb-0 text-[0.8rem] text-muted">
+        <h3 className="m-0 text-meta font-bold">Name a button</h3>
+        <p className="mt-1 mb-0 text-micro text-muted">
           Press one button on the ring, then choose what it should do. Nothing
           is typed and no key code is read out. A button is saved as soon as it
           is named, and from then on this browser uses your own map.
@@ -122,7 +122,7 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
             tabIndex={-1}
             role="status"
             aria-live="assertive"
-            className="m-0 text-[0.9rem] font-semibold outline-none"
+            className="m-0 text-meta font-semibold outline-none"
           >
             {prompt}
           </p>
@@ -137,7 +137,7 @@ export function RemoteLearnForm({ map, language, onBind }: RemoteLearnProps) {
                 <button
                   key={choice.value}
                   type="button"
-                  className="min-h-[44px]"
+                  className="min-h-control"
                   onClick={() => onChoice(choice.value)}
                 >
                   {choice.label}

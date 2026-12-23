@@ -20,7 +20,7 @@ import { dirname } from 'node:path';
 
 import type { DatabaseSync } from 'node:sqlite';
 
-import { HISTORY_LIMIT_MAX } from './limits.js';
+import { HISTORY_LIMIT_MAX, MAX_PROMPT } from './limits.js';
 
 /** Why the store could not be opened, in one line the host can print. */
 export interface SettingsFailure {
@@ -76,8 +76,20 @@ export interface Settings {
   talkSpeechModel: string;
   /** model that writes the sentence in the other language */
   talkTextModel: string;
+  /** model that names the language spoken; empty = the one that answers */
+  talkLanguageModel: string;
   /** '1' / '0' — read the other person's sentence aloud */
   talkSpeakTheirs: string;
+  /** rules for an answer, in place of the built-in ones; shared by the conversation and a session */
+  translatePrompt: string;
+  /** the variety declared for the room: 'en' | 'de' | 'tr' | 'ar' | 'ar-eg' */
+  conferenceVariety: string;
+  /** channels on show, as `variety` for the room's words or `variety!` for its standard form */
+  conferenceChannels: string;
+  /** '1' / '0' — should a new browser speak its captions */
+  conferenceSpeak: string;
+  /** rules for the dialect rewrite, in place of the built-in ones */
+  rewritePrompt: string;
 }
 
 export type SettingsKey = keyof Settings;
@@ -104,7 +116,13 @@ export const SETTINGS_KEYS = [
   'talkTheirLanguage',
   'talkSpeechModel',
   'talkTextModel',
+  'talkLanguageModel',
   'talkSpeakTheirs',
+  'translatePrompt',
+  'conferenceVariety',
+  'conferenceChannels',
+  'conferenceSpeak',
+  'rewritePrompt',
 ] as const satisfies readonly SettingsKey[];
 
 export type StoredSettings = Partial<Settings>;
@@ -252,7 +270,20 @@ const settingsSchema: Record<SettingsKey, Parser> = {
   talkTheirLanguage: tag,
   talkSpeechModel: text(MAX_TOKEN),
   talkTextModel: text(MAX_TOKEN),
+  // Empty is a real value here: it means the model that answers also names the
+  // language, which is the default and what costs one model per turn.
+  talkLanguageModel: text(MAX_TOKEN, { allowEmpty: true }),
   talkSpeakTheirs: bool,
+  // Empty is the honest "use the rules this build ships with", so a page can
+  // clear its own edit without deleting the row behind the user's back.
+  translatePrompt: text(MAX_PROMPT, { allowEmpty: true }),
+  // Which varieties exist and which channels are usable is this build's
+  // business, not the store's: the host that applies them checks both, exactly
+  // as it checks a source or a mode.
+  conferenceVariety: text(MAX_TOKEN),
+  conferenceChannels: text(MAX_SENTENCE, { allowEmpty: true }),
+  conferenceSpeak: bool,
+  rewritePrompt: text(MAX_PROMPT, { allowEmpty: true }),
 };
 
 /** Stored booleans are '1' / '0'; hosts want a real boolean or nothing. */

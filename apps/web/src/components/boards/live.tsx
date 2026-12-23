@@ -31,14 +31,14 @@ export function LiveBoard() {
     <AppShell hud={hud}>
       <PitchStrip hud={hud} />
 
-      <div className="grid gap-4 hud:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)] hud:items-start">
+      <div className="grid gap-4 hud:grid-live hud:items-start">
         <FrameView
           seq={hud.frameSeq}
           stats={hud.stats}
           connected={hud.connected}
           stored={hud.stats?.stored ?? null}
         />
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="stack min-w-0 gap-4">
           <CaptionCard
             caption={hud.caption}
             silent={hud.silent}
@@ -62,7 +62,7 @@ export function LiveBoard() {
               aside={
                 <Link
                   href="/talk"
-                  className="text-[0.78rem]"
+                  className="text-micro"
                 >
                   All of them
                 </Link>
@@ -71,6 +71,7 @@ export function LiveBoard() {
               <ExchangeCard
                 turn={hud.lastTurn}
                 directions={directions}
+                myLanguage={hud.runtime?.talk.my}
               />
             </Section>
           )}

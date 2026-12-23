@@ -36,6 +36,9 @@ const ENV = {
   PRIVATIC_HISTORY_LIMIT: '2000',
   PRIVATIC_RECORD: '',
   PRIVATIC_HISTORY_DB: '',
+  PRIVATIC_CONFERENCE: '',
+  PRIVATIC_CONFERENCE_VARIETY: '',
+  PRIVATIC_CONFERENCE_CHANNELS: '',
 };
 
 const saved = { ...process.env };
@@ -189,6 +192,29 @@ describe('stored settings at start', () => {
     await session.ready();
     expect(session.runtime().intervalSec).toBe(4);
     expect(session.runtime().settingsFile).toBeNull();
+    await session.close();
+  });
+
+  it('names a stored source channel after the room it will be read in', async () => {
+    // A room can be changed underneath a stored list, and the list survives. A
+    // source channel shows the room's words whatever it is named after, so the
+    // name is corrected rather than the row dropped: the presenter's count of
+    // languages stays theirs, and the heading stops lying.
+    process.env.PRIVATIC_CONFERENCE = '1';
+    await writeRows(dbPath, [
+      ['conferenceVariety', 'ar-eg'],
+      ['conferenceChannels', 'ar,ar!,en!'],
+    ]);
+
+    const { session } = makeSession();
+    await session.ready();
+    const conference = session.runtime().session;
+    expect(conference?.variety).toBe('ar-eg');
+    expect(conference?.channels.map((c) => c.id)).toEqual([
+      'ar-eg',
+      'ar!',
+      'en!',
+    ]);
     await session.close();
   });
 

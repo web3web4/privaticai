@@ -39,14 +39,14 @@ export function HistoryPanel({
       aside={
         <Link
           href="/record"
-          className="inline-flex min-h-11 items-center text-[0.85rem] font-bold text-accent underline underline-offset-4"
+          className="inline-flex min-h-11 items-center text-meta font-bold text-accent underline underline-offset-4"
         >
           {stored === null ? 'Recording is off' : `${stored} kept`}
         </Link>
       }
     >
       {stored === null ? (
-        <p className="m-0 text-[0.85rem] text-muted">
+        <p className="m-0 text-meta text-muted">
           Nothing is being written. Turn “Write every analysis” on under{' '}
           <Link
             href="/record"
@@ -59,14 +59,14 @@ export function HistoryPanel({
       ) : error ? (
         <p
           role="alert"
-          className="m-0 text-[1.05rem] text-error"
+          className="m-0 text-lead text-error"
         >
           {error}
         </p>
       ) : !loaded && !newest ? (
-        <p className="m-0 text-[0.85rem] text-muted">Loading the record…</p>
+        <p className="m-0 text-meta text-muted">Loading the record…</p>
       ) : !newest ? (
-        <p className="m-0 text-[0.85rem] text-muted">
+        <p className="m-0 text-meta text-muted">
           Nothing recorded yet. Rows appear here as soon as a frame is analysed.
         </p>
       ) : (
@@ -96,7 +96,7 @@ function NewestRow({
   directions: LanguageDirections;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row">
+    <div className="stack gap-3 border-b border-line pb-4 sm:flex-row">
       <HistoryImage entry={entry} />
       <div className="min-w-0 flex-1">
         <RowMeta entry={entry} />
@@ -104,7 +104,7 @@ function NewestRow({
             announced, and a second region would have the screen reader say it
             twice. */}
         <p
-          className="mt-2 text-[1.15rem] leading-[1.4] break-words"
+          className="mt-2 text-lead leading-snug break-words"
           {...rowTextTag(entry.language, directions)}
         >
           {entry.text || entry.error || outcomeLabel(entry.outcome)}
@@ -123,17 +123,17 @@ function OlderRows({
   directions: LanguageDirections;
 }) {
   return (
-    <ul className="mt-1 flex list-none flex-col gap-1 p-0">
+    <ul className="stack mt-1 list-none gap-1 p-0">
       {entries.map((entry) => (
         <li
           key={entry.id}
-          className="flex flex-col gap-2 border-b border-line py-3 last:border-b-0 sm:flex-row"
+          className="stack gap-2 border-b border-line py-3 last:border-b-0 sm:flex-row"
         >
           <HistoryImage entry={entry} />
           <div className="min-w-0 flex-1">
             <RowMeta entry={entry} />
             <p
-              className="mt-1 text-[1.05rem] leading-[1.35] break-words [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [overflow:hidden]"
+              className="mt-1 text-lead leading-snug break-words [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [overflow:hidden]"
               {...rowTextTag(entry.language, directions)}
             >
               {entry.text || entry.error || outcomeLabel(entry.outcome)}
@@ -152,7 +152,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
   if (!entry.hasImage) {
     return (
       <div
-        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-[0.8rem] text-muted"
+        className="grid shrink-0 self-start place-items-center rounded-card border border-line bg-raised text-micro text-muted"
         style={THUMB_STYLE}
       >
         no picture
@@ -174,7 +174,7 @@ function HistoryImage({ entry }: { entry: HistoryEntryDto }) {
 
 function RowMeta({ entry }: { entry: HistoryEntryDto }) {
   return (
-    <p className="flex flex-wrap gap-x-2 gap-y-1 text-[0.95rem] text-muted">
+    <p className="flex flex-wrap gap-x-2 gap-y-1 text-body text-muted">
       <span className="font-mono">{entryTime(entry)}</span>
       <span className="rounded-full bg-raised px-[0.7em] py-[0.1em] font-bold">
         {entry.mode}

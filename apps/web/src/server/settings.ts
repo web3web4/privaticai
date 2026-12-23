@@ -47,6 +47,30 @@
  * other language. `PRIVATIC_TALK_SPEAK_THEIRS=0` stops reading the other
  * person's sentence aloud.
  *
+ * The two rules the model is given — the one that writes one language into
+ * another, and the conference-only one that rewrites a dialect into the standard
+ * form of its language — have no variable. They live in the settings file alone
+ * and are edited in the page: the translation rules on `/setup`, the rewrite
+ * rules on `/conference`. Both start empty, which means the rules this build
+ * ships with; `{{from}}` and `{{to}}` in either one are filled in with the two
+ * languages of the moment, and a text that names neither gets the naming
+ * sentence added back, because an answer in the wrong language is always thrown
+ * away. Editing them changes the words sent to the model, nothing else: every
+ * answer is still checked before it is shown or spoken.
+ *
+ * `PRIVATIC_CONFERENCE=0` keeps the continuous session out of this process
+ * entirely: the page says it is off and no tab can start one. Left on, nothing
+ * is heard until someone starts a session on the page — a microphone is never
+ * opened by a variable. `PRIVATIC_CONFERENCE_VARIETY` is what the room is
+ * assumed to speak (`en`, `de`, `tr`, `ar`, `ar-eg`) and
+ * `PRIVATIC_CONFERENCE_CHANNELS` the channels on show, as a comma-separated
+ * list of `variety` for the words exactly as heard or `variety!` for their
+ * standard form, for example `ar-eg,ar!,en`.
+ * `PRIVATIC_CONFERENCE_SPEECH_MODEL` names
+ * the model that hears the room and `PRIVATIC_CONFERENCE_TEXT_MODEL` the one
+ * that rewrites and answers; both default to the talk models of the same job,
+ * which are already the ones that take audio.
+ *
  * `PRIVATIC_SETTINGS_DB` relocates the settings file (`off` switches it off)
  * and `PRIVATIC_SETTINGS=0` starts from this environment alone. The record file
  * is a machine fact rather than a preference, so its path is never stored and
@@ -63,11 +87,13 @@ import {
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
-import { isSpokenLanguage } from '@web3web4/privatic-core';
+import { isSpokenLanguage, isVarietyId } from '@web3web4/privatic-core';
 import type {
   AssistMode,
+  SessionChannel,
   SpokenLanguage,
   TashkeelEngine,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
 
@@ -128,8 +154,111 @@ export interface WebSettings {
   talkSpeechModel: string;
   /** Model that writes the sentence in the other language. */
   talkTextModel: string;
+  /**
+   * Model that names the language a sentence was spoken in. Empty means the
+   * model that answers also names it — one model for the whole exchange.
+   */
+  talkLanguageModel: string;
   /** Whether the other person's sentence is read aloud. */
   talkSpeakTheirs: boolean;
+  /** Whether a continuous session is offered at all. */
+  conference: boolean;
+  /** What the room is assumed to speak; the presenter can change it per session. */
+  conferenceVariety: VarietyId;
+  /** The channels on show, as the presenter left them or as configured here. */
+  conferenceChannels: SessionChannel[];
+  /** Model that hears the room. */
+  conferenceSpeechModel: string;
+  /** Model that rewrites the dialect and answers each channel. */
+  conferenceTextModel: string;
+}
+
+/**
+ * One channel of the configured list: `ar-eg` is what the room said, kept as
+ * heard; `ar!` is the standard form of it, shown to an Arabic reader. The `!` is
+ * the same distinction the page makes with its two buttons per variety.
+ */
+export function parseChannel(raw: string): SessionChannel | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const target = text.endsWith('!');
+  const id = (target ? text.slice(0, -1) : text).trim().toLowerCase();
+  if (!isVarietyId(id)) return null;
+  // The id carries the mode so the same variety can be on show twice: the words
+  // as heard and the standard form are two different things to read.
+  return {
+    id: target ? `${id}!` : id,
+    variety: id,
+    mode: target ? 'target' : 'source',
+  };
+}
+
+/**
+ * Channels back into the list form, so the page's choice and the environment
+ * variable are the same shape. `parseChannel` is its inverse.
+ */
+export function serializeChannels(channels: SessionChannel[]): string {
+  return [...new Set(channels.map((c) => c.id))].join(',');
+}
+
+/**
+ * `PRIVATIC_CONFERENCE_CHANNELS` into channels.
+ *
+ * An entry that names a variety this build does not know is dropped rather than
+ * fatal, but the whole list is discarded when nothing survives: a session with
+ * no channels has nothing to do, and the default pair is more useful than a
+ * silent page.
+ */
+export function parseConferenceChannels(raw: string): SessionChannel[] | null {
+  const channels = raw
+    .split(',')
+    .map(parseChannel)
+    .filter((c): c is SessionChannel => c !== null);
+  return channels.length > 0 ? channels : null;
+}
+
+/**
+ * The list for a room speaking `room`, with the source channels corrected.
+ *
+ * A source channel always carries the room's own words — the engine writes what
+ * it heard into it and never looks at the variety the channel is named after. A
+ * stored list can still hold one named after another variety, from a build that
+ * offered it or from a room that was changed underneath it, and that row shows
+ * Egyptian words under the heading "Standard Arabic". Naming it after the room is
+ * what makes the heading true; nothing else about the row changes, and no channel
+ * is dropped, so a presenter's count of languages stays theirs.
+ *
+ * Two source channels for one room are the same sentence, so they become one.
+ * Target channels are left exactly as asked: `de!` is a real translation in any
+ * room, and `ar!` in an Egyptian room is its standard form, which is a row people
+ * want.
+ */
+export function channelsForRoom(
+  channels: readonly SessionChannel[],
+  room: VarietyId,
+): SessionChannel[] {
+  const out: SessionChannel[] = [];
+  for (const channel of channels) {
+    const one: SessionChannel =
+      channel.mode === 'source'
+        ? { id: room, variety: room, mode: 'source' }
+        : channel;
+    if (!out.some((kept) => kept.id === one.id)) out.push(one);
+  }
+  return out;
+}
+
+/**
+ * The channels a machine that configured none starts with: the room's own words,
+ * for a reader of the room's own language. A session has to have at least one
+ * channel to start at all, and inventing a target language for a room nobody has
+ * described would put words in a listener's mouth. The presenter adds channels on
+ * the page.
+ */
+export function defaultConferenceChannels(
+  variety: VarietyId,
+): SessionChannel[] {
+  return [{ id: variety, variety, mode: 'source' }];
 }
 
 /**
@@ -234,11 +363,34 @@ const envSchema = z.object({
   PRIVATIC_TALK_TEXT_MODEL: text(PREFERRED_SPEECH_MODEL).catch(
     PREFERRED_SPEECH_MODEL,
   ),
+  // Which language was spoken is normally settled by the model that answers, so
+  // the default is empty: no second model, nothing extra to load. A name here
+  // is a deliberate second model in the turn.
+  PRIVATIC_TALK_LANGUAGE_MODEL: text('').catch(''),
   PRIVATIC_TALK_SPEAK_THEIRS: z
     .string()
     .trim()
     .transform((v) => !/^(0|false|no|off)$/i.test(v))
     .catch(true),
+  // Like the conversation: this only says a session exists in this process.
+  // Someone still has to start one, and that press is what opens a microphone.
+  PRIVATIC_CONFERENCE: z
+    .string()
+    .trim()
+    .transform((v) => !/^(0|false|no|off)$/i.test(v))
+    .catch(true),
+  PRIVATIC_CONFERENCE_VARIETY: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((v) => (isVarietyId(v) ? v : undefined)),
+  PRIVATIC_CONFERENCE_CHANNELS: text('').catch(''),
+  // Blank means the talk model of the same job: a machine that configured the
+  // conversation already has the audio model it needs, and a session that named
+  // a second one would ask for a download nobody asked for.
+  PRIVATIC_CONFERENCE_SPEECH_MODEL: text('').catch(''),
+  PRIVATIC_CONFERENCE_TEXT_MODEL: text('').catch(''),
 });
 
 /**
@@ -257,6 +409,11 @@ export function readSettings(
   const machine: SpokenLanguage = isSpokenLanguage(v.PRIVATIC_LANGUAGE)
     ? v.PRIVATIC_LANGUAGE
     : 'en';
+  // A room is spoken in one of the varieties this build knows. With no variable,
+  // the machine's own language decides, and a language that has no variety entry
+  // counts as English, which every model handles.
+  const conferenceRoom: VarietyId =
+    v.PRIVATIC_CONFERENCE_VARIETY ?? (isVarietyId(machine) ? machine : 'en');
   return {
     sourceKind: v.PRIVATIC_SOURCE,
     device: v.PRIVATIC_DEVICE,
@@ -280,7 +437,25 @@ export function readSettings(
     talkTheir: v.PRIVATIC_TALK_THEIR ?? machine,
     talkSpeechModel: v.PRIVATIC_TALK_SPEECH_MODEL,
     talkTextModel: v.PRIVATIC_TALK_TEXT_MODEL,
+    talkLanguageModel: v.PRIVATIC_TALK_LANGUAGE_MODEL,
     talkSpeakTheirs: v.PRIVATIC_TALK_SPEAK_THEIRS,
+    conference: v.PRIVATIC_CONFERENCE,
+    // A room is spoken in one of the varieties this build knows. With no
+    // variable, the machine's own language decides, and a language that has no
+    // variety entry counts as English, which every model handles.
+    conferenceVariety: conferenceRoom,
+    // Corrected against the room of the same environment, so a source channel
+    // named after another variety cannot reach a page: the words it shows are
+    // the room's either way.
+    conferenceChannels: channelsForRoom(
+      parseConferenceChannels(v.PRIVATIC_CONFERENCE_CHANNELS) ??
+        defaultConferenceChannels(conferenceRoom),
+      conferenceRoom,
+    ),
+    conferenceSpeechModel:
+      v.PRIVATIC_CONFERENCE_SPEECH_MODEL || v.PRIVATIC_TALK_SPEECH_MODEL,
+    conferenceTextModel:
+      v.PRIVATIC_CONFERENCE_TEXT_MODEL || v.PRIVATIC_TALK_TEXT_MODEL,
   };
 }
 

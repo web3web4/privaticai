@@ -18,6 +18,7 @@
  */
 import type { SpokenLanguage } from '../types.js';
 import { inputScript, normalizeForSpeech } from '../vision/prompts.js';
+import type { CheckRule } from './stages.js';
 
 /**
  * How much longer than the input a translation may be.
@@ -73,24 +74,58 @@ const SCRIPT: Record<'arabic' | 'latin', RegExp> = {
 const LETTER = /\p{L}/gu;
 
 /**
- * The instruction for one direction of a conversation.
+ * The built-in instruction for a translation, with the two language names open.
  *
  * It names the two languages, forbids answering, and forbids adding anything. A
  * small model asked to translate a question will answer it; the sentence the other
  * person needs is the question, so that reflex has to be closed off in words.
+ *
+ * `{{from}}` and `{{to}}` are the only parts a person may want to change, and they
+ * are the only two the code puts back: a saved prompt that drops them still gets
+ * the two languages it is supposed to work between.
+ */
+export const TRANSLATE_SYSTEM_DEFAULT = [
+  'You translate one spoken sentence from {{from}} to {{to}}.',
+  'Rules:',
+  '- Say exactly what the input says. Do not answer it, do not react to it, do not add anything.',
+  '- Keep names, numbers, places and the order of the words.',
+  '- If you cannot translate it, write the input again unchanged.',
+  '- Output only the translated sentence. No preface, no quotes, no second sentence, no explanation.',
+].join('\n');
+
+/**
+ * The instruction for one direction of a conversation.
+ *
+ * `override` is what a person typed in place of the built-in rules. Every
+ * language is named — the one it arrives in, the one the answer has to be written
+ * in, or both — because a prompt that names neither cannot be checked, and
+ * `checkTranslation` refuses an answer that is not written in the target language.
  */
 export function translateSystem(
   from: SpokenLanguage,
   to: SpokenLanguage,
+  override?: string,
 ): string {
-  return [
-    `You translate one spoken sentence from ${LANGUAGE_NAMES[from]} to ${LANGUAGE_NAMES[to]}.`,
-    'Rules:',
-    '- Say exactly what the input says. Do not answer it, do not react to it, do not add anything.',
-    '- Keep names, numbers, places and the order of the words.',
-    '- If you cannot translate it, write the input again unchanged.',
-    '- Output only the translated sentence. No preface, no quotes, no second sentence, no explanation.',
-  ].join('\n');
+  const template = override?.trim() || TRANSLATE_SYSTEM_DEFAULT;
+  return fillLanguageNames(template, LANGUAGE_NAMES[from], LANGUAGE_NAMES[to]);
+}
+
+/**
+ * Put the two language names back into a prompt.
+ *
+ * A placeholder that is not there is appended rather than ignored: without the
+ * target name the model has to guess which language the sentence comes back in.
+ */
+export function fillLanguageNames(
+  template: string,
+  from: string,
+  to: string,
+): string {
+  const filled = template.replaceAll('{{from}}', from).replaceAll('{{to}}', to);
+  if (template.includes('{{from}}') || template.includes('{{to}}')) {
+    return filled;
+  }
+  return `${filled}\nTranslate from ${from} into ${to}.`;
 }
 
 /** The names a model needs: its own vocabulary, not a code it has to infer. */
@@ -107,6 +142,12 @@ export interface Translation {
   text: string | null;
   /** Why there is no text. */
   outcome: 'ok' | 'none' | 'language-mismatch' | 'too-much';
+  /**
+   * Which rule refused it, in words, when one did. `outcome` says what happened
+   * to the turn; this says why, which is what a person can act on. Absent on an
+   * answer that passed.
+   */
+  rule?: CheckRule;
   /** The model's answer as it arrived, for the record. */
   raw: string;
 }
@@ -128,10 +169,17 @@ export function checkTranslation(
   const raw = answer;
   const text = normalizeForSpeech(answer.replace(LABEL_PREFIX, ''), to);
   // An ellipsis, a dash, a stray bracket: nothing a voice could say.
-  if (!text || !letters(text)) return { text: null, outcome: 'none', raw };
-  if (refuses(text)) return { text: null, outcome: 'none', raw };
+  if (!text || !letters(text))
+    return { text: null, outcome: 'none', rule: 'nothing-to-say', raw };
+  if (refuses(text))
+    return { text: null, outcome: 'none', rule: 'refused', raw };
   if (keepsSourceLetters(text, from, to)) {
-    return { text: null, outcome: 'language-mismatch', raw };
+    return {
+      text: null,
+      outcome: 'language-mismatch',
+      rule: 'source-letters',
+      raw,
+    };
   }
   // Nothing to compare against — a typed fragment with no letters, say. Whatever
   // came back is the only thing there is to show.
@@ -139,7 +187,7 @@ export function checkTranslation(
   if (wanted >= MIN_ANSWER_LETTERS) {
     const got = letters(text).length;
     if (got > wanted * MAX_ANSWER_RATIO)
-      return { text: null, outcome: 'too-much', raw };
+      return { text: null, outcome: 'too-much', rule: 'too-much', raw };
     // The same letters in the same order is the model's own way of saying it gave
     // up. A person who dictated in the other language's script is unaffected: this
     // only fires when the two languages are written the same way.
@@ -148,7 +196,7 @@ export function checkTranslation(
       got >= wanted * 0.8 &&
       folded(source) === folded(text)
     ) {
-      return { text: null, outcome: 'none', raw };
+      return { text: null, outcome: 'none', rule: 'unchanged', raw };
     }
   }
   return { text, outcome: 'ok', raw };

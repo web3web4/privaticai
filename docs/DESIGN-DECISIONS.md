@@ -559,8 +559,9 @@ calling `speechSupported()` during render caused a React hydration mismatch
 effect — the same mismatch, from a nav row that a runtime answer removed, is what
 D40 keeps out of the shell; and browsers refuse to speak before a user gesture, so the server default
 (D22) is applied as a _preference_, not as an autoplay. The hazard interrupt of
-D10 has no browser equivalent — a warning waits for the current utterance to
-finish.
+D10 works in the browser too: `speak()` calls
+`speechSynthesis.cancel()` for a `high` priority sentence, so a warning cuts off
+the current utterance.
 
 ---
 
@@ -1045,9 +1046,9 @@ never touches disk. `PRIVATIC_HISTORY_DB` is the location of the record: a path 
 a fact about the machine, and a stored one would let yesterday's setup erase or
 hide today's file on a different machine.
 
-**Clearing is two buttons.** `--settings-clear` / **Reset stored settings**
-forgets the setup; `--history-clear` / **Erase record** erases the record. They
-share a directory and nothing else, and one must never imply the other.
+**Clearing is two buttons.** `--settings-clear` / **Reset to server defaults**
+forgets the setup; `--history-clear` / **Delete the record** erases the record.
+They share a directory and nothing else, and one must never imply the other.
 
 **Consequences.** `PRIVATIC_SETTINGS=0` (or `PRIVATIC_SETTINGS_DB=off`) skips the
 file entirely — no read, no write — which is the escape hatch for a scripted run,
@@ -1325,7 +1326,7 @@ twenty codes were read off the device and are the map in `docs/RING-MAP.md`.
 the buttons that do parse on **/ring** while the terminal refuses the whole file
 (`docs/RING-MAP.md` → **Change the map**).
 
-## D40. The web host is an app of eight pages, each owning its own settings
+## D40. The web host is an app of pages, each owning its own settings
 
 **Context.** The web host grew as one HUD page plus a `/settings` page that held
 everything changeable, with the record on a third route. A person who wanted to
@@ -1336,8 +1337,9 @@ made the same problem visible — the run state (running, muted, recording) was
 readable only inside the caption area, and the configuration sat behind a
 collapse.
 
-**Decision.** Split the host by question, not by storage. Eight routes — `/`
-Live, `/modes`, `/talk`, `/voice`, `/record`, `/ring`, `/setup`, `/diagnostics` —
+**Decision.** Split the host by question, not by storage. One route per
+question, in rail order — `/` Live, then `/modes`, `/talk`, `/translate`,
+`/conference`, `/ring`, then `/voice`, `/record`, `/setup`, `/diagnostics` —
 each carrying the settings for what it shows. A setting appears in exactly one
 place: `settings-cards.tsx` holds one card per setting, and the board that owns
 the feature imports it. `/settings` and `/history` are gone rather than aliased,
@@ -1353,7 +1355,14 @@ about one stored row rather than a control.
   shell would force the status bar and the rail to be server components with no
   live values. `shell.test.ts` checks every board renders the shell and that the
   notice list appears exactly once per page.
-- **One table names the sections.** `nav.ts` holds the eight entries with their
+- **Two pages, one conversation.** `/talk` and `/translate` are the same
+  conversation in two shapes: the desk page and the page a person holds at arm's
+  length. They share the server's one `Conversation`, the pair, and the exchange
+  card, and neither duplicates a setting the other owns — the pair and the switch
+  stay on `/talk`, the phone page links there instead. `/translate` may change
+  what a shared component does (the card can lead with the far speaker) but not
+  what any of it means.
+- **One table names the sections.** `nav.ts` holds the entries with their
   rail label and their subtitle; the rail, each `<h1>` and each page's `metadata`
   come from it, the same way `MODES` feeds the mode picker (`packages/core`). A
   section can be tied to a feature the server closes (`needs: 'talk'`), and the
@@ -1370,6 +1379,24 @@ about one stored row rather than a control.
   turns the SSE state into the pills in a fixed order, each with the tone it
   carries. It reads `stats.runtime`, never `settings` — see D36 — so it shows the
   running value rather than the startup value.
+- **A chip that reports a setting links to the page that owns it.** "One setting,
+  one place" and "I cannot find the control" are both true at once: the value is
+  on the bar, the control is on `/setup` or `/voice`, and nothing joined them.
+  Each setting chip (`source`, `model`, `language`, `mode`, `pace`, `record`,
+  `ring`) therefore carries its owner's route in `StatusItem.href`, and the bar
+  renders it as a link — marked `aria-disabled` on the page that owns it, where
+  it is still the truth about the value but no way to travel. Chips that report a
+  fact rather than a setting (the engine, the answer time, the counters, this
+  tab's mute switch, the link) carry no address. The bar is the one element on
+  screen everywhere, so this is what keeps every setting one tap from anywhere
+  without duplicating a control onto `/`.
+- **Each rail group answers one question.** `now` is what is on the screen,
+  `doing` is an activity you take through, `this machine` is how this box and
+  this browser are set. The question, not the label, decides a page: `/voice`
+  reads like an activity but changes this browser's voices, language and
+  vowelling model, so it sits with the other per-machine settings. The groups are
+  a place to find a page and nothing else — no route, no setting and no test
+  depends on which group a page is in.
 - **One live region per page.** The notice list belongs to the shell, so a failure
   announced on `/setup` is announced the same way on every page and a board cannot
   accidentally add a second `aria-live` region.
@@ -1479,7 +1506,10 @@ clients, the vowelling pass and the record, and nothing else, which is what lets
 `/talk` fail without touching an analysis. The engine is unchanged, so every
 existing test still describes the same engine. The cost is a second settings
 group, a second event, and a second host-side recorder; a terminal that wants the
-same feature needs a microphone, which it does not have yet.
+same feature needs a microphone, which it does not have yet. A phone browser opens
+a microphone only over a secure origin, and the host deliberately binds loopback
+with no origin of its own (D25), so `/translate` is the page a phone can use today;
+the microphone on that page needs the HTTPS the deploy plan Phase 4 delivers.
 
 ---
 
@@ -1639,3 +1669,190 @@ first press asks for it, and a browser that cannot record is a state the page ha
 to say out loud rather than a button that does nothing. The cost is that the
 feature is the web host's: the terminal has the same core module and no recorder,
 so a ring press there explains that it needs a browser.
+
+---
+
+## D47. A continuous session is a module beside the engine, not another mode
+
+**Context.** A conference talk looks like an assist mode from a distance: it runs
+on its own, without a press per sentence. It is not one. A mode answers one
+question about one picture and replaces the previous answer; a session has no
+picture, no question, and no "latest" — it has an ordered list per language that
+several people are reading at once. `Conversation` looked like the other candidate:
+it already hears audio and answers in another language. But a conference has no
+"other person", no press, and no single exchange to show, and `ConversationTurn`
+carries one source and one answer, where a segment has one source and N answers.
+
+**Decision.** `ContinuousSession` in `packages/core/src/conversation/session.ts`,
+beside `Conversation`, sharing its modules and none of its class. It is not added
+to `MODES`, the prompt table, the tab cycle, the mode picker or the ring.
+
+- Segments are processed one at a time, in the order the room said them, and the
+  channels of one segment are answered in parallel. Two transcriptions against one
+  local model do not finish sooner; they finish later and out of order. Parallel
+  channels keep the wait at the slowest channel rather than the sum of them.
+- The backlog is bounded. When the models fall behind the room, whole segments are
+  refused, and a refusal is announced as a gap on every channel, with the segment
+  range it covers — a hole the reader can see beats a silent hole.
+- A running session does not make a press of Talk come back `busy`. The two share
+  the models and the Ollama connection, not a lifecycle; `packages/core/test/session.test.ts`
+  locks that.
+- It reuses the stage _names_ of the turn path (D37) but runs a short fixed order
+  under its own budget, because a session has a backlog rather than one press's
+  deadline. That is a deviation from the stage table, and it is written here rather
+  than hidden behind a copied table.
+- Core still never speaks. The session emits captions; a host decides whether a
+  browser reads one.
+
+**Consequences.** Two modules can produce sentences in another language, so the
+accessibility rules that keep an unverified answer out of speech have to be applied
+by both, and are: the session calls the same `checkRewrite()` and the same script
+checks as a turn. The cost is a second lifecycle in core and a third event family
+over SSE; the gain is that the twelve readers of `ConversationTurn` and the tested
+turn path did not change at all.
+
+---
+
+## D48. The room is cut into bounded batches, not streamed
+
+**Context.** Real-time captions suggest a streaming recogniser. This stack has one
+speech call per whole recording (D45), and a caption is a whole sentence either
+way: a streaming engine would be a new dependency, a new failure mode and a new
+set of partial results to render, and it would not change what a listener reads.
+
+**Decision.** `SpeechSegmenter` in `packages/core/src/audio/segment.ts` bounds a
+raw 16 kHz mono PCM stream into utterance-sized pieces, and the session runs the
+existing pipeline once per piece.
+
+- It starts a segment when the level rises above a floor, keeps a four-second
+  lead-in so the first syllable survives, ends it after a silence gap, and
+  force-cuts anything longer than its ceiling. The defaults are the ones the
+  browser recorder already uses for one press, so a sentence is cut the way a
+  press cuts it.
+- It is pure: it takes samples and a clock, returns whole segments, and holds no
+  timer, no I/O and no model. `flush()` ends the last segment when a session stops.
+- A segment that carried no real speech is discarded by the length of the speech
+  inside it, not by the length of the buffer — a buffer always carries its
+  lead-in, and a knock would otherwise become a four-second "sentence".
+- Silence is normal at a conference. A quiet segment is reported as `nothing said`,
+  not as a failure; only a timeout or a model error is a fault.
+
+**Consequences.** Latency is one sentence plus one pipeline pass, and the page says
+so by showing the last part of the room and how long it took. A person who speaks
+without pausing is cut at the ceiling, and the caption says it was cut by the time
+limit rather than pretending the sentence ended there.
+
+---
+
+## D49. A dialect is a declared rewrite, never a detected language
+
+**Context.** "Turn Egyptian Arabic into Standard Arabic" looks like a translation
+pair and is not: the two are the same script and mostly the same vocabulary to a
+small model, which answers with the source text, an apology, or an Arabic-flavoured
+sentence of its own invention. No model call tells Egyptian from Standard Arabic
+reliably, and the script check that protects every other answer settles this case
+wrong without noticing.
+
+**Decision.** A **variety** (`packages/core/src/conversation/variety.ts`) names a
+language the model writes and speaks in, plus the standard variety it rewrites
+into. The room's variety is declared by the person presenting, exactly as they
+declare the languages of a conversation. The declaration does two things, and only
+two: it is the `language` the transcription is asked for, and it selects the
+rewrite rule. Nothing else is inferred, and nothing is detected.
+
+- The transcription is asked for the room's variety by name. Without that hint the
+  recogniser answers a dialect in the standard form it was trained to prefer, and
+  the dialect is gone before any rule could see it — so the column that holds the
+  words as heard is only a dialect column because the speech model was told to
+  expect one.
+- The **source** channel keeps those words exactly as heard and makes no model
+  call; a dialect therefore stays visible in its own column. The standardised
+  sentence is a **channel of its own** (`ar!`), not a replacement of the room's
+  words. For a dialect of the same language that channel costs nothing: the rewrite
+  that a translation would have needed has already run for it.
+- The rewrite runs once per segment, not once per channel: two Arabic channels
+  share one standardised sentence.
+- The answer is validated before it is shown or spoken (`checkRewrite()`): an
+  unchanged answer is accepted and marked unchanged, a refusal is refused, an
+  answer in the wrong script is refused, an answer far longer than the source is
+  refused. A refused rewrite falls back to the words as heard with the rule that
+  refused it printed next to them — and it is never read aloud, because a caption
+  nobody translated must not be spoken as if somebody had (D3, D38).
+- The rule is text the presenter can edit on `/conference`, in the same card shape
+  as the translation rules on `/setup`, and empty text hands it back to the one
+  this build ships with. Dialect rewriting is a wording problem, so the wording is
+  where the tuning happens; a refused answer still prints the rule that refused it.
+- The list is data, not branches: `en`, `de`, `tr`, `ar` (Modern Standard Arabic)
+  and `ar-eg` (Egyptian Arabic, standard `ar`). A new pair is a table entry.
+
+**Consequences.** One more control on the page, in exchange for a caption that is
+never produced from a silent guess. The gate is a design, not a measured accuracy
+figure: scoring the rewrite needs a corpus and a fluent reader, which is follow-on
+work named in the card that built this. Because the heard words survive in their own
+column, a bad rule is visible and fixable on the page instead of being the only
+record of what was said.
+
+---
+
+## D50. What a listener follows, and whether it speaks, belongs to the browser
+
+**Context.** One session is read by several people at once — a row of phones in one
+room, each wanting a different language, most of them wanting silence. The settings
+database is one shared file, and a row in it would let one listener change what
+every other listener reads and hears. The ring made the same argument for its own
+choice (D39).
+
+**Decision.** The followed channel and the speak switch live in this browser's
+`localStorage` (`components/conference-settings.ts`), not in the stored settings.
+The server keeps what is genuinely shared: whether the feature is open, the room's
+variety, and which channels exist.
+
+- The server's speech default reaches a browser that has never chosen, once. From
+  the moment the person there touches the switch, the local choice wins — over the
+  server, and after a reconnect. Hence `hasStoredConference()`.
+- A channel id that this session does not offer is kept, not repaired. A phone that
+  followed a language yesterday must not be switched to a language nobody chose for
+  it today; the picker shows the stored id as one that matches nothing.
+- A caption is spoken only when it belongs to the channel this browser follows, on
+  a browser that asked for speech, and only when it is the channel's own answer.
+  The words-as-heard fallback of a refused translation stay on the screen, where
+  their reason is printed.
+- The voice is chosen from the caption's own variety, never from the language pinned
+  on `/voice` — one session shows several languages at once, as a turn does (D46).
+
+**Consequences.** Follow and speech are per tab and per device, which is the
+product's intent, and they do not follow a person to another browser. The change
+must be noticed inside the tab that wrote it, so the module tells its own readers
+as well as listening for `storage`.
+
+## D51. The room is sent from a background tab, and a stall is reported rather than survived
+
+**Context.** The capture hook used to release the microphone the moment its tab was
+hidden, because a browser throttles a background tab and audio that arrives in
+bursts reads as a translator that has stopped listening. That guard cancelled the
+feature: the only way to put one language on a second screen is a link that opens a
+tab, which hides the tab holding the microphone. The press that asks for a caption
+on a second display stopped the captions on every display, in every language,
+because one microphone feeds them all.
+
+**Decision.** Visibility is not a reason to stop sending the room. What is a reason
+is audio that has actually stopped, so the hook watches for that instead.
+
+- A capture that has handed over no samples for three seconds is _stalled_. The
+  microphone stays open, `context.resume()` is asked for the clock back on a
+  cooldown while it stays quiet, and the page says so. A stall is not a stopped
+  capture and is never shown as one.
+- The warning is raised once per stall and cleared by returning audio, so a browser
+  that throttled briefly and recovered leaves nothing behind on the page. The rule
+  is `components/room-audio-stall.ts`, pure and apart from the DOM for that reason.
+- The one thing that still ends a capture quietly is the server refusing the audio:
+  a session that stopped has nowhere to put the samples (the existing rule).
+- `use-talk.ts` keeps releasing its microphone on page hide. A conversation is one
+  recording that waits for an answer; a half-sent recording is worse than none, and
+  no second screen is involved.
+
+**Consequences.** A presenter who opens a full-screen language and leaves the
+presenter tab in the background may see the stall note if their browser suspends
+the audio clock — and the note tells them to bring the tab forward, which always
+works. The alternative, stopping the room, could not be acted on at all: it looked
+like a working page that had simply run out of things to say.

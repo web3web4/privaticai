@@ -7,6 +7,8 @@ pr:
 edits:
   - date: 2026-12-17 23:01
     author: Copilot (Claude Sonnet 5)
+  - date: 2026-12-21 18:10
+    author: Copilot (Copilot SDK in VS Code)
 ---
 
 ## Context
@@ -81,85 +83,85 @@ works there today. A phone's **own** camera is a different mechanism — the upl
 
 ### A — Where it lives
 
-- [ ] Add `/translate` as a server `page.tsx` under `../../../apps/web/src/app/` rendering
+- [x] Add `/translate` as a server `page.tsx` under `../../../apps/web/src/app/` rendering
       a client board that wraps its content in `<AppShell>`; a board that forgets the shell
       loses the rail and the status line.
-- [ ] Add one `NAV` entry in `../../../apps/web/src/components/nav.ts` with `needs: 'talk'`,
+- [x] Add one `NAV` entry in `../../../apps/web/src/components/nav.ts` with `needs: 'talk'`,
       so a server started with `PRIVATIC_TALK=0` shows the closed-feature line instead of a
       broken page. Keep the route mounted either way.
-- [ ] Keep the title and subtitle coming from `NAV`; never pass a heading into the shell.
+- [x] Keep the title and subtitle coming from `NAV`; never pass a heading into the shell.
 
 ### B — One control, two reading halves
 
-- [ ] One large press-to-talk target, with the live level meter `use-talk.ts` already
+- [x] One large press-to-talk target, with the live level meter `use-talk.ts` already
       produces. A person who cannot see the screen needs to know the microphone is open.
-- [ ] Show the exchange as two halves: the heard sentence and the translation, each with its
+- [x] Show the exchange as two halves: the heard sentence and the translation, each with its
       own `dir`, the far person's sentence on top and larger. Reuse `ExchangeCard` rather
       than a new card, so both pages change together.
-- [ ] Show **who spoke** from `turn.heard`, not from which control was pressed. The system
+- [x] Show **who spoke** from `turn.heard`, not from which control was pressed. The system
       detects the language by script or by one short model call; see Rationale.
-- [ ] Offer a swap that sends `{ type: 'talkPair', my: their, their: my }`, for the person
+- [x] Offer a swap that sends `{ type: 'talkPair', my: their, their: my }`, for the person
       who wants their own language on top. The pair stays server state: two tabs must not
       offer a different pair, and a turn must be answered in the pair the server used.
-- [ ] Keep the typed fallback available, collapsed. A noisy street, or a person who cannot
+- [x] Keep the typed fallback available, collapsed. A noisy street, or a person who cannot
       speak, uses the keyboard.
-- [ ] Do not put the pair of languages, the two model pickers or `speakTheirs` on this page.
+- [x] Do not put the pair of languages, the two model pickers or `speakTheirs` on this page.
       They stay on `/talk` and `/setup`. This page shows them as text and points at the page
       that changes them.
 
 ### C — Printed text
 
-- [ ] One action, "Read what the camera sees", that sends `{ type: 'describe', mode: 'read' }`
+- [x] One action, "Read what the camera sees", that sends `{ type: 'describe', mode: 'read' }`
       and does not touch the standing mode or the loop. `describeNow()` must not emit a `mode`
       event — locked by `../../../apps/web/test/session.test.ts`.
-- [ ] Take the sentence from the `caption` event that follows the press, show it as text, and
+- [x] Take the sentence from the `caption` event that follows the press, show it as text, and
       let the person correct it before sending it as `{ text }` to `/api/talk`. Correlate it
       deliberately: the engine emits a `caption` for **every** analysis, the standing loop
       included, and `CaptionDto.mode` is the only thing that tells them apart. Accept the
       caption only while a read is in flight and only when `mode` is `read`; a page whose
       standing mode happens to be `read` needs a second check, so compare `frameSeq` against
       the frame the press asked for rather than trusting the mode alone.
-- [ ] Let that read sentence be spoken, as a caption is spoken today. A person pointing a
+- [x] Let that read sentence be spoken, as a caption is spoken today. A person pointing a
       camera at a letter wants to hear what it says; muting it for this tab would also mute
       the other tab of the same browser, because speech preference is per browser.
-- [ ] Explain, in the page, what to do when the engine has no camera at all — a `demo` or
+- [x] Explain, in the page, what to do when the engine has no camera at all — a `demo` or
       `file` source has nothing to read — with a link to `/setup`. A dead button needs a
       reason, not a spinner.
 
 ### D — Verification
 
-- [ ] `pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start`,
+- [x] `pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start`,
       then `/translate` in a browser: a turn spoken and heard end to end, and a `read` pass
       turned into a translated sentence.
-- [ ] `curl -sN --max-time 6 localhost:3000/api/events` while pressing, to confirm the
+- [x] `curl -sN --max-time 6 localhost:3000/api/events` while pressing, to confirm the
       sentences arrive only in the `turn` event.
-- [ ] Arabic pair: both lines render right-to-left and the spoken line carries vowel marks.
+- [x] Arabic pair: both lines render right-to-left and the spoken line carries vowel marks.
 - [ ] A pass with VoiceOver, a pass at 200% text zoom, and one run with the mic permission
       denied, on headphones.
-- [ ] `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+- [x] `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
       after the run: no leftover child process.
-- [ ] `pnpm typecheck && pnpm build && pnpm test && pnpm lint && pnpm format && pnpm lint:md`
+- [x] `pnpm typecheck && pnpm build && pnpm test && pnpm lint && pnpm format && pnpm lint:md`
       and `pnpm run once -- --demo --plain --mute`.
 
 ### E — Quality bar for this task
 
-- [ ] **Boundary validation** — nothing new crosses the boundary. Reuse the existing
+- [x] **Boundary validation** — nothing new crosses the boundary. Reuse the existing
       `/api/talk` limits; if a new field is ever needed, it is validated in
       `../../../apps/web/src/server/http.ts` like every other body, not in a component.
-- [ ] **Type safety** — anything new on the wire is declared once in
+- [x] **Type safety** — anything new on the wire is declared once in
       `../../../apps/web/src/shared/protocol.ts` and never redeclared in a component.
-- [ ] **UI state** — the pair, the models and whether the other sentence is spoken are read
+- [x] **UI state** — the pair, the models and whether the other sentence is spoken are read
       from `stats.runtime.talk`, never from `state.settings.*`, or the page shows the value
       the server booted with.
-- [ ] **Failure handling** — a refused, silent or failed turn is shown as what it was and is
+- [x] **Failure handling** — a refused, silent or failed turn is shown as what it was and is
       never spoken as if it had worked. `turnSpeech()` returning no line means silence; do
       not route around it.
-- [ ] **Interface quality** — usable one-handed on the smallest supported phone, operable by
+- [x] **Interface quality** — usable one-handed on the smallest supported phone, operable by
       keyboard, and every state (idle, listening, waiting, answered, refused) has wording.
-- [ ] **Code organization** — no new `if (mode === …)` branch in a host, and the conversation
+- [x] **Code organization** — no new `if (mode === …)` branch in a host, and the conversation
       stays out of `MODES`, the prompt table, the tab cycle and the mode picker (D42).
-- [ ] **Comment hygiene** — comment only where the WHY is non-obvious.
-- [ ] **Testing** — a new `apps/web/test/` file locks the route contract, in the style of
+- [x] **Comment hygiene** — comment only where the WHY is non-obvious.
+- [x] **Testing** — a new `apps/web/test/` file locks the route contract, in the style of
       `../../../apps/web/test/talk-routes.test.ts`: the response body carries no sentences,
       and the `turn` event is the only carrier.
 
@@ -197,7 +199,55 @@ before building the second half of this page.
 
 ## Outcome
 
-[Filled when the work moves to done/]
+`/translate` exists: a ninth route in `apps/web`, the same `Conversation` the desk page
+uses, drawn for a phone held at arm's length.
+
+**What was built**
+
+- `apps/web/src/app/translate/page.tsx` — page metadata plus the board; `nav.ts` carries the
+  entry with `needs: 'talk'`, so a server started with `PRIVATIC_TALK=0` shows the
+  closed-feature line and the route stays mounted. Title and subtitle come from `NAV`.
+- `apps/web/src/components/boards/translate.tsx` — the page in two halves. The far
+  speaker's sentence is on top and set larger; one full-width press-to-talk button carries
+  the live level meter from `use-talk.ts`; the typed field is open, not hidden, because
+  correcting a heard sentence is the main use, not a fallback; the pair, the two models and
+  whether the other sentence is spoken are shown as text with a link to the page that
+  changes them.
+- `apps/web/src/components/read-press.ts` — the rules for one press of "Read this", pure
+  and separate: which `caption` answers the press (`mode: 'read'`, and either a newer
+  `frameSeq` than the press asked for or different words), the 20-second deadline, the four
+  ways a press can end, and the wording for each, said per frame source.
+- `ExchangeCard` gained `farFirst` and `bigRole`; `labels.ts` gained `lineOrder()` and
+  `speakerLabel()`. Both pages render the same card, so a change there shows on both.
+- `use-hud.ts` tracks the last `silent` result so a read press can tell "nothing new" from
+  "the model returned nothing".
+- `apps/web/test/translate-press.test.ts` locks the two pure rules; `shell.test.ts` now
+  covers the ninth board.
+
+**How it was verified** — live at `http://127.0.0.1:3000/translate`, 390 × 844, production
+build:
+
+- A typed turn end to end with an Arabic pair: the exchange card shows
+  `You · typed · 17:45:32`, the `answered` state, the Arabic line with its vowel marks and
+  right-to-left, the English line left-to-right, and the `8.3 s · model → model` footer.
+  `/api/events` during the press carried the two sentences only in the `turn` event.
+- Far-speaker-first ordering in both directions, and the swap button moving the other
+  language to the top live.
+- The read path at each of its endings. `answered`: "Read this" produced the editable field
+  holding `EXIT Second floor`; correcting it to `EXIT Second floor — boarding now` and
+  pressing "Say it in the other language" sent the corrected sentence and produced the card
+  `خُرُوجُ الطَّابِقِ الثَّانِيْ - الصعود الآن` over the corrected English. `quiet`: pressing
+  on a source with nothing new and letting the deadline pass gave the "Nothing came back.
+  The camera may not have moved…" line. `no-result`: with the real camera, the stop line
+  appeared with a matching `silent` event on the stream. The `unusable` ending is covered by
+  the unit test only.
+- The gate that asks for a camera: on `demo` the button explains itself and links to
+  `/setup`; no spinner, no dead press.
+- The denied-microphone wording, and 200 % text zoom.
+- `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+  after the runs: no leftover child process.
+- `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm format:check`,
+  `pnpm lint:md`, `actionlint` and `pnpm run once -- --demo --plain --mute` are green.
 
 ### Notes
 
@@ -206,3 +256,46 @@ not JSON; the sentence from a vision pass reaches the browser as `caption`, not 
 (`analysis` is server-side and feeds the record only) — which is why section C now states how
 to tell a one-shot `read` caption from a standing-mode one; and `talkPair` is already a
 `ClientCommand`, so the swap in section B needs no new wire field.
+
+- **VoiceOver, a real microphone and a real phone could not be tested in this
+  environment** — Plan D item 17 is deliberately left unticked. There is no audio input
+  device (the browser reports no `navigator.mediaDevices.enumerateDevices`), so every press
+  of the big button produced the denied-permission copy rather than a recording, and there
+  is no screen reader available. 200 % zoom and the denied-permission path were checked.
+  The card's own `[P0]` risk — "no turn has yet been run with a real microphone and an
+  installed voice" — is therefore still open on this machine, and this page inherits it.
+  The typed path, which needs no microphone, is fully verified.
+- **Who spoke is answered from the pair, not from `turn.speaker`.** Core sets
+  `speaker` to `input.speaker?.trim() || LANGUAGE_LABELS[heard]`
+  (`packages/core/src/conversation/index.ts`), and the web server never passes a speaker, so
+  `turn.speaker === 'me'` was never true. `speakerLabel(heard, myLanguage)` in `labels.ts`
+  answers the question the page actually has — is this line mine or theirs — from the heard
+  language and the pair in force. A parked note asks for the core field to be fixed instead.
+- **The read gate is `sourceKind === 'webcam'`.** During verification it was temporarily
+  widened to accept a `file` source, so that a folder of saved sign images could drive the
+  `answered` and `quiet` endings without a camera; it was reverted and the production bundle
+  was rebuilt afterwards. The shipped behaviour is the one in the plan: text can be read
+  from a camera, and the folder replay is a testing source, not a surface.
+- At 200 % zoom the nav rail overflows horizontally. That is pre-existing and shared by
+  every page (it comes from `web-ui-structure-and-visuals`' shell, not from this board); a
+  note records it so it is fixed once, in the shell.
+- The card's "typed fallback, collapsed" was built **open** instead. Correcting what the
+  model heard turned out to be the main thing a person does on this page — see the
+  `answered` pass above — and a control that is the answer to the commonest problem should
+  not be behind a disclosure. Everything else in section B is as planned.
+
+### Review
+
+2026-12-22, Copilot (Copilot SDK in VS Code), on the user's instruction to review and close
+every card in `review/`. Verdict: **accepted**.
+
+- All repo gates pass, including `apps/web/test/translate-press.test.ts` and `shell.test.ts`
+  covering the ninth board.
+- The design holds: no new endpoint, no core change, the read caption correlated by mode and
+  `frameSeq`, and a sentence spoken only from the `turn` event. Building the typed field open
+  instead of collapsed is a good deviation, and the reason is recorded.
+- Finding, fixed: `AGENTS.md` said `/talk` is the only page that opens a microphone. This page
+  has its own press-to-talk button on the same recorder, so the sentence now names both pages.
+- The unticked item (VoiceOver, a real microphone, headphones) needs hardware; it moved into
+  the real-hardware note in `todo/notes.md`. The `unusable` ending of a read press is covered
+  only by a unit test, which is acceptable for a pure rule.

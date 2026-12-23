@@ -194,33 +194,39 @@ ring still carries "next mode" for a worn remote.
 The web server starts from environment variables, because a `next start`
 process has no flag parser:
 
-| Variable                     | Default                            | Meaning                                                   |
-| ---------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| `PRIVATIC_SOURCE`            | `demo`                             | `demo` \| `webcam` \| `file`                              |
-| `PRIVATIC_DEVICE`            | per source                         | webcam index for `webcam`, folder of images for `file`    |
-| `PRIVATIC_MODE`              | `guide`                            | starting assist mode                                      |
-| `PRIVATIC_QUESTION`          | "What is directly in front of me?" | question for `ask` mode                                   |
-| `PRIVATIC_LANGUAGE`          | `en`                               | `en` \| `de` \| `ar` \| `tr`, the opening spoken language |
-| `PRIVATIC_INTERVAL`          | `5`                                | seconds between analyses                                  |
-| `PRIVATIC_HAZARD_EVERY`      | `0`                                | also run a hazard check every Nth analysis (0 = off)      |
-| `PRIVATIC_SPEAK`             | on                                 | `0`/`false`/`no`/`off` starts with browser speech off     |
-| `PRIVATIC_TASHKEEL`          | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass        |
-| `PRIVATIC_TASHKEEL_ENGINE`   | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)  |
-| `PRIVATIC_TASHKEEL_MODEL`    | `qwen3-vl:4b-instruct`             | text model that adds the Arabic short vowels              |
-| `PRIVATIC_TALK`              | on                                 | `0`/`false`/`no`/`off` closes the spoken conversation     |
-| `PRIVATIC_TALK_MY`           | this machine's language            | your side of the exchange (`en` \| `de` \| `ar` \| `tr`)  |
-| `PRIVATIC_TALK_THEIR`        | this machine's language            | the other person's side; the two must differ              |
-| `PRIVATIC_TALK_SPEECH_MODEL` | `gemma4:e4b`                       | model that hears the microphone; it must take audio       |
-| `PRIVATIC_TALK_TEXT_MODEL`   | `gemma4:e4b`                       | model that writes the answer in the other language        |
-| `PRIVATIC_TALK_SPEAK_THEIRS` | on                                 | `0` answers the other person in writing only              |
-| `OLLAMA_URL`                 | `http://127.0.0.1:11434`           | vision server                                             |
-| `OLLAMA_MODEL`               | `qwen3-vl:2b-instruct`             | vision model                                              |
-| `PRIVATIC_TOKEN`             | none                               | Bearer token for a vision server off this machine         |
-| `PRIVATIC_RECORD`            | off                                | keep a SQLite record of every analysed frame              |
-| `PRIVATIC_HISTORY_DB`        | `~/.privatic/history.db`           | record file (`PRIVATIC_RECORD` is what turns it on)       |
-| `PRIVATIC_HISTORY_LIMIT`     | `2000`                             | newest records kept, older ones deleted                   |
-| `PRIVATIC_SETTINGS_DB`       | `~/.privatic/settings.db`          | settings file (`off` disables it)                         |
-| `PRIVATIC_SETTINGS`          | on                                 | `0` starts from the environment and ignores the file      |
+| Variable                           | Default                            | Meaning                                                                                     |
+| ---------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| `PRIVATIC_SOURCE`                  | `demo`                             | `demo` \| `webcam` \| `file`                                                                |
+| `PRIVATIC_DEVICE`                  | per source                         | webcam index for `webcam`, folder of images for `file`                                      |
+| `PRIVATIC_MODE`                    | `guide`                            | starting assist mode                                                                        |
+| `PRIVATIC_QUESTION`                | "What is directly in front of me?" | question for `ask` mode                                                                     |
+| `PRIVATIC_LANGUAGE`                | `en`                               | `en` \| `de` \| `ar` \| `tr`, the opening spoken language                                   |
+| `PRIVATIC_INTERVAL`                | `5`                                | seconds between analyses                                                                    |
+| `PRIVATIC_HAZARD_EVERY`            | `0`                                | also run a hazard check every Nth analysis (0 = off)                                        |
+| `PRIVATIC_SPEAK`                   | on                                 | `0`/`false`/`no`/`off` starts with browser speech off                                       |
+| `PRIVATIC_TASHKEEL`                | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass                                          |
+| `PRIVATIC_TASHKEEL_ENGINE`         | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)                                    |
+| `PRIVATIC_TASHKEEL_MODEL`          | `qwen3-vl:4b-instruct`             | text model that adds the Arabic short vowels                                                |
+| `PRIVATIC_TALK`                    | on                                 | `0`/`false`/`no`/`off` closes the spoken conversation                                       |
+| `PRIVATIC_TALK_MY`                 | this machine's language            | your side of the exchange (`en` \| `de` \| `ar` \| `tr`)                                    |
+| `PRIVATIC_TALK_THEIR`              | this machine's language            | the other person's side; the two must differ                                                |
+| `PRIVATIC_TALK_SPEECH_MODEL`       | `gemma4:e4b`                       | model that hears the microphone; it must take audio                                         |
+| `PRIVATIC_TALK_TEXT_MODEL`         | `gemma4:e4b`                       | model that writes the answer in the other language                                          |
+| `PRIVATIC_TALK_LANGUAGE_MODEL`     | (empty)                            | model that names the language spoken; empty = the answer model                              |
+| `PRIVATIC_TALK_SPEAK_THEIRS`       | on                                 | `0` answers the other person in writing only                                                |
+| `PRIVATIC_CONFERENCE`              | on                                 | `0`/`false`/`no`/`off` closes continuous translation                                        |
+| `PRIVATIC_CONFERENCE_VARIETY`      | this machine's language            | what the room is assumed to speak: `en` \| `de` \| `tr` \| `ar` \| `ar-eg`                  |
+| `PRIVATIC_CONFERENCE_CHANNELS`     | the room's own words               | channels on show, e.g. `ar-eg,ar!,en`; `x` = the words as heard, `x!` = their standard form |
+| `PRIVATIC_CONFERENCE_SPEECH_MODEL` | (empty)                            | model that hears the room; empty = `PRIVATIC_TALK_SPEECH_MODEL`                             |
+| `PRIVATIC_CONFERENCE_TEXT_MODEL`   | (empty)                            | model that rewrites and answers; empty = `PRIVATIC_TALK_TEXT_MODEL`                         |
+| `OLLAMA_URL`                       | `http://127.0.0.1:11434`           | vision server                                                                               |
+| `OLLAMA_MODEL`                     | `qwen3-vl:2b-instruct`             | vision model                                                                                |
+| `PRIVATIC_TOKEN`                   | none                               | Bearer token for a vision server off this machine                                           |
+| `PRIVATIC_RECORD`                  | off                                | keep a SQLite record of every analysed frame                                                |
+| `PRIVATIC_HISTORY_DB`              | `~/.privatic/history.db`           | record file (`PRIVATIC_RECORD` is what turns it on)                                         |
+| `PRIVATIC_HISTORY_LIMIT`           | `2000`                             | newest records kept, older ones deleted                                                     |
+| `PRIVATIC_SETTINGS_DB`             | `~/.privatic/settings.db`          | settings file (`off` disables it)                                                           |
+| `PRIVATIC_SETTINGS`                | on                                 | `0` starts from the environment and ignores the file                                        |
 
 ```bash
 PRIVATIC_SOURCE=webcam PRIVATIC_INTERVAL=3 pnpm web
@@ -245,9 +251,11 @@ Ollama, but only one may hold the camera.
 | `/`            | The live picture, the sentence, your question, the modes as the ring, recent rows |
 | `/modes`       | Every mode where its button is on the ring, its pace, and the repeat rule         |
 | `/talk`        | A spoken sentence, and the same sentence in the other language                    |
+| `/translate`   | The same conversation on a phone: one big button, and text you can fix and speak  |
+| `/conference`  | One room captioned live into several languages at once, one channel per phone     |
+| `/ring`        | Name a ring button by pressing it, the button map, the last keys                  |
 | `/voice`       | Speaking in this browser, the language, its voices, Arabic vowelling              |
 | `/record`      | The record switch and cap, the last picture, the older ones                       |
-| `/ring`        | Name a ring button by pressing it, the button map, the last keys                  |
 | `/setup`       | Frame source and device, model and address, stored settings, token                |
 | `/diagnostics` | Environment health, the counters, the keys, the running configuration             |
 
@@ -260,9 +268,15 @@ the previous source keeps running and the page says why. **/setup** also lists
 the cameras the machine reports and the models Ollama has pulled. The analyse
 interval and the hazard check sit on **/modes** beside the modes they apply to;
 the language, the voice and Arabic vowelling sit on **/voice** beside the
-speech; the two languages, the two models and the conversation switch sit on
-**/talk**; the record switch sits on **/record**. Those are the capabilities the
-CLI configures with flags; nothing in the system is CLI-only.
+speech; the two languages, the conversation switch and the models the turn names
+sit on **/talk**; the record switch sits on **/record**. The status line under the
+nav rail shows the live value of all of these, and each of those values is a
+link to the page that changes it — the value is everywhere, the control is in
+one place. **/translate** is the same
+conversation built for a phone held at arm's length: the screen is split, the
+speaker who is far away gets the top half and the larger text, and a sentence
+you type is answered on the card without touching the microphone. Those are the
+capabilities the CLI configures with flags; nothing in the system is CLI-only.
 
 _/api/sources_ backs the page: the live values, the device list and the model
 list in one response, refreshed whenever a change is applied.
@@ -397,6 +411,86 @@ microphone, the next sends what was heard. In the terminal the same press is
 refused with a reason, because a browser has to hold the microphone.
 [docs/RING-MAP.md](docs/RING-MAP.md) is the whole map.
 
+### One room, several languages
+
+**/conference** is the other audio job: not two people answering each other, but
+one person talking and several people reading. The presenter presses **Start** and
+says what the room speaks; each listener opens the same page on their own phone,
+picks one channel, and reads the room's sentences in it. Speech is per browser and
+off by default — captions are the service, and a row of phones reading aloud in
+one room is noise.
+
+```text
+the presenter's tab ─► its microphone ─► this machine's server ─► model that hears
+                                                        │
+                                    one rewrite, then one answer per channel
+                                                        │
+        each listener's phone ◄── one shared channel per language ◄──┘
+```
+
+Sentences arrive as the room pauses: the audio is cut on silence, one transcription
+is made for the whole cut, and every channel is answered from it. Nothing is
+listened to until someone presses **Start**, and only the tab that pressed it is the
+room's microphone.
+
+A dialect is a **declared** rewrite, never a detected language. Declaring the room
+**Egyptian Arabic** does two things: the transcription is asked for Egyptian, and the
+rewrite rule is chosen. Nothing is guessed.
+
+Two columns come out of that. The room's column keeps the words **exactly as heard**,
+dialect and all, and costs no model call. The **Standard Arabic** column is a channel
+of its own (`ar!`): the session rewrites what it heard into Modern Standard Arabic,
+once per sentence, and every other language is answered from that. So a bad rewrite is
+visible next to the words it came from, and the record still holds what was actually
+said. A rewrite that the model refuses, answers in the wrong script, or answers at an
+impossible length is dropped, and the caption shows the words as heard with the reason
+printed next to it. It is never read out as if it had been translated.
+
+Both rules — the dialect rewrite and the translation — are shown on the page and can
+be edited there, so tuning the wording does not mean editing code. Empty text hands a
+rule back to the one this build ships with. Neither has an environment variable: the
+stored settings file holds them, which is also why **Reset to server defaults** on
+`/setup` returns every rule to its built-in wording.
+
+The captions are a table, not a feed: one row per sentence of the room, first the
+time it was said, then the words as the room said them, then a column for each
+language on show. Each column header says which of the three it is — the words as the
+room said them, those words rewritten, or a translation. Reading a talk in two languages means comparing them, and side by side the
+comparison is one glance. A language still working on a sentence leaves its cell
+empty; a cut the models never captioned takes a row of its own across the whole
+table, saying how much is missing and why.
+
+Each column header carries a **Full screen** link, and that address — say
+`/conference/de!` — is a page of its own: one language, no navigation, nothing
+else on screen. Open it in a second browser on a second screen and the two
+screens show two languages of the same room, with no pairing and no account,
+because every browser already receives every caption. Speech stays one language
+per browser, so the two screens speak their own languages only when each is a
+separate browser. The room's microphone stays on **/conference**: two tabs
+sending the same room would feed the session every sentence twice. Opening the
+full-screen page hides the **/conference** tab behind it, and that alone does not
+stop the room — the tab keeps the microphone and keeps sending. If the browser
+takes the audio away anyway, the page says the room has gone quiet and asks for it
+back; bringing that tab to the front always returns it.
+
+| You want                            | On **/conference**                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| Close the feature in this server    | `PRIVATIC_CONFERENCE=0` — the page explains itself, no tab can start one     |
+| Say what the room speaks            | the room select, before **Start**; a dialect is listed with its standard     |
+| Put a language on show              | the channel checkboxes — **As the room said it**, plus its standard variety  |
+| Follow one channel on a phone       | **Follow a channel**; the choice is kept in that browser only                |
+| Have that channel read aloud        | the **Speak it** switch on the same card                                     |
+| Put one language on a second screen | the **Full screen** link in that column's header, or `/conference/<channel>` |
+| Clear this session's captions       | **Clear the captions** — the record only, never the frames                   |
+| Name the two models                 | `PRIVATIC_CONFERENCE_SPEECH_MODEL` / `PRIVATIC_CONFERENCE_TEXT_MODEL`        |
+
+What the page states as its limits: meeting audio works only when the machine can
+put that audio in front of the capture path (a virtual device, or the room's
+speakers), and a tab must not play out loud the audio it is also recording. Captions
+are as fast as the slowest channel of the slowest cut; when the models fall behind
+the room, whole cuts are dropped and the hole is announced on every channel rather
+than left silent.
+
 ### Assist modes
 
 | Key | Mode       | Answers                                                                                                 | Voice priority |
@@ -474,6 +568,26 @@ PRIVATIC_SETTINGS_DB=/tmp/try.db pnpm web               # a different file
 record only. `PRIVATIC_SETTINGS=0` leaves both files alone and runs on the
 environment, which is the way to test a flag without undoing your setup.
 
+### The public landing page
+
+`apps/site` is the page at `privaticeye.com`. It is not the app: no server, no
+engine, no import from `packages/`, nothing read at request time. It builds to a
+folder of static files.
+
+```bash
+pnpm site                                        # dev server on http://127.0.0.1:3005
+pnpm --filter @web3web4/privatic-site build      # writes apps/site/out
+node tools/site-check.mjs                        # what the publish job checks
+```
+
+`next start` cannot serve an `output: 'export'` build, so the built folder is
+opened with any static server. `tools/site-check.mjs` checks the export the same
+way the deploy job does: one top-level heading, an alternative text and explicit
+dimensions on every picture, and every internal link and CSS asset present on
+disk. External links are reported, not failed on, because a rate-limited host is
+not a broken page. `.github/workflows/site.yml` runs the build and that check and
+publishes `out/` to GitHub Pages; it is deliberately not part of `ci.yml`.
+
 ## 2. Repository layout
 
 ```text
@@ -508,6 +622,10 @@ environment, which is the way to test a flag without undoing your setup.
 │       │                       history.ts, remote.ts + terminal-keys.ts + cue.ts (the ring), ui/
 │       └── test/               vitest suite
 ├── apps/
+│   ├── site/                   @web3web4/privatic-site — public landing page
+│   │   ├── src/app/            page.tsx · layout.tsx · globals.css · icon.svg
+│   │   ├── src/components/     screenshot.tsx
+│   │   └── public/screenshots/ HUD pictures taken over `demo` frames
 │   └── web/                    @web3web4/privatic-web — Next.js host
 │       ├── src/
 │       │   ├── server/         settings, session (engine singleton), http, health, shutdown
@@ -518,11 +636,13 @@ environment, which is the way to test a flag without undoing your setup.
 │       │   │                   settings-cards.tsx + controls.tsx (every control, in context),
 │       │   │                   use-hud + use-history + use-sources + use-talk hooks,
 │       │   │                   use-transcript + exchange-card (the two-language turn),
+│       │   │                   read-press.ts (what one press of "Read this" waits for),
 │       │   │                   history-api.ts,
 │       │   │                   speech.ts (speechSynthesis adapter), labels.ts (display labels),
 │       │   │                   use-remote.ts + remote-keys/panel (the ring), cue.ts
 │       │   ├── instrumentation.ts  Next register() -> installs the SIGTERM/SIGINT hook
-│       │   └── app/            / /modes /talk /voice /record /ring /setup /diagnostics +
+│       │   └── app/            / /modes /talk /translate /ring /voice /record /setup
+│       │                       /diagnostics +
 │       │                       /api/{state,events,frame.jpg,health,command,history,history/[id],
 │       │                       turns,talk}
 │       └── test/               vitest suite
@@ -535,6 +655,8 @@ environment, which is the way to test a flag without undoing your setup.
 apps/web          ──► @web3web4/privatic-core, @web3web4/privatic-history,
                       @web3web4/privatic-settings, @web3web4/privatic-remote
                                              (plus next/react)
+apps/site         ──► (next/react only — never a `packages/` import; the page is
+                      a marketing surface, not a host)
 packages/cli      ──► @web3web4/privatic-core, @web3web4/privatic-history,
                       @web3web4/privatic-settings, @web3web4/privatic-remote
 packages/history  ──► node:sqlite          (0 dependencies; core for types only)
@@ -697,6 +819,7 @@ Root (workspace):
 | `pnpm lint:md`                                                           | markdownlint over every tracked Markdown file                            |
 | `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm check` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …`                                |
 | `pnpm web`                                                               | `next dev` for the web app                                               |
+| `pnpm site`                                                              | `next dev` for the public landing page (`apps/site`)                     |
 | `pnpm clean`                                                             | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
 
 Fast self-test of the pipeline without a camera or speakers — used constantly

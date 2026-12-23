@@ -12,6 +12,8 @@
 import type { ConversationTurn } from '@web3web4/privatic-core/types';
 import {
   clockTime,
+  lineOrder,
+  speakerLabel,
   turnLines,
   turnOutcomeLabel,
   type LanguageDirections,
@@ -21,17 +23,37 @@ import { Pill } from './ui';
 export function ExchangeCard({
   turn,
   directions,
+  myLanguage,
+  farFirst = false,
 }: {
   turn: ConversationTurn;
   directions: LanguageDirections;
+  /** Which language the person reading this page speaks, so "You" means them. */
+  myLanguage?: string;
+  /**
+   * Lead with the sentence in the other person's language rather than the order
+   * they happened, for a page handed across a table. `/talk` keeps the order,
+   * because there it is a transcript.
+   */
+  farFirst?: boolean;
 }) {
-  const lines = turnLines(turn, directions);
+  const lines = lineOrder(turnLines(turn, directions), myLanguage, farFirst);
+  /*
+   * On the page that leads with the other person's sentence, that sentence is
+   * also the one shown larger, whichever of the two lines it is — the page is
+   * held up for the words the reader cannot sound out. Where the order is the
+   * one they happened in, the translation stays the larger line.
+   */
+  const bigRole =
+    farFirst && myLanguage
+      ? (lines.find((line) => line.language !== myLanguage)?.role ?? 'means')
+      : 'means';
 
   return (
-    <article className="rounded-card border border-line bg-bg p-[0.9rem]">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-[0.75rem] text-muted">
+    <article className="rounded-card border border-line bg-bg p-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-micro text-muted">
         <span>
-          {turn.speaker === 'me' ? 'You' : 'They'} ·{' '}
+          {speakerLabel(turn.heard, myLanguage)} ·{' '}
           {turn.via === 'voice' ? 'spoken' : 'typed'} · {clockTime(turn.saidAt)}
         </span>
         <Pill tone={turn.speak ? 'ok' : 'warn'}>
@@ -40,22 +62,20 @@ export function ExchangeCard({
       </div>
 
       {lines.length === 0 ? (
-        <p className="m-0 text-[0.85rem] text-muted">
+        <p className="m-0 text-meta text-muted">
           Nothing to pass on — {turnOutcomeLabel(turn.outcome)}.
         </p>
       ) : (
-        <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        <ol className="stack m-0 list-none gap-2 p-0">
           {lines.map((line) => (
             <li
               key={line.role}
               dir={line.dir}
               className={
-                line.role === 'means'
-                  ? 'text-[1.05rem] font-[600]'
-                  : 'text-[0.9rem]'
+                line.role === bigRole ? 'text-lead font-semibold' : 'text-meta'
               }
             >
-              <span className="mr-2 align-middle rounded-[6px] border border-line px-[0.4em] text-[0.68rem] font-[600] uppercase text-muted">
+              <span className="mr-2 align-middle rounded-chip border border-line px-[0.4em] text-micro font-semibold uppercase text-muted">
                 {line.language}
               </span>
               {line.text}
@@ -64,7 +84,7 @@ export function ExchangeCard({
         </ol>
       )}
 
-      <p className="mt-2 mb-0 text-[0.72rem] text-muted">
+      <p className="mt-2 mb-0 text-micro text-muted">
         {turn.latencyMs < 100
           ? 'under 0.1 s'
           : `${(turn.latencyMs / 1000).toFixed(1)} s`}{' '}

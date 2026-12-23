@@ -8,6 +8,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  channelsForRoom,
+  parseChannel,
   readSettings,
   resolveDevice,
   WEB_SOURCE_KINDS,
@@ -203,6 +205,89 @@ describe('readSettings: the record', () => {
     expect(readSettings({ PRIVATIC_HISTORY_LIMIT: 'often' }).historyLimit).toBe(
       DEFAULT_MAX_ROWS,
     );
+  });
+});
+
+describe('readSettings: the conference room and its channels', () => {
+  const ids = (channels: { id: string }[]) => channels.map((c) => c.id);
+
+  it('starts a room on its own words and nothing else', () => {
+    const s = readSettings({ PRIVATIC_CONFERENCE_VARIETY: 'ar-eg' });
+    expect(s.conferenceVariety).toBe('ar-eg');
+    expect(ids(s.conferenceChannels)).toEqual(['ar-eg']);
+  });
+
+  it('counts a language with no variety entry as an English room', () => {
+    const s = readSettings({ PRIVATIC_LANGUAGE: 'sw' });
+    expect(s.conferenceVariety).toBe('en');
+    expect(ids(s.conferenceChannels)).toEqual(['en']);
+  });
+
+  it('keeps the channels a variable asked for, in order', () => {
+    const s = readSettings({
+      PRIVATIC_CONFERENCE_VARIETY: 'ar-eg',
+      PRIVATIC_CONFERENCE_CHANNELS: 'ar-eg,ar!,en!',
+    });
+    expect(ids(s.conferenceChannels)).toEqual(['ar-eg', 'ar!', 'en!']);
+  });
+
+  it('names a source channel after the room, whichever variety it was written for', () => {
+    // A source channel always carries the room's own words, so a list written
+    // for one room and read back for another would show those words under a
+    // heading that is not true.
+    const s = readSettings({
+      PRIVATIC_CONFERENCE_VARIETY: 'ar-eg',
+      PRIVATIC_CONFERENCE_CHANNELS: 'ar,ar!,en!',
+    });
+    expect(ids(s.conferenceChannels)).toEqual(['ar-eg', 'ar!', 'en!']);
+  });
+
+  it('collapses the source channels that are the same sentence', () => {
+    const s = readSettings({
+      PRIVATIC_CONFERENCE_VARIETY: 'ar-eg',
+      PRIVATIC_CONFERENCE_CHANNELS: 'ar-eg,ar,en!,de!',
+    });
+    expect(ids(s.conferenceChannels)).toEqual(['ar-eg', 'en!', 'de!']);
+  });
+
+  it('leaves the translations of a dialect room alone', () => {
+    // `ar!` in an Egyptian room is its standard form, which is a row people want,
+    // and `de!` is a real translation in any room.
+    const s = readSettings({
+      PRIVATIC_CONFERENCE_VARIETY: 'ar-eg',
+      PRIVATIC_CONFERENCE_CHANNELS: 'ar-eg,ar!,de!',
+    });
+    expect(
+      s.conferenceChannels.filter((c) => c.mode === 'target').map((c) => c.id),
+    ).toEqual(['ar!', 'de!']);
+  });
+});
+
+describe('channelsForRoom', () => {
+  it('touches nothing but the source channels', () => {
+    const channels = ['en', 'de!', 'tr!']
+      .map(parseChannel)
+      .filter((c): c is NonNullable<typeof c> => c !== null);
+    expect(channelsForRoom(channels, 'ar-eg')).toEqual([
+      { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
+      { id: 'de!', variety: 'de', mode: 'target' },
+      { id: 'tr!', variety: 'tr', mode: 'target' },
+    ]);
+  });
+
+  it('returns an empty list untouched, so a caller still sees there is nothing', () => {
+    expect(channelsForRoom([], 'de')).toEqual([]);
+  });
+
+  it('is what an already correct list is, so applying it twice changes nothing', () => {
+    const once = channelsForRoom(
+      [
+        { id: 'ar', variety: 'ar', mode: 'source' },
+        { id: 'ar!', variety: 'ar', mode: 'target' },
+      ],
+      'ar-eg',
+    );
+    expect(channelsForRoom(once, 'ar-eg')).toEqual(once);
   });
 });
 

@@ -82,16 +82,14 @@ export function FrameView({ seq, stats, connected, stored }: Props) {
           />
         ) : null}
       </div>
-      <figcaption className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
-        <span className="text-[0.85rem] font-bold">Last picture processed</span>
-        <span className="font-mono text-[0.8rem] text-muted">{source}</span>
+      <figcaption className="inline-wrap gap-3 border-t border-line px-3 py-2">
+        <span className="text-meta font-bold">Last picture processed</span>
+        <span className="font-mono text-micro text-muted">{source}</span>
         {seq ? (
-          <span className="font-mono text-[0.8rem] text-muted">
-            frame #{seq}
-          </span>
+          <span className="font-mono text-micro text-muted">frame #{seq}</span>
         ) : null}
         {stats?.runtime && stats.runtime.sourceKind !== 'demo' ? (
-          <span className="flex items-center gap-[0.4em] rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.78rem] text-accent">
+          <span className="flex items-center gap-[0.4em] rounded-full border border-current px-[0.6em] py-[0.1em] text-micro text-accent">
             <span
               className="h-[0.45rem] w-[0.45rem] rounded-full bg-current"
               aria-hidden="true"
@@ -100,31 +98,29 @@ export function FrameView({ seq, stats, connected, stored }: Props) {
           </span>
         ) : null}
         {stats?.runtime?.recording ? (
-          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.78rem] text-muted">
+          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-micro text-muted">
             recording
           </span>
         ) : null}
         {stats && !stats.running ? (
-          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.78rem] text-warn">
+          <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-micro text-warn">
             paused
           </span>
         ) : null}
         {stats?.sourceError ? (
           <>
-            <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-[0.78rem] text-error">
+            <span className="rounded-full border border-current px-[0.6em] py-[0.1em] text-micro text-error">
               capture problem
             </span>
             {/* The reason is the whole point of the chip, and a `title` is
                 reachable by neither keyboard nor touch. */}
-            <span className="text-[0.78rem] text-error">
-              {stats.sourceError}
-            </span>
+            <span className="text-micro text-error">{stats.sourceError}</span>
           </>
         ) : null}
         {stored !== null ? (
           <Link
             href="/record"
-            className="ml-auto inline-flex min-h-11 items-center text-[0.9rem] font-bold text-accent underline underline-offset-4"
+            className="ml-auto inline-flex min-h-11 items-center text-meta font-bold text-accent underline underline-offset-4"
           >
             Full record ({stored})
           </Link>

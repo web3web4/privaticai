@@ -8,7 +8,10 @@
  * the live label the moment the engine reports one.
  */
 import type {
+  CaptionOutcome,
   ConversationTurn,
+  SegmentInfo,
+  SessionGap,
   SpokenLanguage,
 } from '@web3web4/privatic-core/types';
 import { SOURCE_PENDING, type StatsDto } from '../shared/protocol';
@@ -108,6 +111,46 @@ export function turnLines(
   return lines;
 }
 
+/**
+ * The two lines of one exchange in the order one page wants them read.
+ *
+ * A page that is handed across a table leads with the sentence in the other
+ * person's language, because that is the sentence the reader came for — which
+ * line that is depends on who spoke, so it is decided by the language each line
+ * is in rather than by the order they happened. Without `myLanguage` the page
+ * does not know which side it is on, so it keeps the order they happened in.
+ */
+export function lineOrder(
+  lines: readonly TurnLine[],
+  myLanguage?: string,
+  farFirst = false,
+): TurnLine[] {
+  const ordered = [...lines];
+  if (!farFirst || !myLanguage) return ordered;
+  return ordered.sort(
+    (a, b) =>
+      Number(a.language === myLanguage) - Number(b.language === myLanguage),
+  );
+}
+
+/**
+ * Who the two people on the page call the person who spoke.
+ *
+ * The turn's `speaker` field cannot answer this: the web server never names a
+ * speaker, and core fills the field with the language that was heard, so a page
+ * comparing it against a name would always answer "the other one". Which side of
+ * the exchange a sentence is on is a fact the page does have — the pair of
+ * languages the server used — so that is what decides it. Without the pair
+ * nothing is claimed.
+ */
+export function speakerLabel(
+  heard: string,
+  myLanguage: string | null | undefined,
+): string {
+  if (!myLanguage) return 'Someone';
+  return heard === myLanguage ? 'You' : 'They';
+}
+
 export type TextDirection = 'rtl' | 'ltr';
 
 /**
@@ -126,6 +169,32 @@ export function languageDirections(
 ): LanguageDirections {
   return new Map(
     choices.map((option) => [option.code, option.rtl ? 'rtl' : 'ltr']),
+  );
+}
+
+/** The variety a channel id names, with or without its `!`. */
+export function varietyOf(id: string): string {
+  return id.endsWith('!') ? id.slice(0, -1) : id;
+}
+
+/**
+ * Which way each variety the server offered is written, keyed by variety id.
+ *
+ * A caption is tagged by its variety, not by its language, and the two are not
+ * the same key: `ar-EG` is a variety whose words are written in Arabic. Looking
+ * a variety id up in the language table silently finds nothing, which leaves the
+ * sentence untagged and a screen reader reads Arabic with an English voice.
+ */
+export function varietyDirections(
+  varieties: readonly { id: string; language: SpokenLanguage }[],
+  choices: readonly { code: SpokenLanguage; rtl: boolean }[],
+): LanguageDirections {
+  const byLanguage = languageDirections(choices);
+  return new Map(
+    varieties.flatMap((variety) => {
+      const dir = byLanguage.get(variety.language);
+      return dir ? [[variety.id, dir] as const] : [];
+    }),
   );
 }
 
@@ -192,4 +261,54 @@ export function fullTime(ms: number): string {
 /** When a row reached speech, or an explicit note that it never did. */
 export function spokenTime(ms: number): string {
   return ms ? fullTime(ms) : 'Not spoken';
+}
+
+/**
+ * How one caption reads beside the sentence it is showing.
+ *
+ * `source-only` is the only one a listener has to notice: the channel's answer was
+ * refused, so what is on the screen is the room's own words and not a translation
+ * of them. Saying that quietly, in two words, is the difference between a listener
+ * who knows and a listener who repeats somebody else's sentence as their own.
+ */
+const CAPTION_OUTCOME_LABEL: Record<string, string> = {
+  ok: 'translated',
+  'source-only': 'the words in the room',
+};
+
+export function captionOutcomeLabel(
+  outcome: CaptionOutcome,
+  mode: 'source' | 'target',
+): string {
+  if (mode === 'source') return 'as heard';
+  return CAPTION_OUTCOME_LABEL[outcome] ?? outcome;
+}
+
+/**
+ * How one segment of the room reads on a page.
+ *
+ * Most segments produce nothing, and most of those did nothing wrong: a cough, a
+ * pause, a page turning. Only the last three are a fault, and they are the reason
+ * the words for them are written to be read by someone who is not at the machine.
+ */
+const SEGMENT_OUTCOME_LABEL: Record<string, string> = {
+  ok: 'heard',
+  quiet: 'nothing said',
+  'no-words': 'no sentence in it',
+  timeout: 'ran out of time',
+  failed: 'model failed',
+};
+
+export function segmentOutcomeLabel(outcome: SegmentInfo['outcome']): string {
+  return SEGMENT_OUTCOME_LABEL[outcome] ?? outcome;
+}
+
+/** Why a stretch of the room will never have captions. */
+const GAP_REASON_LABEL: Record<string, string> = {
+  overflow: 'the models could not keep up with the room',
+  stopped: 'the session ended before they were answered',
+};
+
+export function gapReasonLabel(reason: SessionGap['reason']): string {
+  return GAP_REASON_LABEL[reason] ?? reason;
 }

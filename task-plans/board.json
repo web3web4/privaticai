@@ -1,4 +1,108 @@
 {
+  "2026-12-17-2220-landing-page-site.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-21 11:40",
+        "from": "todo",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 13:34",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 00:10",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot reviewer (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-17-2220-phone-translation-surface.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-21 13:35",
+        "from": "todo",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 18:07",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 00:10",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot reviewer (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-17-2220-translation-pipeline-stages.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-21 18:07",
+        "from": "todo",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 21:29",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 00:10",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot reviewer (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-17-2220-web-ui-structure-and-visuals.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-21 10:06",
+        "from": "todo",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 11:39",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 23:00",
+        "from": "review",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-21 23:58",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 00:10",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot reviewer (Copilot SDK in VS Code)"
+      }
+    ]
+  },
   "2026-12-20-2208-standards-refresh-2026-07-30.md": {
     "priority": "high",
     "owner": "Copilot (Copilot SDK in VS Code)",
@@ -12,6 +116,360 @@
         "at": "2026-12-20 22:10",
         "from": "doing",
         "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 00:10",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot reviewer (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-21-2319-camera-next-command.md": {
+    "priority": "high",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "features"
+      }
+    ]
+  },
+  "2026-12-21-2319-cli-ask-at-runtime.md": {
+    "priority": "high",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "features"
+      }
+    ]
+  },
+  "2026-12-21-2319-cli-spoken-question.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-degenerate-answer-guard.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-hazard-confidence-tiers.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-pause-camera-promise.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-record-raw-model-text.md": {
+    "priority": "low",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-refusal-visible-on-subscribe.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "fixes"
+      }
+    ]
+  },
+  "2026-12-21-2319-ring-press-never-arrives.md": {
+    "priority": "low",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-ring-wording.md": {
+    "priority": "high",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-status-row-load-jump.md": {
+    "priority": "low",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-user-walk-test.md": {
+    "priority": "critical",
+    "blocked": "needs a blind companion — a person, not a machine",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-vision-model-validation.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "fixes"
+      }
+    ]
+  },
+  "2026-12-21-2319-wake-word-activation.md": {
+    "priority": "high",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "features"
+      }
+    ]
+  },
+  "2026-12-21-2319-web-dom-test-lane.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      }
+    ]
+  },
+  "2026-12-21-2319-web-reconnect.md": {
+    "priority": "high",
+    "moves": [
+      {
+        "at": "2026-12-21 23:19",
+        "to": "todo",
+        "by": "strata-unsloth-q8_0"
+      },
+      {
+        "at": "2026-12-22 00:13",
+        "from": "todo",
+        "to": "deferred",
+        "by": "GitHub Copilot",
+        "category": "fixes"
+      }
+    ]
+  },
+  "2026-12-22-0015-continuous-conference-translation.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-22 00:15",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 05:12",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 08:19",
+        "from": "review",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 09:10",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 10:01",
+        "from": "review",
+        "to": "doing",
+        "by": "Copilot"
+      },
+      {
+        "at": "2026-12-22 10:48",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot"
+      },
+      {
+        "at": "2026-12-22 14:36",
+        "from": "review",
+        "to": "doing",
+        "by": "Copilot"
+      },
+      {
+        "at": "2026-12-22 15:37",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot"
+      },
+      {
+        "at": "2026-12-22 18:08",
+        "from": "review",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 18:09",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-22 19:17",
+        "from": "review",
+        "to": "doing",
+        "by": "copilot"
+      },
+      {
+        "at": "2026-12-23 02:27",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-23 03:15",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-22-1008-architecture-doc-line-counts.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-22 10:08",
+        "to": "todo",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-22-1008-ring-device-check.md": {
+    "priority": "high",
+    "blocked": "needs the ring in hand (a person)",
+    "moves": [
+      {
+        "at": "2026-12-22 10:08",
+        "to": "todo",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-22-1008-ring-pad-cell-tests.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-22 10:08",
+        "to": "todo",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-23-0327-rewrite-prompt-two-layers.md": {
+    "owner": "Copilot (Copilot SDK in VS Code)",
+    "moves": [
+      {
+        "at": "2026-12-23 03:27",
+        "to": "doing",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-23 04:11",
+        "from": "doing",
+        "to": "review",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      },
+      {
+        "at": "2026-12-23 04:34",
+        "from": "review",
+        "to": "done",
+        "by": "Copilot (Copilot SDK in VS Code)"
+      }
+    ]
+  },
+  "2026-12-23-0348-live-web-view-of-each-pipeline.md": {
+    "priority": "medium",
+    "moves": [
+      {
+        "at": "2026-12-23 03:48",
+        "to": "todo",
         "by": "Copilot (Copilot SDK in VS Code)"
       }
     ]

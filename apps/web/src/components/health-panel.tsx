@@ -29,11 +29,11 @@ const STATUS_CLASS: Record<HealthDto['items'][number]['status'], string> = {
 export function HealthPanel({ health, onRecheck }: Props) {
   return (
     <section
-      className="rounded-card border border-line bg-panel px-[1.1rem] py-4"
+      className="panel px-panel py-4"
       aria-label="Environment check"
     >
       <header className="mb-2 flex items-center justify-between gap-4">
-        <h2 className="m-0 text-[1rem] font-bold uppercase tracking-[0.06em] text-muted">
+        <h2 className="m-0 text-body font-bold uppercase tracking-label text-muted">
           Environment
         </h2>
         <button
@@ -55,22 +55,24 @@ export function HealthPanel({ health, onRecheck }: Props) {
             Checked {new Date(health.checkedAt).toLocaleTimeString()}
             {health.cached ? ' (cached)' : ''}.
           </p>
-          <ul className="mt-2 mb-0 flex list-none flex-col gap-[0.35rem] p-0">
+          <ul className="stack mt-2 mb-0 list-none gap-1.5 p-0">
             {health.items.map((item, i) => (
               <li
                 key={`${item.group}-${i}`}
-                className="grid grid-cols-[5.5rem_6rem_1fr] items-baseline gap-x-[0.6rem] border-t border-line py-[0.35rem]"
+                className="grid grid-cols-[5.5rem_6rem_minmax(0,1fr)] items-baseline gap-x-2.5 border-t border-line py-1.5"
               >
                 <span
                   className={
-                    'text-[0.78rem] font-bold uppercase tracking-[0.06em] ' +
+                    'text-micro font-bold uppercase tracking-label ' +
                     STATUS_CLASS[item.status]
                   }
                 >
                   {STATUS_LABEL[item.status]}
                 </span>
-                <span className="text-[0.8rem] text-muted">{item.group}</span>
-                <span>
+                <span className="text-micro text-muted">{item.group}</span>
+                {/* A path like /opt/homebrew/bin/ffmpeg is one unbreakable
+                    token to a browser, and it is wider than a phone. */}
+                <span className="break-words">
                   {item.text}
                   {item.hint ? (
                     <span className="text-muted"> — {item.hint}</span>
@@ -80,7 +82,7 @@ export function HealthPanel({ health, onRecheck }: Props) {
             ))}
           </ul>
           {health.notes.length ? (
-            <ul className="mt-2 mb-0 list-disc pl-[1.2rem] text-[0.85rem] text-muted">
+            <ul className="mt-2 mb-0 list-disc pl-5 text-meta text-muted">
               {health.notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}

@@ -1,0 +1,30 @@
+{
+  "name": "@web3web4/privatic-site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Public landing site for PrivaticEye: static export, no server, no package import",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3005",
+    "build": "next build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "clean": "rm -rf .next out .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.10.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  }
+}

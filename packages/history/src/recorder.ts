@@ -1,21 +1,25 @@
 /**
- * SQLite-backed store of analysed frames and spoken conversation turns.
+ * SQLite-backed store of analysed frames, spoken conversation turns and
+ * conference captions.
  *
  * The database is the inspection record for the whole system: the image, the
  * exact input that produced it, and the text that came back, plus one row per
- * turn of a conversation. Nothing here knows about cameras, models or hosts —
- * the caller hands in an {@link AnalysisRecord} or a {@link ConversationTurn} and
- * gets rows back.
+ * turn of a conversation and one per caption of a session. Nothing here knows
+ * about cameras, models or hosts — the caller hands in an {@link AnalysisRecord},
+ * a {@link ConversationTurn} or a {@link CaptionRecord} and gets rows back.
  *
- * The two tables are kept apart on purpose. A frame row carries its image and
- * is trimmed against `maxRows`; a turn row is text only and is trimmed against
- * `maxTurns`, so a long conversation can never evict an analysis.
+ * The three tables are kept apart on purpose. A frame row carries its image and
+ * is trimmed against `maxRows`; a turn row and a caption row are text only and
+ * are trimmed against `maxTurns` and `maxCaptions`, so a long conversation can
+ * never evict an analysis and a lecture can never evict a conversation.
  */
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type {
   AnalysisRecord,
+  CaptionOutcome,
+  CaptionRecord,
   ConversationTurn,
   SpokenLanguage,
   TurnOutcome,
@@ -29,9 +33,15 @@ export interface HistoryOptions {
   maxRows?: number;
   /**
    * Newest turns kept; older ones are deleted on write. Default 2000. It caps
-   * `turns` only — the two tables never trim each other.
+   * `turns` only — the tables never trim each other.
    */
   maxTurns?: number;
+  /**
+   * Newest captions kept; older ones are deleted on write. Default 2000. It
+   * caps `captions` only. A conference produces one caption per segment per
+   * channel, so it grows faster than `turns` — hence its own cap.
+   */
+  maxCaptions?: number;
   /**
    * Turn the original bytes into a small image for display. Injected by the
    * host (core's `encodeWebp`) so this package needs no image library; omit
@@ -75,12 +85,14 @@ export interface HistoryQuery {
   outcome?: string;
 }
 
-/** What the record file holds right now, both tables. */
+/** What the record file holds right now, all three tables. */
 export interface HistoryStats {
   /** Frame analyses. */
   records: number;
   /** Conversation turns. */
   turns: number;
+  /** Conference captions. */
+  captions: number;
   /**
    * Turns by outcome. `refused` is the model answering badly — not a sentence,
    * mixed scripts, a commentary instead of a translation; `failed` is a call
@@ -96,6 +108,18 @@ export interface TurnQuery {
   offset?: number;
   outcome?: TurnOutcome;
   /** Only turns said at or after this time (ms since epoch). */
+  sinceMs?: number;
+}
+
+/** Filter for {@link HistoryStore.listCaptions}. Shaped like {@link TurnQuery}. */
+export interface CaptionQuery {
+  limit?: number;
+  /** Rows to skip — how the list pages backwards. Not a filter, so no `total`. */
+  offset?: number;
+  outcome?: CaptionOutcome;
+  /** Only captions in this channel. */
+  channel?: string;
+  /** Only captions said at or after this time (ms since epoch). */
   sinceMs?: number;
 }
 
@@ -141,6 +165,16 @@ export interface HistoryStore {
   stats(): HistoryStats;
   /** Delete every turn and leave the frames alone. */
   clearTurns(): { ok: boolean; error?: string; removed: number };
+  // The caption methods are the conference record, with the same contract as the
+  // turn methods: synchronous, and safe on a closed store.
+  /** Insert one caption and trim `captions` to `maxCaptions`. */
+  recordCaption(caption: CaptionRecord): boolean;
+  /** Captions newest `said_at` first. `offset` pages, so `total` ignores it. */
+  listCaptions(query?: CaptionQuery): { rows: CaptionRecord[]; total: number };
+  /** Every caption, whatever its outcome. */
+  countCaptions(): number;
+  /** Delete every caption and leave the frames and the turns alone. */
+  clearCaptions(): { ok: boolean; error?: string; removed: number };
   /** Delete every turn and every frame: the one operation that empties the file. */
   clearAll(): boolean;
   close(): void;
@@ -157,6 +191,15 @@ export const DEFAULT_MAX_ROWS = 2000;
  * `turns`, which is the whole reason it is a table of its own.
  */
 export const DEFAULT_MAX_TURNS = 2000;
+
+/**
+ * Default number of captions kept.
+ *
+ * A conference produces one caption per segment per channel, so an hour of talk
+ * with three channels is thousands of rows. Like `turns`, a caption row stores
+ * only text: no audio and no image, which is why it can be capped this high.
+ */
+export const DEFAULT_MAX_CAPTIONS = 2000;
 
 /** Rows returned by `list` when the caller does not ask for a page size. */
 export const DEFAULT_LIST_LIMIT = 50;
@@ -175,8 +218,9 @@ export function defaultHistoryPath(): string {
  * missing.
  *
  * `user_version` is the revision the file is on: 1 is the frame table, 2 adds
- * the conversation turns. Nothing in `records` changes between the two, so an
- * older file needs the new table and no data migration.
+ * the conversation turns, 3 adds the session captions. Nothing in the earlier
+ * tables changes between the three, so an older file needs the new table and no
+ * data migration.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS records (
@@ -216,7 +260,26 @@ CREATE TABLE IF NOT EXISTS turns (
   via              TEXT    NOT NULL DEFAULT 'voice'
 );
 CREATE INDEX IF NOT EXISTS idx_turns_time ON turns (said_at DESC);
-PRAGMA user_version = 2;
+CREATE TABLE IF NOT EXISTS captions (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq              INTEGER NOT NULL,
+  said_at          INTEGER NOT NULL,
+  segment          INTEGER NOT NULL,
+  channel          TEXT    NOT NULL,
+  variety          TEXT    NOT NULL,
+  room_variety     TEXT    NOT NULL,
+  source           TEXT    NOT NULL,
+  text             TEXT    NOT NULL,
+  rewritten        INTEGER NOT NULL DEFAULT 0,
+  outcome          TEXT    NOT NULL,
+  rule             TEXT,
+  latency_ms       INTEGER NOT NULL DEFAULT 0,
+  transcribe_model TEXT    NOT NULL DEFAULT '',
+  translate_model  TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_captions_time ON captions (said_at DESC);
+CREATE INDEX IF NOT EXISTS idx_captions_channel ON captions (channel);
+PRAGMA user_version = 3;
 `;
 
 /**
@@ -331,6 +394,60 @@ function toEntry(row: Record<string, unknown>): HistoryEntry {
 const TURN_COLUMNS = `seq, said_at, speaker, text, translation, heard, answer, latency_ms,
   transcribe_model, translate_model, speak, outcome, via`;
 
+const CAPTION_COLUMNS = `seq, said_at, segment, channel, variety, room_variety, source, text,
+  rewritten, outcome, rule, latency_ms, transcribe_model, translate_model`;
+
+/**
+ * Shared WHERE builder for the rows and the total of `listCaptions`. `limit` and
+ * `offset` page the list and are not filters, so the total they do not see
+ * stays the same from one page to the next.
+ */
+function captionFilters(query: CaptionQuery): {
+  sql: string;
+  params: SqliteValue[];
+} {
+  const where: string[] = [];
+  const params: SqliteValue[] = [];
+  if (query.outcome) {
+    where.push('outcome = ?');
+    params.push(query.outcome);
+  }
+  if (query.channel) {
+    where.push('channel = ?');
+    params.push(query.channel);
+  }
+  // An explicit `undefined` check, not truthiness: `sinceMs: 0` is a filter.
+  if (query.sinceMs !== undefined) {
+    where.push('said_at >= ?');
+    params.push(query.sinceMs);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
+
+/**
+ * `outcome` is a union in `types.ts` and plain text in SQLite. It is cast, not
+ * checked: `recordCaption` is the only writer and it types it.
+ */
+function toCaption(row: Record<string, unknown>): CaptionRecord {
+  const rule = textOrNull(row, 'rule');
+  return {
+    seq: num(row, 'seq'),
+    segment: num(row, 'segment'),
+    saidAt: num(row, 'said_at'),
+    channel: str(row, 'channel'),
+    variety: str(row, 'variety'),
+    roomVariety: str(row, 'room_variety'),
+    source: str(row, 'source'),
+    text: str(row, 'text'),
+    rewritten: num(row, 'rewritten') !== 0,
+    outcome: str(row, 'outcome') as CaptionOutcome,
+    ...(rule === null ? {} : { rule }),
+    latencyMs: num(row, 'latency_ms'),
+    transcribeModel: str(row, 'transcribe_model'),
+    translateModel: str(row, 'translate_model'),
+  };
+}
+
 /**
  * Shared WHERE builder for the rows and the total of `listTurns`. `limit` and
  * `offset` page the list and are not filters, so the total they do not see
@@ -374,10 +491,11 @@ function toTurn(row: Record<string, unknown>): ConversationTurn {
   };
 }
 
-/** Both tables in one read; an empty `turns` table counts as zero of each. */
+/** All three tables in one read; an empty table counts as zero. */
 const STATS_SQL = `
   SELECT
     (SELECT COUNT(*) FROM records) AS records,
+    (SELECT COUNT(*) FROM captions) AS captions,
     COUNT(*) AS turns,
     SUM(outcome = 'ok') AS ok,
     SUM(outcome = 'silent') AS silent,
@@ -390,6 +508,7 @@ class SqliteHistory implements HistoryStore {
   readonly path: string;
   private readonly maxRows: number;
   private readonly maxTurns: number;
+  private readonly maxCaptions: number;
   private readonly encodeDisplay?: (jpeg: Buffer) => Promise<Buffer | null>;
   private readonly db: SqliteDatabase;
   private closed = false;
@@ -400,12 +519,14 @@ class SqliteHistory implements HistoryStore {
     path: string,
     maxRows: number,
     maxTurns: number,
+    maxCaptions: number,
     encodeDisplay: ((jpeg: Buffer) => Promise<Buffer | null>) | undefined,
     db: SqliteDatabase,
   ) {
     this.path = path;
     this.maxRows = maxRows;
     this.maxTurns = maxTurns;
+    this.maxCaptions = maxCaptions;
     this.encodeDisplay = encodeDisplay;
     this.db = db;
   }
@@ -635,11 +756,84 @@ class SqliteHistory implements HistoryStore {
     return row ? num(row, 'n') : 0;
   }
 
+  recordCaption(caption: CaptionRecord): boolean {
+    return this.transact(() => {
+      this.db
+        .prepare(
+          `INSERT INTO captions (seq, said_at, segment, channel, variety, room_variety, source, text,
+             rewritten, outcome, rule, latency_ms, transcribe_model, translate_model)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          caption.seq,
+          caption.saidAt,
+          caption.segment,
+          caption.channel,
+          caption.variety,
+          caption.roomVariety,
+          caption.source,
+          caption.text,
+          caption.rewritten ? 1 : 0,
+          caption.outcome,
+          caption.rule ?? null,
+          caption.latencyMs,
+          caption.transcribeModel,
+          caption.translateModel,
+        );
+      this.db
+        .prepare(
+          `DELETE FROM captions WHERE id NOT IN
+             (SELECT id FROM captions ORDER BY said_at DESC, id DESC LIMIT ?)`,
+        )
+        .run(this.maxCaptions);
+    });
+  }
+
+  listCaptions(query: CaptionQuery = {}): {
+    rows: CaptionRecord[];
+    total: number;
+  } {
+    if (this.closed) return { rows: [], total: 0 };
+    const filter = captionFilters(query);
+    const limit = Math.max(1, Math.min(500, query.limit ?? DEFAULT_LIST_LIMIT));
+    const offset = Math.max(0, query.offset ?? 0);
+    const rows = this.db
+      .prepare(
+        `SELECT ${CAPTION_COLUMNS} FROM captions
+           ${filter.sql}
+           ORDER BY said_at DESC, id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...filter.params, limit, offset)
+      .map(toCaption);
+    const total = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM captions ${filter.sql}`)
+      .get(...filter.params);
+    return { rows, total: total ? num(total, 'n') : 0 };
+  }
+
+  countCaptions(): number {
+    if (this.closed) return 0;
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM captions').get();
+    return row ? num(row, 'n') : 0;
+  }
+
+  clearCaptions(): { ok: boolean; error?: string; removed: number } {
+    if (this.closed) return { ok: false, error: CLOSED, removed: 0 };
+    try {
+      const kept = this.db.prepare('SELECT COUNT(*) AS n FROM captions').get();
+      this.db.exec('DELETE FROM captions');
+      return { ok: true, removed: kept ? num(kept, 'n') : 0 };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message, removed: 0 };
+    }
+  }
+
   stats(): HistoryStats {
     if (this.closed) {
       return {
         records: 0,
         turns: 0,
+        captions: 0,
         turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
       };
     }
@@ -647,6 +841,7 @@ class SqliteHistory implements HistoryStore {
     return {
       records: num(row, 'records'),
       turns: num(row, 'turns'),
+      captions: num(row, 'captions'),
       turnOutcomes: {
         ok: num(row, 'ok'),
         silent: num(row, 'silent'),
@@ -676,6 +871,7 @@ class SqliteHistory implements HistoryStore {
     return this.transact(() => {
       this.db.exec('DELETE FROM records');
       this.db.exec('DELETE FROM turns');
+      this.db.exec('DELETE FROM captions');
     });
   }
 
@@ -711,6 +907,7 @@ export async function openHistory(
       options.path,
       Math.max(1, options.maxRows ?? DEFAULT_MAX_ROWS),
       Math.max(1, options.maxTurns ?? DEFAULT_MAX_TURNS),
+      Math.max(1, options.maxCaptions ?? DEFAULT_MAX_CAPTIONS),
       options.encodeDisplay,
       db,
     ),

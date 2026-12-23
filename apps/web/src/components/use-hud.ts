@@ -12,17 +12,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_ORDER } from '@web3web4/privatic-core/modes';
 import type {
   AssistMode,
+  CaptionRecord,
   ConversationTurn,
+  SegmentInfo,
+  SessionGap,
   SpokenLanguage,
   TashkeelEngine,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 import type {
   CaptionDto,
   ClientCommand,
   DiscardedDto,
+  PromptKind,
   HealthDto,
   ModeDto,
   ServerEvent,
+  SilentDto,
   StateDto,
   StatsDto,
   WebSourceKind,
@@ -33,6 +39,15 @@ import {
   writeStoredConnection,
 } from '../shared/connection';
 import {
+  DEFAULT_CONFERENCE,
+  hasStoredConference,
+  loadConferenceSettings,
+  onConferenceSettingsChanged,
+  saveConferenceSettings,
+  type ConferenceSettings,
+} from './conference-settings';
+import {
+  captionSpeech,
   clearSpeechSettings,
   DEFAULT_SPEECH,
   hasStoredSpeechSettings,
@@ -58,6 +73,18 @@ import type { RemoteRunCommand } from '@web3web4/privatic-remote';
 
 const MAX_NOTICES = 5;
 
+/**
+ * Captions of the continuous session this tab remembers.
+ *
+ * A page shows the last few sentences of a talk; the whole transcript is the
+ * record's job and is answered by `/api/captions`. The cap only stops a tab left
+ * open for a three-hour conference from growing without limit.
+ */
+export const MAX_SESSION_CAPTIONS = 80;
+
+/** Announced holes in the transcript, newest last. */
+const MAX_SESSION_GAPS = 20;
+
 export function useHud() {
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<StateDto | null>(null);
@@ -66,6 +93,12 @@ export function useHud() {
   const [frameSeq, setFrameSeq] = useState<number | null>(null);
   /** Latest "nothing worth saying" result, so the HUD is not mysteriously quiet. */
   const [silent, setSilent] = useState<string | null>(null);
+  /**
+   * The same event as it arrived. The rendered line above tells a person what
+   * happened; a page that pressed the button also needs to know which mode it
+   * was about and why, which is all in this.
+   */
+  const [silentResult, setSilentResult] = useState<SilentDto | null>(null);
   /**
    * The last answer the model wrote in two scripts. Kept after the repair so the
    * leak can be read next to the sentence that replaced it; never spoken.
@@ -79,6 +112,25 @@ export function useHud() {
    * show what was last said, and so a tab opened after the press is not empty.
    */
   const [lastTurn, setLastTurn] = useState<ConversationTurn | null>(null);
+  /**
+   * Captions of the continuous session this tab has seen, oldest first.
+   *
+   * Held here rather than on the conference page because they arrive over the one
+   * connection every page shares, and because a listener who opens a second tab
+   * mid-talk must not wait for the next sentence to see anything.
+   */
+  const [sessionCaptions, setSessionCaptions] = useState<CaptionRecord[]>([]);
+  /** Segments that will never be captioned, newest last. */
+  const [sessionGaps, setSessionGaps] = useState<SessionGap[]>([]);
+  /**
+   * The last segment the server read, whether or not it said anything. This is
+   * what tells a page the room is still being heard: a room that has gone quiet
+   * has to look quiet, not broken.
+   */
+  const [lastSegment, setLastSegment] = useState<SegmentInfo | null>(null);
+  /** What this browser does with the room: the channel it follows, and speech. */
+  const [conference, setConference] =
+    useState<ConferenceSettings>(DEFAULT_CONFERENCE);
   /** Errors and warnings worth showing, newest last. */
   const [notices, setNotices] = useState<string[]>([]);
   const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH);
@@ -126,13 +178,49 @@ export function useHud() {
   speakTheirsRef.current = stats?.runtime.talk.speakTheirs ?? true;
   /** The last sentence handed to the voice, for "say that again". */
   const lastSpokenRef = useRef('');
+  // Which channel this browser follows, and whether it speaks it. Both are read
+  // inside the one SSE handler, which is installed once.
+  const conferenceRef = useRef(conference);
+  conferenceRef.current = conference;
+  // A caption is written in a variety; the voice needs a language, and only the
+  // server's variety table connects the two.
+  const varietiesRef = useRef(state?.varieties ?? []);
+  varietiesRef.current = state?.varieties ?? [];
 
   useEffect(() => {
     setSpeech(loadSpeechSettings());
+    setConference(loadConferenceSettings());
     setVoices(listVoices());
     setBrowserSpeech(speechSupported());
     return onVoicesChanged(() => setVoices(listVoices()));
   }, []);
+
+  // The conference choice is per browser, so a second tab of this page follows
+  // the first rather than showing a channel nobody is reading.
+  useEffect(
+    () =>
+      onConferenceSettingsChanged(() =>
+        setConference(loadConferenceSettings()),
+      ),
+    [],
+  );
+
+  /**
+   * The server's `PRIVATIC_CONFERENCE_SPEAK` is the first-run default only, in
+   * exactly the sense of `speech`: applied once, and never again once this
+   * browser has its own choice. A phone in the room nobody configured gets the
+   * behaviour its operator asked for; the person holding it owns it from then on.
+   */
+  useEffect(() => {
+    const fallback = stats?.runtime.session.speakDefault;
+    if (fallback === undefined || hasStoredConference()) return;
+    setConference((current) => {
+      if (current.speak === fallback) return current;
+      const next = { ...current, speak: fallback };
+      saveConferenceSettings(next);
+      return next;
+    });
+  }, [stats?.runtime.session.speakDefault]);
 
   // A sentence still being read when this page goes away has no caption left to
   // go with it, and the page that arrives starts a voice of its own on top.
@@ -164,6 +252,12 @@ export function useHud() {
           // A page opened after the press still shows what was last said. A turn
           // this tab has already heard is the newer of the two.
           setLastTurn((prev) => prev ?? event.state.lastTurn);
+          // Same for the room: a tab opened in the middle of a talk shows the
+          // sentence the room is on instead of a blank panel. Captions this tab
+          // has already heard are newer than anything in a snapshot.
+          setSessionCaptions((prev) =>
+            prev.length > 0 ? prev : event.state.lastCaptions,
+          );
           // `PRIVATIC_SPEAK` is the default for a browser that has never
           // chosen. After that, the toggle in this page owns the setting.
           if (!serverVoiceApplied.current) {
@@ -180,6 +274,7 @@ export function useHud() {
         case 'caption':
           setCaption(event.caption);
           setSilent(null);
+          setSilentResult(null);
           // A sentence from a later frame is the last word on the refused one; the
           // replacement the repair spoke for that same frame is not.
           setDiscarded((current) =>
@@ -199,6 +294,7 @@ export function useHud() {
           setFrameSeq(event.seq);
           break;
         case 'silent':
+          setSilentResult(event.silent);
           setSilent(
             event.silent.reason === 'no-result'
               ? 'Looked, found nothing worth saying.'
@@ -246,6 +342,59 @@ export function useHud() {
             );
           }
           break;
+        case 'sessionCaption':
+          // One caption of one segment in one channel. Two channels of the same
+          // segment arrive as two events, so the pair is keyed, not merged: a
+          // listener following one language still needs to see that the sentence
+          // they are reading is the same one the room is on.
+          setSessionCaptions((prev) => {
+            const kept = prev.filter(
+              (row) =>
+                !(
+                  row.segment === event.caption.segment &&
+                  row.channel === event.caption.channel
+                ),
+            );
+            return [...kept, event.caption].slice(-MAX_SESSION_CAPTIONS);
+          });
+          {
+            const line = captionSpeech(
+              event.caption,
+              conferenceRef.current,
+              varietiesRef.current,
+            );
+            if (line) {
+              // The saved voice was chosen for the page's own language; a session
+              // answers in another, so this line picks its voice per sentence.
+              speak(
+                line.text,
+                'normal',
+                { ...speechRef.current, voice: '' },
+                line.language,
+              );
+            }
+          }
+          break;
+        case 'sessionSegment':
+          setLastSegment(event.segment);
+          break;
+        case 'sessionGap':
+          setSessionGaps((prev) =>
+            [...prev, event.gap].slice(-MAX_SESSION_GAPS),
+          );
+          break;
+        case 'session':
+          // The full block, not a delta, so a tab that subscribed late or missed
+          // an event is correct after the next one.
+          setStats((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  runtime: { ...prev.runtime, session: event.session },
+                }
+              : prev,
+          );
+          break;
       }
     };
 
@@ -286,6 +435,7 @@ export function useHud() {
   const setMode = useCallback(
     (mode: AssistMode) => {
       setSilent(null);
+      setSilentResult(null);
       void send({ type: 'mode', mode });
     },
     [send],
@@ -294,6 +444,7 @@ export function useHud() {
   const describeNow = useCallback(
     (mode?: AssistMode) => {
       setSilent(null);
+      setSilentResult(null);
       void send(mode ? { type: 'describe', mode } : { type: 'describe' });
     },
     [send],
@@ -304,6 +455,7 @@ export function useHud() {
     (question: string) => {
       if (!question.trim()) return;
       setSilent(null);
+      setSilentResult(null);
       void send({ type: 'mode', mode: 'ask', question });
     },
     [send],
@@ -325,6 +477,71 @@ export function useHud() {
     () => void send({ type: 'health' }),
     [send],
   );
+
+  /**
+   * Start reading a room. The room's variety and the channels go with the press:
+   * a session with no channels has nothing to do, and starting with a channel
+   * list other than the one on the screen is the mistake a control should not be
+   * able to make. The transcript is emptied here so the old talk's captions are
+   * not shown under the new one.
+   */
+  const startSession = useCallback(
+    (variety: VarietyId, channels: string[]) => {
+      if (channels.length === 0) return;
+      setSessionCaptions([]);
+      setSessionGaps([]);
+      setLastSegment(null);
+      void send({ type: 'sessionStart', variety, channels });
+    },
+    [send],
+  );
+
+  const stopSession = useCallback(
+    () => void send({ type: 'sessionStop' }),
+    [send],
+  );
+
+  /** Channels while the room is being read. The room's variety never changes here. */
+  const setSessionChannels = useCallback(
+    (channels: string[]) => {
+      if (channels.length === 0) return;
+      void send({ type: 'sessionChannels', channels });
+    },
+    [send],
+  );
+
+  /** Forgets the stored captions, and this tab's copy of them. */
+  const clearSessionCaptions = useCallback(() => {
+    setSessionCaptions([]);
+    setSessionGaps([]);
+    void send({ type: 'sessionClear' });
+  }, [send]);
+
+  /**
+   * Which channel this browser follows. Empty means every channel, which is what
+   * the presenter wants; a listener picks one. Nothing goes to the server: every
+   * tab already receives every caption, and one person's choice of language is
+   * nobody else's business.
+   */
+  const setConferenceChannel = useCallback((channel: string) => {
+    setConference((current) => {
+      const next = { ...current, channel };
+      saveConferenceSettings(next);
+      return next;
+    });
+  }, []);
+
+  /** Whether this browser reads its channel out loud. */
+  const setConferenceSpeak = useCallback((on: boolean) => {
+    setConference((current) => {
+      const next = { ...current, speak: on };
+      saveConferenceSettings(next);
+      return next;
+    });
+    // Switching off has to be heard as well as seen: a sentence already queued
+    // would otherwise keep talking at a person who asked for quiet.
+    if (!on) stopSpeaking();
+  }, []);
 
   /**
    * Runtime settings the page may change while the server runs.
@@ -421,8 +638,22 @@ export function useHud() {
       void send({ type: 'talkModels', speechModel, textModel }),
     [send],
   );
+  const setTalkLanguageModel = useCallback(
+    (model: string) => void send({ type: 'talkLanguageModel', model }),
+    [send],
+  );
   const setTalkSpeakTheirs = useCallback(
     (on: boolean) => void send({ type: 'talkSpeakTheirs', on }),
+    [send],
+  );
+  /**
+   * Rewrite one rule the models are given; empty text hands it back to the one
+   * this build ships with. The server re-sends the live values, so a rule it
+   * refuses leaves the old text on screen.
+   */
+  const setPrompt = useCallback(
+    (kind: PromptKind, text: string) =>
+      void send({ type: 'prompt', kind, text }),
     [send],
   );
   // The page has already dropped its own list; the last exchange leaves with it,
@@ -703,6 +934,7 @@ export function useHud() {
     state,
     caption,
     silent,
+    silentResult,
     discarded,
     stats,
     // Live settings. `state.settings` is the startup snapshot and never changes.
@@ -753,8 +985,22 @@ export function useHud() {
     setTalk,
     setTalkPair,
     setTalkModels,
+    setTalkLanguageModel,
     setTalkSpeakTheirs,
     clearTurns,
+    /** The room: its captions and holes, and everything the page can change. */
+    sessionCaptions,
+    sessionGaps,
+    lastSegment,
+    startSession,
+    stopSession,
+    setSessionChannels,
+    clearSessionCaptions,
+    setConferenceChannel,
+    setConferenceSpeak,
+    /** This browser's own view of the room: its channel, and whether it speaks. */
+    conference,
+    setPrompt,
     resetStoredSettings,
     setSpeakDefault,
     clearBrowserSettings,

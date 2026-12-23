@@ -18,14 +18,35 @@ import type {
   ConversationTurn,
   SpokenLanguage,
   TashkeelEngine,
-  TurnOutcome,
 } from '../types.js';
 import type { OllamaTextClient } from '../vision/ollama.js';
-import { addTashkeel, TASHKEEL_TIMEOUT_MS } from '../vision/tashkeel.js';
-import { inputScript, normalizeForSpeech } from '../vision/prompts.js';
 import type { OllamaTranscriber } from '../llm/transcribe.js';
-import { detectLanguage } from './language.js';
-import { checkTranslation, translateSystem } from './translate.js';
+import {
+  CHECK_RULES,
+  stageBudgetMs,
+  STAGE_ORDER,
+  TRANSLATE_STAGES,
+  turnDeadlineMs,
+  type TranslateStage,
+} from './stages.js';
+import { STAGE_RUNNERS, type StageOutcome, type TurnState } from './runners.js';
+
+export {
+  CHECK_RULES,
+  STAGE_ORDER,
+  TRANSLATE_STAGES,
+  isTranslateStage,
+  stageBudgetMs,
+  MAX_TURN_MODELS,
+  stageModels,
+  turnModelCount,
+  type CheckRule,
+  type TurnModelNames,
+  type StageFallback,
+  type StageModel,
+  type TranslateStage,
+  type TranslateStageSpec,
+} from './stages.js';
 
 const log = createLogger('conversation');
 
@@ -46,10 +67,24 @@ export interface ConversationSettings {
   transcribeModel: string;
   /** Model that rewrites a sentence in the other language. */
   translateModel: string;
+  /**
+   * Model that names the language a sentence was spoken in. Left out, the
+   * model that answers also names it, so one model carries the whole exchange.
+   * A name here is a second
+   * model to load, so a host that offers it counts what a turn would name.
+   */
+  languageModel?: string;
   /** Model that adds the Arabic vowel marks to an Arabic answer. */
   tashkeelModel: string;
   /** Which vowel engine is tried first for an Arabic answer. */
   tashkeelEngine: TashkeelEngine;
+  /**
+   * Rules for the answer, in place of the built-in ones. A conference session uses
+   * the same text, so one field covers both surfaces and one edit box on the
+   * Setup page is honest about what it changes. The two language names are put
+   * back by `translateSystem`.
+   */
+  translatePrompt?: string;
   /** How long each model call is given. */
   timeoutMs: number;
 }
@@ -79,7 +114,13 @@ export interface SilentTurn {
 /** What went wrong, and where. */
 export interface TurnFailure {
   seq: number;
+  /**
+   * Which half of the exchange broke, in the two words a host already speaks:
+   * listening, or answering. `step` says which stage within it.
+   */
   stage: 'transcribe' | 'translate';
+  /** The stage in the table that failed, so a timeout is not reported as an uncalled stage. */
+  step: TranslateStage;
   heard: SpokenLanguage;
   answer: SpokenLanguage;
   via: 'voice' | 'text';
@@ -170,182 +211,147 @@ export class Conversation extends EventEmitter {
     return this.working;
   }
 
+  /**
+   * One turn: the stages in the table's order, each with the budget and the
+   * fallback its row names. Nothing here knows what a stage does — that is in
+   * `STAGE_RUNNERS` — and nothing here decides what a bad stage is worth: the
+   * row's `fallback` does. So there is no branch on a stage name, and adding a
+   * stage means adding a row and a runner, not editing this loop.
+   */
   private async run(input: TurnInput): Promise<void> {
-    const s = this.opts.settings;
-    const transcriber = this.opts.speech;
-    const writer = this.opts.text;
-    const seq = ++this.seq;
-    const saidAt = Date.now();
+    const settings = this.opts.settings;
+    const [first, second] = settings.languages;
     const started = Date.now();
-    const via: 'voice' | 'text' = input.text !== undefined ? 'text' : 'voice';
-    const [first, second] = s.languages;
-    // Until the language is known, the page's own order is the guess: the first is
-    // the person who opened the page, so most turns are theirs.
-    let heard: SpokenLanguage = first;
-    let answer: SpokenLanguage = second;
-    const fail = (err: Error, stage: TurnFailure['stage']): void => {
-      log.debug(`turn ${seq} failed in ${stage}: ${err.message}`);
-      this.emit('error', err, { seq, stage, heard, answer, via });
+    const turn: TurnState = {
+      seq: ++this.seq,
+      saidAt: started,
+      started,
+      via: input.text !== undefined ? 'text' : 'voice',
+      first,
+      second,
+      // Until a language is known, the page's own order is the guess: the first
+      // is the person who opened the page, so most turns are theirs.
+      heard: first,
+      answer: second,
+      raw: '',
+      said: '',
+      source: '',
+      replied: '',
+      translation: null,
+      outcome: 'ok',
     };
+    /** A press that heard nothing: one event, no speech, no error. */
     const quiet = (latencyMs = Date.now() - started): void => {
       this.emit('silent', {
-        seq,
+        seq: turn.seq,
         reason: 'silent',
-        heard,
-        answer,
+        heard: turn.heard,
+        answer: turn.answer,
         latencyMs,
-        via,
+        via: turn.via,
       });
     };
+    /** A stage that failed: the host is told which half broke and which stage. */
+    const fail = (error: Error, failure: TranslateStage): void => {
+      const ctx: TurnFailure = {
+        seq: turn.seq,
+        stage: TRANSLATE_STAGES[failure].raises,
+        step: failure,
+        heard: turn.heard,
+        answer: turn.answer,
+        via: turn.via,
+      };
+      log.debug(`turn ${ctx.seq} failed in ${ctx.step}: ${error.message}`);
+      this.emit('error', error, ctx);
+    };
 
-    // 1. Words. A recording that says nothing is a silent turn rather than an
-    // error: a cough, a knocked table, a room that stayed quiet.
-    let raw: string;
-    if (input.text !== undefined) {
-      raw = input.text;
-    } else if (input.audio) {
-      if (!transcriber) {
-        fail(
-          new Error(
-            'No speech model is configured, so a recording cannot be read',
+    const deadline = turnDeadlineMs(settings.timeoutMs);
+    for (const step of STAGE_ORDER) {
+      const spec = TRANSLATE_STAGES[step];
+      const budgetMs = stageBudgetMs(
+        step,
+        settings,
+        deadline - (Date.now() - started),
+      );
+      // A stage out of time is not a stage with a short timeout: it is a stage
+      // that is not called, and it ends the turn the same way a missing model
+      // would. Handing a client zero milliseconds would only look like a
+      // failure of the model.
+      let outcome: StageOutcome;
+      if (spec.model !== null && budgetMs === 0) {
+        outcome = {
+          kind: 'failed',
+          error: new Error(
+            `There was no time left to ${spec.label.toLowerCase()}`,
           ),
-          'transcribe',
+        };
+      } else {
+        try {
+          outcome = await STAGE_RUNNERS[step]({
+            budgetMs,
+            settings,
+            speech: this.opts.speech,
+            text: this.opts.text,
+            input,
+            turn,
+          });
+        } catch (e) {
+          outcome = {
+            kind: 'failed',
+            error: e instanceof Error ? e : new Error(String(e)),
+          };
+        }
+      }
+
+      if (outcome.kind === 'ok') continue;
+      if (outcome.kind === 'silent') {
+        quiet(outcome.latencyMs ?? Date.now() - started);
+        return;
+      }
+
+      // What the stage not producing means is the row's, and only the row's.
+      if (spec.fallback === 'silence') {
+        quiet();
+        return;
+      }
+      if (spec.fallback === 'source') continue;
+      if (spec.fallback === 'unsaid') {
+        // The sentence the person said is still worth showing and worth
+        // keeping, so the turn is emitted; only the answer is withheld. Which
+        // rule refused it is named, because that is what a person can act on.
+        this.emit(
+          'status',
+          `The answer was not spoken: ${CHECK_RULES[turn.rule ?? 'nothing-to-say']}.`,
         );
-        return;
+        continue;
       }
-      try {
-        // The hint is the page's own language. A wrong hint costs an accuracy
-        // point and not the turn: the language is settled again below, from what
-        // actually arrived.
-        raw = await transcriber.transcribe(input.audio, first);
-      } catch (e) {
-        fail(e instanceof Error ? e : new Error(String(e)), 'transcribe');
-        return;
-      }
-    } else {
-      quiet(0);
-      return;
-    }
-    // A model listening to a cough or a knocked table answers with nothing, with
-    // punctuation, or with the room written down: `(noise)`. Letters are what a
-    // sentence in either language is made of, and brackets are what a model puts
-    // around a sound — a person does not speak them, and a one-word answer like
-    // «Nothing» is worth translating. Typed words are taken as they stand: a person
-    // who typed «42» means it, and nothing about that needs a model call.
-    const said = raw.trim();
-    if (
-      !said ||
-      ROOM_SOUND.test(said) ||
-      (via === 'voice' && !inputScript(said))
-    ) {
-      quiet();
-      return;
-    }
-    if (!writer) {
-      fail(
-        new Error('No text model is configured, so nothing can be answered'),
-        'translate',
-      );
+      fail(outcome.error ?? new Error(`${spec.label} did not finish`), step);
       return;
     }
 
-    // 2. Which person said it. Decided on the words as they arrived, because the
-    // clean-up below depends on the language: the same letters mean different things,
-    // and an Arabic sentence must keep its vowel marks. A turn with no letters in it
-    // at all — a typed «42» — keeps the page's own order, because that is the only
-    // evidence there is about who meant it.
-    if (inputScript(raw)) {
-      const named = await detectLanguage(
-        said,
-        s.languages,
-        writer,
-        s.translateModel,
-        5_000,
-      );
-      if (!named) {
-        fail(
-          new Error(`Could not tell which language "${trim(said)}" is in`),
-          'translate',
-        );
-        return;
-      }
-      heard = named;
-      answer = heard === first ? second : first;
-    }
-    // The words as the person said them, cleaned for a voice and not otherwise
-    // rewritten: what arrives is already the content, so the caption rule that takes
-    // an opener off the front would take the subject off a sentence.
-    const source = normalizeForSpeech(said, heard);
-    if (!sayable(source)) {
-      quiet();
-      return;
-    }
-
-    // 3. The same sentence for the other person.
-    let translation: string | null = null;
-    let outcome: TurnOutcome = 'ok';
-    try {
-      const said = await writer.textPass({
-        system: translateSystem(heard, answer),
-        prompt: source,
-        model: s.translateModel,
-        timeoutMs: s.timeoutMs,
-      });
-      const checked = checkTranslation(source, said, heard, answer);
-      translation = checked.text;
-      if (checked.outcome !== 'ok') outcome = checked.outcome;
-    } catch (e) {
-      fail(e instanceof Error ? e : new Error(String(e)), 'translate');
-      return;
-    }
-
-    // 4. An Arabic answer is vowelised the same way a caption is, or a voice reads
-    // it with guessed vowels.
-    if (translation && answer === 'ar') {
-      translation = await addTashkeel(
-        translation,
-        writer,
-        s.tashkeelModel,
-        TASHKEEL_TIMEOUT_MS,
-        s.tashkeelEngine,
-      );
-    }
-
-    // Only an answer that passed every check is spoken. A refused one is still a
-    // record of what the person said, so it stays a turn with `speak` false: the page
-    // shows the sentence beside the reason nothing came back, and the turn is not
-    // silently missing from the record.
-    const spoken = outcome === 'ok' && translation !== null;
-    const turn: ConversationTurn = {
-      seq,
-      saidAt,
-      speaker: input.speaker?.trim() || LANGUAGE_LABELS[heard],
-      text: source,
-      translation: spoken ? translation : null,
-      heard,
-      answer,
+    // Only an answer that passed every check is spoken. A refused one is still
+    // a record of what the person said, so it stays a turn with `speak` false:
+    // the page shows the sentence beside the reason nothing came back, and the
+    // turn is not silently missing from the record.
+    const spoken = turn.outcome === 'ok' && turn.translation !== null;
+    const record: ConversationTurn = {
+      seq: turn.seq,
+      saidAt: turn.saidAt,
+      speaker: input.speaker?.trim() || LANGUAGE_LABELS[turn.heard],
+      text: turn.source,
+      translation: spoken ? turn.translation : null,
+      heard: turn.heard,
+      answer: turn.answer,
       latencyMs: Date.now() - started,
       transcribeModel: this.opts.speech?.model ?? '',
-      translateModel: s.translateModel,
+      translateModel: settings.translateModel,
       speak: spoken,
-      outcome,
-      via,
+      outcome: turn.outcome,
+      via: turn.via,
     };
-    this.last = turn;
-    this.emit('turn', turn);
+    this.last = record;
+    this.emit('turn', record);
   }
-}
-
-/**
- * An audio model writing down what the room sounded like instead of what someone said:
- * `(noise)`, `[inaudible]`, `(silence)`. Brackets are the mark of it — a person does
- * not speak them, and a bare word like «Nothing» may well be what was answered.
- */
-const ROOM_SOUND = /^[([]\s*[^\])]*\s*[)\]]$/u;
-
-/** Anything at all a voice could read: a letter or a digit. */
-function sayable(text: string): boolean {
-  return /\p{L}|\p{N}/u.test(text);
 }
 
 /** How a turn is labelled when no host named the speaker. */
@@ -355,8 +361,3 @@ const LANGUAGE_LABELS: Record<SpokenLanguage, string> = {
   ar: 'Arabic',
   tr: 'Turkish',
 };
-
-/** A short form of a sentence for a log or a status line. */
-function trim(text: string): string {
-  return text.length > 60 ? `${text.slice(0, 57)}…` : text;
-}

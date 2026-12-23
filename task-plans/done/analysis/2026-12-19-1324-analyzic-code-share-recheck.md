@@ -237,13 +237,13 @@ Adopt here, stack-neutral, each a one-file change that needs nobody else:
 Adopt as an idea, in place, with the file it lands in:
 
 1. The measured contrast ratio written next to each colour token — phase 4b of
-   `task-plans/doing/features/2026-12-17-2220-web-ui-structure-and-visuals.md`, in
+   `task-plans/done/features/2026-12-17-2220-web-ui-structure-and-visuals.md`, in
    `apps/web/src/app/globals.css`. The palette stays out.
 2. Raw model output kept when normalisation or dedup rejects it — its own small phase in
    `packages/history`, not now.
 3. The landing page reads the AnalyzicAI brand site for section order and tone, minus the
    Google-hosted webfont and the animation stack, as
-   `task-plans/todo/features/2026-12-17-2220-landing-page-site.md` already assumes.
+   `task-plans/done/features/2026-12-17-2220-landing-page-site.md` already assumes.
 
 Rejected, one line each: `ai-core` (cloud consensus, Supabase model tiers); all auth, quota and
 API-key code (Supabase, and this product has no accounts); `ai-ui-library` (brand-branched,

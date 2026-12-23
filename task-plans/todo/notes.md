@@ -15,106 +15,10 @@ its Outcome and its measurements inside.
 
 ## Ordered next work
 
-- **`[critical]` Walk it with a person.** Walk around with `pnpm start` (or the web HUD on a
-  phone tethered to the laptop) for 20 minutes, speech on, and take notes. Everything the
-  code can prove about itself is proven (`pnpm test`, plus the end-to-end matrix in
-  `docs/VERIFICATION.md`, including a live internal-webcam run). What is still unverified is
-  the only thing that matters: whether the narration is useful to the person it is for. An
-  Arabic-speaking user now hears every sentence with its short vowels
-  (`../done/fixes/2026-12-07-1429-arabic-speech-correctness.md`); whether that voice is
-  intelligible to an Arabic speaker is also a walk question.
-- **`[critical]` Tune from the notes, not from taste.** Cadence (`--interval`), the 2.5 s speech
-  gap, and the `guide` / `find` / `hazard` prompt wording in
-  `packages/core/src/vision/prompts.ts` are the three dials that decide whether the output is
-  help or noise. Ask specifically whether the clock-position language in `find` is actionable,
-  and whether `hazard` interrupting mid-sentence is right or alarming (D10).
-- **`[high]` Say the ring's name, and what its start button starts.** Three wordings a person
-  reads in the same glance as a button. The app says _start the camera, or pause it_ for
-  `J` `N` (`describeCommand()` in `packages/remote/src/profiles.ts`) where `docs/RING-MAP.md`
-  and the README say _start the app, or pause it_, and the first names the analysis loop
-  rather than the camera, which is wrong for a replayed folder. The status chip reads
-  **Ring R1-KEYS** (`ringLabel()` in `apps/web/src/components/status.ts` upper-cases the map
-  id), which names a map where a wearer wants the ring's name. And `R1_KEYS.summary` says _the
-  ten buttons with the stick switched off (M+D)_, which is a description where an instruction
-  belongs — the ring's mode belongs on that line, beside the map that only works in it.
-- **`[high]` Make the web pages work for the eyes they are for.** The rail is hidden below
-  560 px, so a phone shows a name and a dot and no way to move between pages, and font sizes
-  are written per element with a floor of 9 px. Group the eight pages around what a person is
-  doing, give a phone a way to navigate, then rebuild the visual layer on tokens. Planned in
-  [web-ui-structure-and-visuals](./features/2026-12-17-2220-web-ui-structure-and-visuals.md);
-  its structure phase gates the translation page at medium priority.
-- **`[high]` Ask a question at runtime.** `ask` mode + `--question` covers "start with a
-  question"; the web HUD covers the same with one-shot modes, but the _CLI_ still needs a way
-  to type a new question without restarting. `installKeyboard()` already has raw-mode key
-  handling and `engine.setQuestion()` exists — it needs a line-read loop.
-- **`[high]` Voice activation** (wake word) via the Web Speech API in `apps/web` (it is
-  browser-native, so it is free there and costs a native module in the CLI). The page records
-  on a button — `listen-or-send` on the ring, the mic control on **/talk** — so a wake word is
-  the first thing in the product that listens without being asked.
-- **`[high]` Check that a held ring press is reachable.** A held `L` `V` is the only button
-  that interrupts speech, and a hold is timed between the ring's own two letters — so it works
-  only if that second letter waits for the finger. `r1-keys` is `status: 'confirmed'` for its
-  **codes**; this timing was never measured on the device. One run settles it
-  (`docs/RING-MAP.md` → "How long a press may take"): hold a button for a second with
-  `--remote-log all --plain` and read the stamps of the two letters. If they land in the same
-  millisecond, `longPressMs` in `DEFAULT_TUNING` comes down and the map stops promising a held
-  press at 600 ms.
-- **`[high]` Say why a ring press never arrives.** `profileWarnings()`
-  (`packages/remote/src/profiles.ts`) already refuses to bind quietly a held press, `quit`,
-  the mic, or a media/volume code on a surface that cannot see them. Two gaps from
-  `../done/analysis/2026-12-10-1313-s22-is-a-consumer-remote.md` are left. (1) The wizard on
-  **/ring** keeps repeating "Press the button you want to name" when nothing can arrive,
-  because a ring whose buttons are media controls sends no key to a page at all; `reask()` in
-  `apps/web/src/components/remote-learn.ts` never explains the silence, though the reason is
-  written in `docs/archive/RING-S22.md`. (2) `isMediaCode()` in `packages/remote/src/codes.ts`
-  treats `VolumeUp`/`VolumeDown`/`Mute` as media, but a volume key reaches no browser at all —
-  so a saved volume binding still passes in a page that will never see it. A code needs three
-  states, not two: arrives, arrives only as a media-session action, never arrives.
-- **`[high]` Hear the answer to a spoken question in the terminal.** The web half is shipped:
-  `O` `G` is one composite `listen-or-send`, `listen`/`send` are `RemoteCommand`s, and the
-  terminal refuses them (`mic: false` in `packages/cli/src/remote.ts`). What is missing is a
-  recorder the CLI can use, which means a second implementation of one contract outside the
-  browser (D14). Decide per surface, and keep refusing the command where it cannot be carried
-  out, the way `speechPause` is refused today.
-- **`[high]` Change the camera from a button.** The ring has no button for the camera or the
-  model, and both are chosen on **/setup** — a person wearing the ring cannot switch from the
-  laptop's camera to the phone's without a keyboard. A `camera-next` command would follow the
-  same rules as any other: the host that can list and open devices carries it, the one that
-  cannot refuses it with a reason. The web session owns the source, so start at
-  `apps/web/src/server/` and `listVideoDevices()`.
-- **`[high]` Wayfinding language.** Every `find` prompt already asks for a clock position and a
-  distance, and a walking user is told _"two steps left, doorway ahead"_ better than _"4
-  o'clock, near"_. This is a wording change in `MODES.find` in
-  `packages/core/src/vision/prompts.ts`, then a comparison against `guide` — and part of the
-  `[critical]` walk test, because whether steps-and-turns beats clock positions is the user's
-  answer, not ours.
-- **`[high]` Hazard confidence tiering.** Today the hazard model's word is final
-  (`priority: high`, interrupt). Consider two tiers — "stop" (path blocked) vs "watch"
-  (something near the feet) — with different cues. In the browser the cheap low-tier cue is an
-  `AudioContext` beep; in the CLI `'\x07'` is free.
-- **`[high]` Hear it on headphones in the browser.** `SpeechSynthesis` has no output-device
-  selection; if the phone/laptop routes narration to the wrong device, that is a real
-  accessibility blocker. Investigate `setSinkId` on an `<audio>`-routed speech alternative.
-- **`[medium]` A page for two people who share no language.** The conversation is built and
-  tested; its only surface is **/talk**, which is a control panel for the person setting the
-  machine up, not something to hold out across a table. A phone-first page — one
-  press-to-talk target, the two sentences large, and printed text read through the `read` path
-  — is planned in
-  [phone-translation-surface](./features/2026-12-17-2220-phone-translation-surface.md). It
-  needs no new endpoint and no core change, and the whole thing is verifiable at
-  `127.0.0.1`, which is a secure context. On a phone it needs the HTTPS step in the deploy
-  artifact below, for the same reason the camera frames do: `getUserMedia` does not exist over
-  plain `http://<lan-ip>`.
 - **`[medium]` Run `pnpm run doctor` on a real Windows and Linux box.** Capture formats and TTS
   tables are written per-OS but only macOS is executed (M5/M6). Expect to tune
   `platformCaptureFormat()` dshow naming and PowerShell SAPI quoting. The web Environment
   panel makes this a 30-second check on each OS.
-- **`[medium]` Phone as a second pair of eyes.** A phone browser reaches the engine through the
-  PWA route already planned in
-  [`../doing/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md`](../doing/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md)
-  — HTTPS, a per-machine token, and `getUserMedia` frames into a host `FrameSource`. That
-  artifact owns the sequencing; the desktop-only `127.0.0.1` binding (D25) is lifted there,
-  not here.
 - **`[medium]` iOS/Android `FrameSource`** (ARCHITECTURE §7): React Native + `VisionCamera` is
   the shortest path — implement `latest()` from frame events and do the platform resize
   _inside_ the source. This is the step _after_ the PWA above: the page proves the contract
@@ -138,22 +42,6 @@ its Outcome and its measurements inside.
   If it holds, the default is a constant in `packages/core/src/vision/ollama.ts`, and
   `docs/VERIFICATION.md` §12 plus the language matrix in `docs/SPEECH-LANGUAGES.md` §7 move
   with it.
-- **`[low]` Name the stages of a spoken turn.** A turn runs five things in order — hear, decide
-  the language, clean for speech, answer and check, add Arabic vowel marks — and only two have
-  a model a person can choose. The language question borrows the answer model, the checks are
-  fixed constants, and each stage's time budget is written where it is used, so nobody can add
-  them up against the turn's ceiling. A table of named stages, each defaulting to the model it
-  uses today, is planned in
-  [translation-pipeline-stages](./features/2026-12-17-2220-translation-pipeline-stages.md). Do
-  the real-microphone turn before starting it: retuning a pipeline nobody has heard
-  work is the wrong order.
-- **`[low]` Point the domains at something.** The repo homepage is already
-  `https://PrivaticEye.com`, and `PRIVATICAI.COM` is listed as a redirect to it
-  (`docs/BRANDING.md` → Domains). Neither name resolves to anything we control: both still
-  answer from the registrar's parking page and neither has a certificate. The static site that
-  would answer them is planned in
-  [landing-page-site](./features/2026-12-17-2220-landing-page-site.md) as `apps/site`; the rest
-  is DNS plus a deploy target, which is Phase 1 or later of the deploy artifact above.
 
 - The availability evidence in `docs/archive/NAMING.md` is always a snapshot.
   It was re-run 2026-12-06, and `PrivaticAI.com` / `PrivaticEye.com` were
@@ -172,22 +60,12 @@ its Outcome and its measurements inside.
   `packages/core/src/audio/speech.ts` touches other apps' audio today; the
   per-OS mechanism would sit beside the `SpeechEngine` spawn table (macOS
   `osascript`, Linux `playerctl`, Windows PowerShell).
-- Web `--once` equivalent. The web host always runs a loop; a "single
-  description then stop" affordance would make it usable as a kiosk button.
-  `WebSession.setRunning(false)` after the first `description` event is most of
-  it.
 - Multi-frame questions ("what changed since I entered the room?") — keep the
   previous frame + description and prompt with both. `OllamaVision` currently
   sends exactly one `images` element.
 - Scene memory: summarise the last N descriptions into a room model. Nothing in
   core keeps a history of descriptions; `Deduper` only retains what it needs to
   decide repetition.
-- Haptics for hazards (phone vibration) — pairs with the hazard confidence
-  tiering item above. `navigator.vibrate()` on Android Chrome; iOS needs the native
-  port.
-- Multiple cameras in one web session. The `WebSession` singleton would become a
-  map keyed by source (D21); production needs a session per user, not per
-  process (D25).
 - `DemoSource` re-renders a 640×480 raster and PNG-encodes it on the main thread
   every tick. Fine at one frame per few seconds; it would need a worker before the
   demo could serve as a fast test harness.
@@ -254,19 +132,11 @@ its Outcome and its measurements inside.
   Testing this through a pipe is a trap: `node main.js --x | head -1` reports
   `head`'s exit status, so a correct exit 2 reads as 0. Check the status
   without a pipe before believing a CLI exit code.
-- Web live-settings pass 2026-12-07: the web Settings model list cannot tell a
-  vision model from a text-only one. It lists whatever `ollama list` returns,
-  and picking a text-only model looks like a dead run — the engine fails one
-  analysis, parks, and stays silent on purpose. Ollama already answers the
-  question: `POST /api/show` reports a projector (`mmproj`) for the multimodal
-  models. Marking the list with that signal would stop the trap before it is
-  stepped in. `gemma3:1b` is the trap on this machine.
 - `apps/web/.next/dev/logs/next-development.log` is not rotated and reached
   1.3 GB in one dev session. It is inside the gitignored `.next/`, so it only
   costs disk, but a dev loop turns it into a large file quickly. Check the size
   when a dev session feels slow.
 
-- Arabic `guide` on a blank wall answers the bare "لا شيء" (also German "nichts"), so nothing is spoken. Arabic `guide` once looped on one phrase until the token limit; a repeat guard in `normalize()` may be worth it.
 - Prompt lab measured 2 runs per case on 4 frames. `hazard` still speaks "the door is open" in en/de/tr on the person frames; the prompt cannot tell an open door in view from a hazard in the path.
 
 - Stored-settings pass 2026-12-08: `TASHKEEL_TIMEOUT_MS` is 8 000 ms, which is a
@@ -277,12 +147,6 @@ its Outcome and its measurements inside.
   their latency, or whether they change words while vowelling. Measure before
   recommending either as a default, and raise the timeout in the same change if a
   cold large voweller needs it.
-- Same pass: the web `model` command accepts any non-blank string, so a typo in the
-  settings form is stored and then produces one parked analysis. `/api/sources`
-  already reports the model list with a per-model `vision` flag (`ModelInfo`, from
-  the `capabilities` array Ollama's `/api/tags` returns) — validating the chosen
-  name against that list is the cheap fix. The two above: `gemma3:1b` and
-  `aya-expanse:8b` are the text-only traps on this machine.
 - Local voweller pass 2026-12-08: the `llm` engine is now the fallback, so the
   `TASHKEEL_TIMEOUT_MS` note above matters less, but it is still the budget for a
   user who picks `llm` on purpose with a 7–8B voweller. Measure it if that path
@@ -339,16 +203,6 @@ its Outcome and its measurements inside.
   one agent session. A one-off script or log written under a generic name
   (`vlm-bench.mjs`, `bench.log`) can be replaced mid-task by another session and its
   numbers then have no provenance. Put a task tag in the file name.
-- 2026-12-09: the web HUD page jumps twice inside the first 40 ms of every load,
-  ~0.32–0.40 CLS, and that is now the whole of its layout-shift score. Measured
-  with `layout-shift` + `buffered: true` on `/`, in dev and in a production
-  build: `main.grid` moves about 210 px, and the stats `dl` and the record
-  `details` are involved. It is unrelated to the frame picture — identical with
-  and without the fix in `../done/fixes/2026-12-09-2056-hud-frame-flicker.md` —
-  and the console has no hydration error or warning at any level. Start by
-  diffing the server HTML against the first client render for `/`, and check
-  whether the web fonts are what makes the header ~210 px taller after first
-  layout.
 - 2026-12-09: the reserved picture box in `apps/web/src/components/frame-view.tsx`
   learns the frame's ratio from the first decoded image, so changing the capture
   ratio at runtime costs one shift (measured 0.0131 once, webcam 16:9 ↔ demo 4:3).
@@ -362,34 +216,6 @@ its Outcome and its measurements inside.
   answers in, so a record row shows text in `HistoryEntryDto.language` inside an English page. The
   sentence carries the tag, not the document: `rowTextTag()` in `apps/web/src/components/labels.ts`
   puts `lang`/`dir` on each row's sentence from the language the build offers.
-- 2026-12-10: no Reconnect in the browser. `use-hud.ts` opens one
-  `EventSource('/api/events')` and trusts the browser to retry, so after a long
-  enough outage the stream sits `CLOSED` and the page keeps saying "retrying…"
-  with no way out but a reload. Add `reconnect()` to the hook — `close()` plus a
-  new `EventSource` — on the hud context, and a button on `/diagnostics` plus one
-  in the status line when `!connected`. It must not let the server's speech
-  defaults overwrite this tab's choices a second time; `serverVoiceApplied` is
-  what stops that today. The back-end half is the next item.
-- 2026-12-10: no Reconnect on the server. A page cannot ask the host to rebuild
-  what it holds: `/api/events` has no way to drop a subscription and start clean,
-  the Ollama probe only re-runs through `/api/health?refresh=1`, and a camera
-  that fell back to demo retries only when `applySource` rebuilds the source. A
-  `POST /api/reconnect` that re-probes the model, retries the stored source and
-  re-broadcasts state is that half. Keeping the retry logic out of the page is
-  worth a package, and a package shared by both hosts is artifact-sized work, not
-  scratch.
-- 2026-12-10: a refusal only reaches a page that is already open. `discarded` is an event
-  with no place in `StateDto`, so a tab that subscribes after the refusal sees a clean
-  page, and the engine emits one per distinct raw answer per process — the same mixed
-  answer never notifies twice. Put the last refusal next to `caption` in `session.ts`
-  `state()` and in `apps/web/src/shared/protocol.ts`, and `use-hud.ts` will fill the card
-  on subscribe instead of waiting for an event that already happened.
-- 2026-12-10: no component tests in the web host. `apps/web/vitest.config.ts` includes
-  `test/**/*.test.ts` in a `node` environment, so a `.tsx` file is never rendered by a test
-  and every pure module is a deliberate extraction from a component. Adding jsdom plus
-  React Testing Library is a dev dependency, so it is a decision rather than a setup: until
-  it is taken, the browser pass in `docs/VERIFICATION.md` is what says a page renders the
-  state it is in.
 
 ## 2026-12-10 — ring map pass (parked while the mapping was built)
 
@@ -408,17 +234,6 @@ its Outcome and its measurements inside.
   pointer, and the app consumes key events only. If a pointer ring ever matters, the
   answer is a `FrameSource`-shaped input adapter, not a `RemoteMap`: a pointer has no
   codes to bind.
-- **R1 pairs vs iCade: two pairs disagree — possible dead buttons.** The user reports the
-  R1 keyboard mode is the ION iCade protocol (press letter / release letter). Eight of the
-  ten pairs in `R1_KEYS` (`packages/remote/src/profiles.ts`) and `docs/RING-MAP.md` match
-  iCade (W/E, A/Q, D/C, U/F, H/R, J/N, O/G, L/V). Two do not: the profile pairs **X/Y**
-  (gear back, `guide`) and **Z/T** (top C, `ask`), where iCade pairs **X/Z** and **Y/T**
-  (Linux `drivers/hid/hid-icade.c`). If the ring is true iCade, a press of either button
-  opens one pair and closes with a half of the other, so both end as `pair-incomplete`
-  and `guide`/`ask` never fire from the ring. One `--remote-log all` run pressing those two
-  buttons settles it. Either way, name iCade in RING-MAP, the profile comment and D39:
-  any iCade pad (iControlPad, 8BitDo/SteelSeries in iCade mode) can then reuse the map,
-  and iCade letters depend on the host keyboard layout (DE vs US), a known iCade issue.
 
 - **Patent decision pending — hard date 2027-06-06.** No filing is made. The last safe
   day for a German utility model on anything that was public 2026-12-07 to 2026-12-10
@@ -426,38 +241,6 @@ its Outcome and its measurements inside.
   filable only while the repository is private. Full state, options and a dated log:
   `task-plans/done/analysis/2026-12-10-2312-patentability-of-staged-changes.md`
   ("Resume here"); filing drafts in the local, untracked `epo-filing/`.
-
-- **The web host has no DOM test environment.** `apps/web/vitest.config.ts` runs
-  `environment: 'node'` over `test/**/*.test.ts`, so nothing in `components/` that needs a DOM
-  can be tested: today that is `use-talk.ts` (permission prompt, the level gate, the three
-  ways a recording ends, the microphone always being released) and `speech.ts` (which voice
-  reads which line). The server half of a spoken turn is covered; the half a blind person
-  actually meets is not. Fix: add `jsdom` and `@testing-library/react` as **dev** dependencies
-  of `apps/web` (a host, so the core dependency rules are untouched), give the config a
-  `test.environmentMatch` so server tests stay in node and `test/dom/**` runs in jsdom, and
-  drive the recorder against a fake `navigator.mediaDevices`, `MediaRecorder` and
-  `AudioContext`. Say the two dev dependencies out loud when it is done.
-
-- **The status line reserves no height, so every page load jumps.** The served header
-  contains two chips (`Engine`, `Link`); the hydrated one contains nine. The header grows from
-  one row to four and `div.app-body` moves down 43 px: one shift at ~35 ms, 0.31–0.34 CLS on
-  every page, 0.56 on `/diagnostics` (measured 2026-12-11 across all eight routes, both hosts,
-  in `docs/VERIFICATION.md` → rail pass). Fix: give the chip row the height it will need before
-  the first snapshot arrives, without rendering text the server does not have — text that
-  differs from the client's is the hydration mismatch the rail just fell into. A CSS-only
-  reservation (a min-height per breakpoint) is the safe shape; anything that renders the real
-  values during the server pass needs the pages to stop being prerendered.
-
-- **A closed feature may change attributes at runtime, not which elements exist.** Every web
-  route is prerendered (`.next/prerender-manifest.json` lists all eight), so anything the
-  server render and the first client render disagree about is a React hydration mismatch — a
-  discarded document and a redrawn page, with a console error only in dev. The rail hit this
-  and now keeps all eight rows (`railSections()`, D40). The same shape is still open in
-  `status-line.tsx`: it reads `stats.runtime.talk.open` during render to pick a chip, while the
-  header's _link list_ comes from the static `NAV`, so the links are always safe and only the
-  chip's label is at risk. Fix: take a chip's existence from `NAV` and let the live value change
-  only its text and class, or render the chip row after the first snapshot. A page that is ever
-  made dynamic (`force-dynamic`) stops being exposed to this.
 
 - **How to see a reload storm the page causes to itself** (reusable, verified 2026-12-11 chasing
   the dev reload loop). An in-page browser tab is inside the document being replaced, so the
@@ -516,29 +299,12 @@ its Outcome and its measurements inside.
   `PRIVATIC_TALK` states: the hrefs, the `<h1>` and the row count of the served HTML must be
   what the DOM shows after the first snapshot, with only attributes allowed to differ.
 
-- **Nothing tests what a cell of the ring picker does.** `ring-layout.test.ts` locks the groups,
-  the positions and the letters, and `remote-controls.test.ts` locks the commands a control asks
-  for, but the line between them is inside `ring-pad.tsx`: the code that turns a control into a
-  command, a disabled state and a caption. `apps/web/test` runs `environment: 'node'`, so a control
-  the pad forgets renders as an inert cell and every test stays green. Fix without a browser: make
-  the pad a map over a function that returns `{ command, disabled, caption }` per cell from
-  `(control, controls, capabilities, micPhase, running, recording)`, and test that function.
-
 - **A web 500 may carry an upstream message to the browser.** `apps/web/src/server/http.ts`
-  answers both a rejected parse and a thrown handler with `json({ error: message })`, one
-  string for both. The 400 is a validation reason and is safe to speak; the 500 can come from
-  anywhere below the route, and core messages name the endpoint. No test asserts what the body
-  of a failed `POST /api/settings` holds. Fix: one assertion per route that a 500 body never
-  contains the endpoint or a response body, and a `userMessage`/`internalMessage` split at the
-  edge if it does.
-- **The ring cue's meaning is written twice.** `packages/cli/src/cue.ts` and
-  `apps/web/src/components/cue.ts` each decide what a press means — waiting, speaking,
-  transcribing, sending, timed out — although `cueFor()` in `packages/remote/src/state.ts`
-  is already the neutral decision both hosts import, and `remote-cue.test.ts` locks only the
-  CLI's wording. A phrase table per host is correct (the terminal has seven slots, the page
-  a status line); a second meaning table is not, and the two already disagree about what the
-  phase after a finished call is called. Fix: move the _state names_ the cue is built from
-  next to `cueFor()` and let each host only word them.
+  answers a thrown handler with the error message on purpose: the HUD shows whatever comes
+  back, and on a local, single-user host the person who reads it owns the Ollama endpoint it
+  names. The message only becomes a leak on a hosted surface with more than one user, so the
+  split between a user message and an internal one belongs to the deploy analysis, not to
+  the local host.
 
 - **Cross-repo sharing belongs in `web3web4/.github`, not between the two apps.** Auditing
   `AnalyzicAI.ai` against this repo (the analyses `2026-12-18-1413-analyzic-ai-code-share` and
@@ -561,27 +327,20 @@ null)`, pass the server's `error` through or fall back to "Could not read X (HTT
   three copies of the prose and leaves each shape check where it is. No shared transport beyond
   that — the CLI has no fetch to share.
 
-- **A rejected model answer leaves no verbatim trace.** `AnalysisRecord.text` is post-normalisation
-  output, so a call that normalisation or the dedup threw away is recorded only as its processed
-  result. AnalyzicAI's `base-provider.ts` writes the raw response before parsing, which is the
-  practice worth taking. A column or a sibling table in `packages/history` holding the raw text per
-  analysis would make "the model said something we threw away" answerable; `tools/prompt-lab/`
-  cannot answer it because it only sees frames saved earlier.
-
-- **Pausing the web app does not free the camera, whatever the docstring says.** The
-  docstring above `setRunning(false)` in `apps/web/src/server/session.ts` promises "stopping
-  frees the camera for other apps", but only the analysis timer stops: `Engine.stop()` in
-  `packages/core/src/pipeline/engine.ts` deliberately never touches the source ("the caller
-  owns both sources"), and the web host stops a source only on a source switch and on
-  `close()`. Measured: with the page paused, the session's `ffmpeg -f avfoundation …` child
-  keeps running and the camera indicator stays lit. The same behaviour is why "Describe now"
-  still answers while paused — the source is still handing out frames. So the decision is
-  which promise wins: free the device on pause (and reopen it for a one-shot ask, which
-  costs a device-open and a first frame), or keep the warm camera and drop the claim from the
-  docstring. The CLI does not have the question — it stops the source when it exits.
 - **The live record still holds rows the old double-write made.** `apps/web/src/server/session.ts`
   now attaches the writer once, and a row-per-analysis test locks it, but the rows already in
   `~/.privatic/history.db` from before that fix stay in the file, and the page lists them like any
   other entry. Nothing trims them: the retention limit counts rows, so it does not notice a pair.
   A one-off dedupe (keep the lowest `id` per `captured_at`) is a manual step on one file, not a
   feature — a host that deletes recorded sentences on its own is worse than a few extra rows.
+- On macOS, a case-only artifact rename (the lowercase-slug rule in task-plans) is invisible to git status and to a local plans.mjs check; verify with 'git --work-tree=/tmp/fresh checkout-index -a -f' then check there, and fix with 'git mv -f' through a temp name.
+- Phone layout stops at the 320px WCAG reflow floor on purpose: below it /diagnostics and /record scroll sideways because the Re-check and Older buttons (86px, 82px) and the health grid's 5.5rem+6rem label columns are already near the 44px touch minimum. Only worth revisiting with a real small-phone pass.
+- In globals.css, section and .app-body report min-width: auto, so a min-width: 0 on a column has to be set on each container that can hold an unbreakable run - the fix in @utility stack does not reach a plain section.
+- [high] Publishing the landing page needs a person in two places this machine cannot reach: GitHub Pages must be enabled with the Source set to GitHub Actions and the custom domain set in Settings -> Pages (the deploy action has no cname input), and the registrar must point privaticeye.com at Pages and redirect privaticai.com to it. Until then site.yml has nowhere to deploy.
+- [low] `Conversation.run()` sets `turn.speaker` to `input.speaker?.trim() || LANGUAGE_LABELS[heard]` and the web server never passes a speaker, so the field only repeats the heard language. `speakerLabel(heard, myLanguage)` in `apps/web/src/components/labels.ts` answers who spoke. The field is also a NOT NULL `turns.speaker` column in `packages/history`, so dropping it costs a record schema change on every existing `history.db` — not worth doing alone; drop it with the next schema change.
+- [low] At 200% text zoom the app shell's nav rail overflows horizontally on every page. Fix it once in `apps/web/src/components/app-shell.tsx`, not per board — the rail is the shell's.
+- [low] The talkLanguageModel setting (a separate model that names the spoken language) was built through the whole setup chain — store key, environment variable, command, Talk page input, model-count cap — without a measurement showing the answer model names a language badly. Its default keeps behaviour, so it costs nothing at run time, but it is a knob nobody has asked for. Remove it, and the MAX_TURN_MODELS cap with it, if the walk test and the next prompt-lab run show no need.
+- [low] Nothing checks the language of a transcript, so a bare source channel can show a language the room did not speak (observed: `gemma4:e4b` transcribing English speech into Arabic).
+- captions.seq restarts per ContinuousSession, so it is not unique in the record; id is the only global order
+- [medium] The Record page shows no stored captions although /conference and ARCHITECTURE say the transcript is readable there; /api/captions has no reader in the app
+- [medium] gemma4:e4b sometimes echoes its own transcription instructions into the caption text; the output guard does not catch that shape

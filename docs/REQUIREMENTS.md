@@ -166,6 +166,40 @@ any future source. The original bullets:
   conversation never breaks an analysis.
 - Reasoning and consequences: `DESIGN-DECISIONS.md` D42–D46.
 
+### X5 — One room, several languages, no pairing (2026-12-22)
+
+> The ask, paraphrased: a conference session should run the whole time. One
+> person speaks in one language; everyone in the room reads the same talk in
+> their own language, on their own phone, with nothing to install and nothing to
+> pair. Some of them want it read aloud. And a speaker in a dialect — Egyptian
+> Arabic, for example — should be able to have it come out as the standard
+> variety.
+
+- The room is read **continuously**: no button per sentence. The browser records
+  the room once and ships the audio; the server cuts it into utterances on
+  silence and answers each one. Reasoning: D48.
+- Every listener chooses their own language on their own device. One page shows
+  the room, the channels, and the follow and speak switches, and a listener who
+  joins mid-room can scroll back through what was already said.
+- **Follow and speak belong to the browser**, not to the server: one shared row
+  would let one listener change what every listener hears. The captions, the
+  room's variety and the channels are the server's.
+- Captions are required, speech is optional, and both are per listener. A caption
+  is read in its own variety's language, and a caption that was not really
+  produced is never read out.
+- The input is the room: the browser's microphone, which is also how the audio of
+  an online meeting is captured when the machine routes it. No network camera, no
+  credentials, nothing new to install.
+- A dialect is a **variety**, not a language: it is declared in one table with the
+  standard form it maps to, and turning it is a stated rewrite with its own
+  checks — not a translation, so the language table is untouched. A rewrite that
+  fails its check is shown as the reason, never as if it were the standard form.
+  Reasoning: D49.
+- A session is a module beside the engine with its own settings keys and its own
+  events, not an assist mode (D47), and one session per process: the room belongs
+  to the place, not to the tab.
+- Reasoning and consequences: `DESIGN-DECISIONS.md` D47–D50.
+
 ### Acceptance criteria (original)
 
 | #   | Check                                                                                                         | Status                                                                           |
@@ -186,6 +220,10 @@ any future source. The original bullets:
 | A14 | The whole conversation is on one page newest-first and the last exchange is on Live                           | ✅ (`/talk`, `state.lastTurn`, `VERIFICATION.md`)                                |
 | A15 | Nothing of a turn leaves the machine: the browser records, a local model hears, a local model answers         | ✅ (`getUserMedia`, `POST /v1/audio/transcriptions`, no new dependency)          |
 | A16 | An answer that was not really produced — nothing heard, wrong script, not a translation — is never read aloud | ✅ (`speak: false` + the reason, `translate.test.ts`)                            |
+| A17 | One recording of the room yields one caption per utterance, with no button per sentence                       | ✅ (D47/D48, `segment.test.ts`, `session.test.ts`)                               |
+| A18 | Each listener follows their own channel and decides on their own whether it is read aloud                     | ✅ (D50, `/conference`, `conference-settings.test.ts`)                           |
+| A19 | A declared dialect comes out as the standard variety, and a rewrite that fails its check is never passed off  | ✅ (D49, `variety.test.ts`)                                                      |
+| A20 | A silence is explained: a dropped chunk, an over-budget stage and a refused rewrite each name their reason    | ✅ (`sessionGap`, `sessionSegment`, `session-routes.test.ts`)                    |
 
 ---
 

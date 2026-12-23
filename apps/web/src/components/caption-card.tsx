@@ -37,21 +37,21 @@ export function CaptionCard({
 
   return (
     <section
-      className="rounded-card border border-line border-l-4 border-l-accent bg-panel px-[1.1rem] py-4"
+      className="panel border-l-4 border-l-accent px-panel py-4"
       aria-label="Description"
     >
       <header className="mb-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <span className="text-[0.8rem] font-bold uppercase tracking-[0.08em] text-accent">
+        <span className="text-micro font-bold uppercase tracking-heading text-accent">
           {mode?.label ?? '…'}
         </span>
-        <span className="text-[0.8rem] text-muted">{mode?.hint ?? ''}</span>
+        <span className="text-micro text-muted">{mode?.hint ?? ''}</span>
       </header>
 
       <p
         className={
           caption
-            ? 'm-0 text-[1.7rem] leading-[1.3] font-[550] hud:text-[1.9rem]'
-            : 'm-0 text-[1.15rem] text-muted'
+            ? 'm-0 text-caption leading-caption font-caption hud:text-caption-wide'
+            : 'm-0 text-lead text-muted'
         }
         aria-live="polite"
         lang={language}
@@ -61,7 +61,7 @@ export function CaptionCard({
       </p>
 
       {caption ? (
-        <p className="mt-[0.7rem] mb-0 font-mono text-[0.8rem] text-muted">
+        <p className="mt-3 mb-0 font-mono text-micro text-muted">
           {model} · {Math.round(caption.latencyMs)} ms · frame #
           {caption.frameSeq} ·{' '}
           {caption.priority === 'high'

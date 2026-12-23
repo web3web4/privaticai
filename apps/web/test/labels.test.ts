@@ -11,6 +11,9 @@ import {
   clockTime,
   entryTime,
   fullTime,
+  captionOutcomeLabel,
+  gapReasonLabel,
+  segmentOutcomeLabel,
   languageDirections,
   outcomeLabel,
   OUTCOME_OPTIONS,
@@ -20,6 +23,7 @@ import {
   spokenTime,
   turnLines,
   turnOutcomeLabel,
+  varietyDirections,
 } from '../src/components/labels.js';
 import type { ConversationTurn } from '@web3web4/privatic-core/types';
 import type { StatsDto } from '../src/shared/protocol';
@@ -63,8 +67,28 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
         their: 'ar',
         speechModel: 'gemma4:e4b',
         textModel: 'gemma4:e4b',
+        languageModel: '',
+        modelCap: 3,
         speakTheirs: true,
       },
+      session: {
+        allowed: true,
+        running: false,
+        variety: 'en',
+        channels: [{ id: 'en', variety: 'en', mode: 'source' }],
+        segments: 0,
+        captions: 0,
+        dropped: 0,
+        noise: 0,
+        backlog: 0,
+        lastError: null,
+        refusal: null,
+        speechModel: 'gemma4:e4b',
+        textModel: 'gemma4:e4b',
+        speakDefault: false,
+        storedCaptions: null,
+      },
+      prompts: [],
       settingsFile: '/home/test/.privatic/settings.db',
     },
     ...over,
@@ -266,5 +290,88 @@ describe('a stored row', () => {
 
   it('has no direction for a language the server never offered', () => {
     expect(languageDirections([]).size).toBe(0);
+  });
+});
+
+describe('a caption’s direction', () => {
+  const directions = varietyDirections(
+    [
+      { id: 'ar', language: 'ar' },
+      { id: 'ar-eg', language: 'ar' },
+      { id: 'de', language: 'de' },
+    ],
+    [
+      { code: 'ar', rtl: true },
+      { code: 'de', rtl: false },
+    ],
+  );
+
+  it('is tagged through the language its variety is written in', () => {
+    // A caption carries a variety id, and the direction table is keyed by
+    // spoken language. `ar-eg` is not a language code, so a lookup by variety id
+    // in the language table finds nothing and Arabic is read with an English
+    // voice — silently, which is why this needs a name.
+    expect(rowTextTag('ar-eg', directions)).toEqual({
+      lang: 'ar-eg',
+      dir: 'rtl',
+    });
+    expect(rowTextTag('ar', directions)).toEqual({ lang: 'ar', dir: 'rtl' });
+    expect(rowTextTag('de', directions)).toEqual({ lang: 'de', dir: 'ltr' });
+  });
+
+  it('is left untagged for a variety whose language the server did not offer', () => {
+    expect(rowTextTag('tr', varietyDirections([], []))).toEqual({});
+  });
+});
+
+/* --------------------------------------------------------------- conference */
+
+describe('a caption of a session', () => {
+  it('says which channel the words belong to', () => {
+    expect(captionOutcomeLabel('ok', 'target')).toBe('translated');
+    expect(captionOutcomeLabel('source-only', 'target')).toBe(
+      'the words in the room',
+    );
+  });
+
+  it('calls the room\'s own channel "as heard"', () => {
+    // A channel that shows the room's words is not showing a translation, and
+    // the reason printed next to it would be a lie about what happened.
+    expect(captionOutcomeLabel('ok', 'source')).toBe('as heard');
+    expect(captionOutcomeLabel('source-only', 'source')).toBe('as heard');
+  });
+
+  it('prints an outcome it has no words for', () => {
+    expect(captionOutcomeLabel('new-thing' as 'ok', 'target')).toBe(
+      'new-thing',
+    );
+  });
+});
+
+describe('a segment of the room', () => {
+  it('names the quiet ones as nothing said, not as a failure', () => {
+    expect(segmentOutcomeLabel('ok')).toBe('heard');
+    expect(segmentOutcomeLabel('quiet')).toBe('nothing said');
+    expect(segmentOutcomeLabel('no-words')).toBe('no sentence in it');
+  });
+
+  it('names a fault as a fault', () => {
+    expect(segmentOutcomeLabel('timeout')).toBe('ran out of time');
+    expect(segmentOutcomeLabel('failed')).toBe('model failed');
+  });
+
+  it('prints an outcome it has no words for', () => {
+    expect(segmentOutcomeLabel('new-thing' as 'ok')).toBe('new-thing');
+  });
+});
+
+describe('a gap in the captions', () => {
+  it('says who could not keep up', () => {
+    expect(gapReasonLabel('overflow')).toBe(
+      'the models could not keep up with the room',
+    );
+    expect(gapReasonLabel('stopped')).toBe(
+      'the session ended before they were answered',
+    );
   });
 });

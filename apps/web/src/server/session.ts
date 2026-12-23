@@ -22,9 +22,13 @@ import {
   MODES,
   MODE_ORDER,
   isSpokenLanguage,
+  isVarietyId,
   languageOptions,
   isReasoningModel,
   Conversation,
+  ContinuousSession,
+  VARIETY_ORDER,
+  varietyById,
   decodeToWav16kMono,
   OllamaTranscriber,
   OllamaVision,
@@ -32,28 +36,42 @@ import {
   listVideoDevices,
   localTashkeelStatus,
   setLogSink,
+  MAX_TURN_MODELS,
+  REWRITE_SYSTEM_DEFAULT,
+  TRANSLATE_STAGES,
+  TRANSLATE_SYSTEM_DEFAULT,
+  turnModelCount,
   WebcamSource,
   type AssistMode,
   type ConversationSettings,
   type Description,
+  type SessionSettings,
   type Frame,
   type LanguageOption,
   type OllamaConfig,
   type SpokenLanguage,
   type FrameSource,
   type LogRecord,
+  type SessionChannel,
   type TashkeelEngine,
+  type VarietyId,
 } from '@web3web4/privatic-core';
 import type {
+  CaptionRecord,
   ConversationTurn,
   ModelInfo,
+  SegmentInfo,
+  SessionGap,
 } from '@web3web4/privatic-core/types';
 import {
   DEFAULT_LIST_LIMIT,
   defaultHistoryPath,
   forwardAnalyses,
+  forwardCaptions,
   openHistory,
   type AnalysisForwarder,
+  type CaptionQuery,
+  type CaptionWriter,
   type HistoryEntry,
   type HistoryQuery,
   type HistoryStore,
@@ -74,26 +92,35 @@ import { RefusedError } from './errors';
 import { getHealth } from './health';
 import {
   WEB_SOURCE_KINDS,
+  channelsForRoom,
+  parseChannel,
+  parseConferenceChannels,
   readSettings,
   resolveDevice,
+  serializeChannels,
   type WebSettings,
   type WebSourceKind,
 } from './settings';
-import { SOURCE_PENDING } from '../shared/protocol';
+import { MAX_CONFERENCE_CHANNELS, SOURCE_PENDING } from '../shared/protocol';
 import type {
   CaptionDto,
+  CaptionPageDto,
   DeviceDto,
   HealthDto,
   HistoryDetailDto,
   HistoryEntryDto,
   HistoryPageDto,
   ModeDto,
+  PromptDto,
+  PromptKind,
   RuntimeDto,
   ServerEvent,
+  SessionRuntimeDto,
   SilentDto,
   SourcesDto,
   StatsDto,
   StateDto,
+  VarietyDto,
 } from '../shared/protocol';
 
 const log = createLogger('web:session');
@@ -200,8 +227,46 @@ interface LiveConfig {
   talkSpeechModel: string;
   /** Model that writes the sentence in the other language. */
   talkTextModel: string;
+  /**
+   * Model that names the language of a spoken sentence. Empty means the model
+   * that answers also names it.
+   */
+  talkLanguageModel: string;
   /** Whether the other person's sentence is read aloud. */
   talkSpeakTheirs: boolean;
+  /**
+   * Rules for an answer, in place of the ones this build ships with. Empty means
+   * the built-in. A conference session answers with the same rules, which is why
+   * this lives beside the conversation's values but is not switched off with them.
+   * The settings file is the only place it is stored, so the environment never
+   * seeds it and a start begins empty.
+   */
+  translatePrompt: string;
+  /**
+   * The variety of Arabic spoken in the room, or the language the room speaks.
+   * A dialect here is what the transcription is asked for, not a rewrite of every
+   * caption: the room's own words keep the dialect, and its standard form is a
+   * channel of its own.
+   */
+  conferenceVariety: VarietyId;
+  /** The channels a listener can open, in the order the page lists them. */
+  conferenceChannels: SessionChannel[];
+  /** Model that turns the room into words during a conference. */
+  conferenceSpeechModel: string;
+  /** Model that rewrites or translates one segment. */
+  conferenceTextModel: string;
+  /**
+   * Whether a browser that has chosen nothing of its own speaks the captions of
+   * the channel it opened. A default only, exactly like `speak`: the browser's
+   * own stored choice wins.
+   */
+  conferenceSpeak: boolean;
+  /**
+   * Rules for the dialect rewrite, in place of the ones this build ships with.
+   * Empty means the built-in, and, like the translation rules, it is stored in
+   * the settings file alone.
+   */
+  rewritePrompt: string;
 }
 
 /** Vision settings the host owns. The timeout and sampling match the CLI defaults. */
@@ -214,6 +279,21 @@ const THINKING_RESERVE_TOKENS = 512;
  * waiting to hear a sentence, not a frame.
  */
 const TALK_TIMEOUT_MS = 20_000;
+
+/**
+ * What one model call of a conference is given.
+ *
+ * Longer than a turn's budget on purpose. A turn is one short sentence asked for
+ * by a press; a session's segment is up to two minutes of a room, and the same
+ * call answers every channel of it. There is nobody waiting on a deadline for a
+ * caption the way there is for a spoken answer — a segment that runs long only
+ * makes the captions behind it late, and those are bounded by the backlog, not by
+ * this number.
+ */
+const SESSION_STAGE_TIMEOUT_MS = 45_000;
+
+/** Captions of one segment kept for a page that subscribes late: one per channel. */
+const MAX_SEGMENT_CAPTIONS = MAX_CONFERENCE_CHANNELS;
 
 /**
  * What one press of Talk produced. The sentences themselves reach every page as
@@ -269,7 +349,55 @@ function envLive(s: WebSettings): LiveConfig {
     talkTheir: s.talkTheir,
     talkSpeechModel: s.talkSpeechModel,
     talkTextModel: s.talkTextModel,
+    talkLanguageModel: s.talkLanguageModel,
     talkSpeakTheirs: s.talkSpeakTheirs,
+    // Not from the environment: both rules are stored in the settings file alone
+    // and are edited in the page, so a first start uses the rules this build
+    // ships with until someone changes them.
+    translatePrompt: '',
+    rewritePrompt: '',
+    conferenceVariety: s.conferenceVariety,
+    conferenceChannels: s.conferenceChannels,
+    conferenceSpeechModel: s.conferenceSpeechModel,
+    conferenceTextModel: s.conferenceTextModel,
+    // Whether to hear a caption is a thing each browser decides for itself, so
+    // there is no variable for it. This is only where a browser that has chosen
+    // nothing of its own starts, and it starts from the machine's speech default.
+    conferenceSpeak: s.speakDefault,
+  };
+}
+
+/**
+ * One prompt as the browser sees it: the built-in, what is in force, and whether
+ * that is an edit. The label and the page names live here so the words come from
+ * the server that knows which rules exist and which pages answer by them.
+ */
+const PROMPT_INFO: Record<
+  PromptKind,
+  { label: string; pages: string[]; builtIn: string }
+> = {
+  translate: {
+    label: 'Rules for an answer in the other language',
+    pages: ['Setup', 'Talk', 'Conference'],
+    builtIn: TRANSLATE_SYSTEM_DEFAULT,
+  },
+  rewrite: {
+    label: 'Rules for turning a dialect into standard Arabic',
+    pages: ['Conference'],
+    builtIn: REWRITE_SYSTEM_DEFAULT,
+  },
+};
+
+function promptDto(kind: PromptKind, saved: string): PromptDto {
+  const info = PROMPT_INFO[kind];
+  const edited = saved.trim().length > 0;
+  return {
+    kind,
+    label: info.label,
+    pages: info.pages,
+    builtIn: info.builtIn,
+    value: edited ? saved : info.builtIn,
+    edited,
   };
 }
 
@@ -340,6 +468,24 @@ export class WebSession {
   private talkEvents = { turns: 0, silent: 0 };
   /** Why the newest turn did not reach the page, in one line. */
   private lastTalkError = '';
+
+  /** The conference, built the first time one is asked for, then reused. */
+  private session: ContinuousSession | null = null;
+  /** What the session was built with, so a change to the room or models rebuilds it. */
+  private sessionKey = '';
+  /**
+   * Captions of the newest segment, kept so a listener who opens their page in
+   * the middle of a talk reads the sentence the room is on instead of a blank
+   * panel until the next one lands.
+   */
+  private sessionCaptions: CaptionRecord[] = [];
+  /** Which segment those captions belong to. */
+  private sessionSegment = -1;
+  /** Where captions go while the record is on; null while it is off. */
+  private captionWriter: CaptionWriter | null = null;
+  /** Rows of captions in the record, or null while nothing is recorded. */
+  private storedCaptions: number | null = null;
+
   /** The ffmpeg binary, found once, for a recording the browser did not encode right. */
   private ffmpeg: string | null | undefined;
 
@@ -550,8 +696,55 @@ export class WebSession {
     }
     if (values.talkSpeechModel) live.talkSpeechModel = values.talkSpeechModel;
     if (values.talkTextModel) live.talkTextModel = values.talkTextModel;
+    // Empty is a value here: it means the model that answers also names the
+    // language. So a stored row wins even when it is blank.
+    if (values.talkLanguageModel !== undefined)
+      live.talkLanguageModel = values.talkLanguageModel;
     const speakTheirs = storedBool(values.talkSpeakTheirs);
     if (speakTheirs !== undefined) live.talkSpeakTheirs = speakTheirs;
+    // A blank row is a value: it means the built-in rules. A conference answers
+    // with the translation rules too, so they apply even on a server that only
+    // offers the conference.
+    if (values.translatePrompt !== undefined)
+      live.translatePrompt = values.translatePrompt;
+    // The conference has no stored values unless it is offered at all.
+    if (this.settings.conference) {
+      if (values.conferenceVariety) {
+        if (isVarietyId(values.conferenceVariety)) {
+          live.conferenceVariety = values.conferenceVariety;
+        } else {
+          this.pushLog(
+            'warn',
+            `settings: there is no ${values.conferenceVariety} variety, so it was ignored`,
+          );
+        }
+      }
+      if (values.conferenceChannels) {
+        const channels = parseConferenceChannels(values.conferenceChannels);
+        if (channels) {
+          live.conferenceChannels = channelsForRoom(
+            channels,
+            live.conferenceVariety,
+          );
+        } else {
+          this.pushLog(
+            'warn',
+            'settings: none of the stored conference channels names a variety this build knows, so they were ignored',
+          );
+        }
+      }
+      // Whether a listener's captions are read aloud belongs to the browser, not
+      // to the server: this row is only what a browser with nothing of its own
+      // starts from, the same way `speak` is the default for the other pages.
+      const speakCaptions = storedBool(values.conferenceSpeak);
+      if (speakCaptions !== undefined) live.conferenceSpeak = speakCaptions;
+    }
+    // Rewriting the rewrite rules only means anything while a conference runs,
+    // but the value is read out of the block above: the row stays in the file
+    // when the conference is switched off, so switching it back on must find the
+    // rule that was last chosen, not the built-in.
+    if (values.rewritePrompt !== undefined)
+      live.rewritePrompt = values.rewritePrompt;
     // The stored model may differ from the startup one, and the picker's
     // support flags are derived from it.
     this.languageChoices = languageOptions(live.model);
@@ -658,7 +851,10 @@ export class WebSession {
     // Every analysis is recorded. The store must never block or fail the
     // assistive loop, so the shared forwarder writes in the background and
     // reports the first failure only.
-    if (this.history) this.attachRecorder();
+    if (this.history) {
+      this.attachRecorder();
+      this.attachCaptionWriter();
+    }
     this.relay(engine);
 
     this.engine = engine;
@@ -832,6 +1028,7 @@ export class WebSession {
       if (!store) return;
       await this.forwardAll?.flush();
       this.storedCount = await store.count();
+      this.storedCaptions = store.countCaptions();
       this.broadcast({ type: 'stats', stats: this.stats() });
     });
     // The chain itself must never reject, or the next count is skipped.
@@ -866,6 +1063,10 @@ export class WebSession {
   async close(): Promise<void> {
     this.running = false;
     this.engine?.stop();
+    // A session is a microphone and a queue of model calls; both belong to this
+    // process, so shutdown ends it before the record file goes away.
+    this.session?.stop();
+    this.session = null;
     if (this.source) await this.source.stop();
     // Shutdown is final for this process, so the record stays closed: a late
     // API call must not open the file again through the cached open.
@@ -875,6 +1076,8 @@ export class WebSession {
     this.history = null;
     const forwarder = this.forwardAll;
     this.forwardAll = null;
+    this.captionWriter = null;
+    this.storedCaptions = null;
     if (store) {
       // A count queued before the close runs against a file about to shut.
       await (forwarder ? forwarder.flush() : this.storeRefresh);
@@ -940,10 +1143,32 @@ export class WebSession {
         their: this.live.talkTheir,
         speechModel: this.live.talkSpeechModel,
         textModel: this.live.talkTextModel,
+        languageModel: this.live.talkLanguageModel,
+        modelCap: MAX_TURN_MODELS,
         speakTheirs: this.live.talkSpeakTheirs,
       },
+      session: this.sessionRuntime(),
+      prompts: this.promptDtos(),
       settingsFile: this.settingsRemembered ? this.settingsPath() : null,
     };
+  }
+
+  /**
+   * The rules a person may rewrite, each with the built-in it replaces.
+   *
+   * Only the rules this server can actually use are listed: a rewrite is
+   * meaningless where no conference runs, and the edit box would ask for a
+   * paragraph that changes nothing.
+   */
+  private promptDtos(): PromptDto[] {
+    const out: PromptDto[] = [];
+    if (this.settings.talk || this.settings.conference) {
+      out.push(promptDto('translate', this.live.translatePrompt));
+    }
+    if (this.settings.conference) {
+      out.push(promptDto('rewrite', this.live.rewritePrompt));
+    }
+    return out;
   }
 
   /** Where remembered settings live, or null when they are switched off. */
@@ -1090,13 +1315,344 @@ export class WebSession {
     };
   }
 
+  /* -------------------- conference: one room, one language each -------- */
+
+  /**
+   * The conference as every page shows it: the `session` block of `stats.runtime`,
+   * which is where live values come from.
+   *
+   * The counters come from the session object when one exists. Before the first
+   * start there is no object, and a page that was shown zeros would claim a
+   * finished session rather than one that has not happened.
+   */
+  sessionRuntime(): SessionRuntimeDto {
+    const session = this.session;
+    const stats = session?.stats;
+    return {
+      allowed: this.settings.conference,
+      running: session?.active ?? false,
+      variety: stats?.variety ?? this.live.conferenceVariety,
+      channels: session?.settings.channels ?? this.live.conferenceChannels,
+      segments: stats?.segments ?? 0,
+      captions: stats?.captions ?? 0,
+      dropped: stats?.dropped ?? 0,
+      noise: stats?.noise ?? 0,
+      backlog: stats?.backlog ?? 0,
+      lastError: stats?.lastError ?? null,
+      refusal:
+        this.sessionRefusal(undefined, undefined) ?? session?.refusal() ?? null,
+      speechModel: this.live.conferenceSpeechModel,
+      textModel: this.live.conferenceTextModel,
+      speakDefault: this.live.conferenceSpeak,
+      storedCaptions: this.storedCaptions,
+    };
+  }
+
+  /**
+   * Why a session cannot be started or kept running right now, in the words a page
+   * shows on its control, or null. The same shape as the conversation's refusal.
+   *
+   * Only the things a person can fix on this page are checked here. Whether the
+   * models are actually loaded needs a request to Ollama, so {@link startSession}
+   * checks that and says which model is missing.
+   */
+  sessionRefusal(variety: unknown, channels: unknown): string | null {
+    if (!this.settings.conference)
+      return 'the conference is switched off on this server (PRIVATIC_CONFERENCE=0)';
+    const id = this.resolveVariety(variety);
+    if (id === null)
+      return `the room variety "${String(variety)}" is not one this build knows`;
+    if (this.resolveChannels(channels, id).length === 0)
+      return 'pick at least one language to caption into';
+    return null;
+  }
+
+  /**
+   * The session for the setup in force, built once and reused.
+   *
+   * The same shape as {@link conversationFor}, with two differences that come from
+   * a session being long lived. It exists even when it cannot run, because a
+   * listener's page has to read the reason. And a channel change updates it in
+   * place instead of rebuilding it, because a rebuild would throw away the audio
+   * that is already queued.
+   */
+  sessionFor(variety: unknown, channels: unknown): ContinuousSession | null {
+    const id = this.resolveVariety(variety);
+    if (id === null) return null;
+    const wanted = this.resolveChannels(channels, id);
+    if (wanted.length === 0) return null;
+
+    const settings: SessionSettings = {
+      variety: id,
+      channels: wanted,
+      transcribeModel: this.live.conferenceSpeechModel,
+      translateModel: this.live.conferenceTextModel,
+      // Vowel marks have one live setting per process, shared with the conversation.
+      tashkeelModel: this.live.tashkeelModel,
+      tashkeelEngine: this.live.tashkeelEngine,
+      rewritePrompt: this.live.rewritePrompt,
+      translatePrompt: this.live.translatePrompt,
+      timeoutMs: SESSION_STAGE_TIMEOUT_MS,
+    };
+    // The room's variety and the models pick the object; the channels only pick its
+    // content, so adding a listener's language costs a running session nothing.
+    const key = JSON.stringify([
+      settings.variety,
+      settings.transcribeModel,
+      settings.translateModel,
+      settings.tashkeelModel,
+      settings.tashkeelEngine,
+    ]);
+
+    const existing = this.session;
+    if (existing && this.sessionKey === key) {
+      const current = existing.settings.channels.map((c) => c.id).join(' ');
+      const next = wanted.map((c) => c.id).join(' ');
+      if (current !== next) existing.setChannels(wanted);
+      // Reworded rules apply from the next segment; they are not part of the
+      // key because a rebuild would drop the audio that is already queued.
+      existing.update({
+        rewritePrompt: settings.rewritePrompt,
+        translatePrompt: settings.translatePrompt,
+      });
+      return existing;
+    }
+
+    // A session that is being replaced stops first: its audio would otherwise be
+    // answered by the models the page stopped naming.
+    existing?.stop();
+    const session = new ContinuousSession({
+      speech: new OllamaTranscriber({
+        baseUrl: this.visionCfg.baseUrl,
+        model: settings.transcribeModel,
+        timeoutMs: settings.timeoutMs,
+        authorization: this.visionCfg.authorization,
+      }),
+      // One client serves every text step: the model name travels with each call.
+      text: new OllamaVision(this.visionCfg),
+      settings,
+    });
+    this.session = session;
+    this.sessionKey = key;
+
+    session.on('caption', (caption) => {
+      // The newest segment's captions, kept whole so a page that opens mid-talk can
+      // show the sentence the room is on. Captions of one segment arrive together.
+      if (this.sessionSegment !== caption.segment) {
+        this.sessionSegment = caption.segment;
+        this.sessionCaptions = [];
+      }
+      this.sessionCaptions = [...this.sessionCaptions, caption].slice(
+        -MAX_SEGMENT_CAPTIONS,
+      );
+      this.broadcast({ type: 'sessionCaption', caption });
+      void this.writeCaption(caption);
+    });
+    session.on('segment', (segment: SegmentInfo) => {
+      // One segment of the room is finished, whether or not it produced captions:
+      // this is what tells a page the room is still being heard. The stored count
+      // waits for the queued writes, and the run's counters travel with it.
+      this.broadcast({ type: 'sessionSegment', segment });
+      void this.refreshStored().then(() => {
+        this.broadcast({ type: 'session', session: this.sessionRuntime() });
+      });
+    });
+    session.on('gap', (gap: SessionGap) =>
+      this.broadcast({ type: 'sessionGap', gap }),
+    );
+    session.on('error', (err, ctx) => {
+      // Named by the stage that broke, so a segment that ran out of time and a
+      // segment whose model is not loaded do not read as the same failure. The
+      // session keeps the newest of these in its own stats for the page.
+      const label = TRANSLATE_STAGES[ctx.step].label.toLowerCase();
+      this.pushLog(
+        'warn',
+        `Failed to ${label}: ${err.message} (segment ${ctx.segment}${ctx.channel ? `, channel ${ctx.channel}` : ''})`,
+      );
+    });
+    session.on('status', (message: string) => this.pushLog('info', message));
+    return session;
+  }
+
+  /** Audio the browser captured, straight into the segmenter. */
+  pushSessionAudio(pcm: Buffer): void {
+    try {
+      this.session?.pushPcm(pcm);
+    } catch (err) {
+      this.pushLog('warn', `session audio dropped (${this.reason(err)})`);
+    }
+  }
+
+  /**
+   * Starts reading the room.
+   *
+   * The variety and the channels are the presenter's setup, so they are stored with
+   * the rest of it: a laptop that has run one session opens the page the next day
+   * with the same room and the same languages.
+   */
+  async startSession(input: {
+    variety?: unknown;
+    channels?: unknown;
+  }): Promise<void> {
+    const refusal = this.sessionRefusal(input.variety, input.channels);
+    if (refusal) throw new RefusedError(refusal);
+    const variety = this.resolveVariety(input.variety);
+    if (variety === null) throw new RefusedError(refusal ?? 'unknown variety');
+    const channels = this.resolveChannels(input.channels, variety);
+
+    // The two models have to be on the machine, and a start is the moment worth
+    // spending one request to find that out: a session that starts and then
+    // answers every segment with a gap is worse than one that refuses to start.
+    const missing = await this.missingConferenceModel();
+    if (missing) throw new RefusedError(missing);
+
+    const session = this.sessionFor(variety, channels);
+    if (!session)
+      throw new RefusedError(
+        this.sessionRefusal(variety, channels) ??
+          'the session could not be built',
+      );
+    await Promise.all([
+      this.persist('conferenceVariety', variety),
+      this.persist('conferenceChannels', serializeChannels(channels)),
+    ]);
+    this.sessionSegment = -1;
+    this.sessionCaptions = [];
+    session.start();
+    this.broadcast({ type: 'session', session: this.sessionRuntime() });
+  }
+
+  /** Stops reading the room. Whatever is queued is dropped, and said so. */
+  async stopSession(): Promise<void> {
+    this.session?.stop();
+    this.broadcast({ type: 'session', session: this.sessionRuntime() });
+  }
+
+  /** Adds or removes a listener's language while the room is being read. */
+  async setSessionChannels(channels: unknown): Promise<void> {
+    const variety =
+      this.session?.settings.variety ?? this.live.conferenceVariety;
+    const list = this.resolveChannels(channels, variety);
+    if (list.length === 0)
+      throw new RefusedError(
+        'a session needs at least one language to caption into',
+      );
+    const refusal = this.sessionRefusal(variety, channels);
+    if (refusal) throw new RefusedError(refusal);
+    if (!this.sessionFor(variety, channels))
+      throw new RefusedError('the session could not be built');
+    await this.persist('conferenceChannels', serializeChannels(list));
+    this.broadcast({ type: 'session', session: this.sessionRuntime() });
+  }
+
+  /**
+   * Forget the stored captions and nothing else, exactly as clearing the turns
+   * leaves the frames alone.
+   */
+  async clearSessionCaptions(): Promise<{ count: number }> {
+    const store = await this.openRecord();
+    if (!store)
+      throw new RefusedError('recording is off, so there is nothing to erase');
+    const erased = store.clearCaptions();
+    if (!erased.ok)
+      throw new Error(erased.error ?? 'the captions could not be erased');
+    this.sessionCaptions = [];
+    return { count: erased.removed };
+  }
+
+  /**
+   * Stored captions, newest first. Null when nothing is being recorded, which is
+   * not an empty transcript and must not be shown as one.
+   */
+  async listCaptions(query: CaptionQuery): Promise<CaptionPageDto | null> {
+    const store = await this.openRecord();
+    if (!store) return null;
+    const limit = Math.max(1, Math.min(500, query.limit ?? DEFAULT_LIST_LIMIT));
+    const offset = Math.max(0, Math.trunc(query.offset ?? 0));
+    const { rows, total } = store.listCaptions({ ...query, limit, offset });
+    // `seq` restarts with each session, so no row field is a stable cursor; the
+    // page asks for the next offset and accepts that a row arriving mid-read can
+    // shift one caption onto the next page.
+    const full = rows.length >= limit && rows.length > 0;
+    return {
+      captions: rows,
+      total,
+      path: store.path,
+      next: full ? offset + rows.length : null,
+    };
+  }
+
+  /** Captions of the newest segment, for a page that subscribed late. */
+  get sessionCaptionsSnapshot(): CaptionRecord[] {
+    return this.sessionCaptions;
+  }
+
+  /** Whether the room is being read, which is the only state a chunk of audio needs. */
+  get sessionRunning(): boolean {
+    return this.session?.active ?? false;
+  }
+
+  /** The room variety a command asks for, or the stored one, or null if unknown. */
+  private resolveVariety(value: unknown): VarietyId | null {
+    if (value === undefined || value === null || value === '')
+      return this.live.conferenceVariety;
+    return isVarietyId(value) ? value : null;
+  }
+
+  /**
+   * The channels a command asked for, corrected for `room`, deduplicated and capped.
+   *
+   * A command carries the whole list and not a delta: a listener's page can only
+   * ever know about its own tab, and the presenter's page is the one that shows
+   * every channel. An absent list means the stored setup, which always holds at
+   * least one channel — a machine that configured none gets the room's own words.
+   *
+   * The correction happens here rather than where the list is stored because the
+   * room is what gives a source channel its meaning, and a start can name a room
+   * the stored list was never written for.
+   */
+  private resolveChannels(value: unknown, room: VarietyId): SessionChannel[] {
+    if (value === undefined || value === null)
+      return channelsForRoom(this.live.conferenceChannels, room);
+    if (!Array.isArray(value)) return [];
+    const out: SessionChannel[] = [];
+    for (const item of value) {
+      const raw =
+        typeof item === 'string'
+          ? item
+          : item && typeof item === 'object' && 'id' in item
+            ? String((item as { id: unknown }).id)
+            : '';
+      const parsed = parseChannel(raw);
+      if (parsed && !out.some((c) => c.id === parsed.id)) out.push(parsed);
+    }
+    return channelsForRoom(out, room).slice(0, MAX_CONFERENCE_CHANNELS);
+  }
+
+  /** Which conference model is not on the machine, in one line, or null. */
+  private async missingConferenceModel(): Promise<string | null> {
+    const { models, error } = await this.listModels();
+    if (error) return `I cannot reach Ollama to check the models: ${error}`;
+    if (models.length === 0)
+      return 'Ollama reports no models. Download one before starting a session.';
+    const have = (name: string) =>
+      models.some((m) => m.name === name || m.name.startsWith(`${name}:`));
+    const speech = this.live.conferenceSpeechModel;
+    if (!have(speech))
+      return `I need the speech model ${speech} to hear the room. Download it on the Voice page, or name another on the Setup page.`;
+    const text = this.live.conferenceTextModel;
+    if (!have(text))
+      return `I need the model ${text} to answer each channel. Download it, or name another on the Setup page.`;
+    return null;
+  }
+
   /** The newest exchange, or null before the first. A late page starts from this. */
   get lastTalkTurn(): ConversationTurn | null {
     return this.lastTurn;
   }
 
   /**
-   * The conversation as the pages show it: the two languages, the two models,
+   * The conversation as the pages show it: the two languages, the models,
    * and whether a microphone may be opened at all. It is the `talk` block of
    * `stats.runtime`, which is where every page reads live values from.
    */
@@ -1168,11 +1724,80 @@ export class WebSession {
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
+  /**
+   * The model that names the language of a spoken sentence. Empty hands that
+   * back to the model that answers.
+   *
+   * The only model a person can add to a turn, so the only one that has to be
+   * checked against what a turn may cost: a name the defaults did not already
+   * pay for pushes past `MAX_TURN_MODELS`, and Ollama would spend the turn's
+   * deadline loading it instead of answering.
+   */
+  async setTalkLanguageModel(model: string): Promise<void> {
+    const name = model.trim();
+    if (name === this.live.talkLanguageModel) return;
+    const count = turnModelCount(
+      {
+        transcribe: this.live.talkSpeechModel,
+        language: name,
+        answer: this.live.talkTextModel,
+        vowels: this.live.tashkeelModel,
+      },
+      { vowelMarks: this.live.tashkeel },
+    );
+    if (count > MAX_TURN_MODELS) {
+      throw new RefusedError(
+        `one conversation can use ${MAX_TURN_MODELS} models at most — ` +
+          'every extra model is a load Ollama may have to do before the first word, ' +
+          'and the turn has no time for it',
+      );
+    }
+    this.live.talkLanguageModel = name;
+    await this.persist('talkLanguageModel', name);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
   /** Whether the other person's sentence is read aloud as well as shown. */
   async setTalkSpeakTheirs(on: boolean): Promise<void> {
     if (on === this.live.talkSpeakTheirs) return;
     this.live.talkSpeakTheirs = on;
     await this.persistBool('talkSpeakTheirs', on);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * The rules an answer in the other language is written by. Empty text hands
+   * them back to the ones this build ships with.
+   *
+   * The rules are read when a call is made rather than when an object is built,
+   * so an edit reaches a running conversation from its next turn and reaches a
+   * running conference too — a session is never rebuilt for it, because that
+   * would throw away the audio already queued.
+   */
+  async setTranslatePrompt(text: string): Promise<void> {
+    if (!this.settings.talk && !this.settings.conference)
+      throw new RefusedError('no conversation runs on this server');
+    const value = text.trim();
+    if (value === this.live.translatePrompt) return;
+    this.live.translatePrompt = value;
+    await this.persist('translatePrompt', value);
+    this.conversation?.update({ translatePrompt: value });
+    this.session?.update({ translatePrompt: value });
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /**
+   * The rules a dialect is rewritten by. Empty text hands them back to the ones
+   * this build ships with.
+   */
+  async setRewritePrompt(text: string): Promise<void> {
+    if (!this.settings.conference)
+      throw new RefusedError('the conference is switched off on this server');
+    const value = text.trim();
+    if (value === this.live.rewritePrompt) return;
+    this.live.rewritePrompt = value;
+    await this.persist('rewritePrompt', value);
+    this.session?.update({ rewritePrompt: value });
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
@@ -1217,13 +1842,27 @@ export class WebSession {
       languages: [this.live.talkMy, this.live.talkTheir],
       transcribeModel: this.live.talkSpeechModel,
       translateModel: this.live.talkTextModel,
+      languageModel: this.live.talkLanguageModel || undefined,
       tashkeelModel: this.live.tashkeelModel,
       tashkeelEngine: this.live.tashkeelEngine,
+      translatePrompt: this.live.translatePrompt,
       timeoutMs: TALK_TIMEOUT_MS,
     };
-    const key = JSON.stringify(settings);
-    if (this.conversation && this.conversationKey === key)
+    // The rules are deliberately not part of the key: another pair of languages
+    // or another model is another conversation, but a reworded rule is the same
+    // conversation asked politely, and a turn in progress must survive the edit.
+    const key = JSON.stringify([
+      settings.languages,
+      settings.transcribeModel,
+      settings.translateModel,
+      settings.languageModel,
+      settings.tashkeelModel,
+      settings.tashkeelEngine,
+    ]);
+    if (this.conversation && this.conversationKey === key) {
+      this.conversation.update({ translatePrompt: settings.translatePrompt });
       return this.conversation;
+    }
 
     const conversation = new Conversation({
       speech: new OllamaTranscriber({
@@ -1246,8 +1885,12 @@ export class WebSession {
       this.pushLog('info', `heard no words (${info.seq})`);
     });
     conversation.on('error', (err, ctx) => {
-      this.lastTalkError = `${ctx.stage} failed (${err.message})`;
-      this.pushLog('warn', this.lastTalkError);
+      // Named by the stage that broke, in the words the table carries, so a
+      // turn that ran out of time and a turn whose model is not loaded do not
+      // arrive as the same sentence. `ctx.stage` stays in the log line: it is
+      // which half of the exchange the person was on.
+      this.lastTalkError = `Failed to ${TRANSLATE_STAGES[ctx.step].label.toLowerCase()}: ${err.message}`;
+      this.pushLog('warn', `${this.lastTalkError} (${ctx.stage})`);
     });
     conversation.on('status', (message) => this.pushLog('info', message));
     this.conversation = conversation;
@@ -1362,8 +2005,30 @@ export class WebSession {
       // The same reason the SSE stream opens with a caption: a tab that opens
       // mid-conversation must not show an empty Live.
       lastTurn: this.lastTalkTurn,
+      lastCaptions: this.sessionCaptionsSnapshot,
+      varieties: this.varietyList(),
       modes: this.modeList(),
     };
+  }
+
+  /**
+   * Every variety a room or a channel may be set to, in declaration order.
+   * `modeList()` has the same job for the assist modes.
+   */
+  varietyList(): VarietyDto[] {
+    return VARIETY_ORDER.map((id) => varietyById(id)).flatMap((variety) =>
+      variety
+        ? [
+            {
+              id: variety.id,
+              name: variety.name,
+              nativeName: variety.nativeName,
+              language: variety.language,
+              standard: variety.standard,
+            },
+          ]
+        : [],
+    );
   }
 
   // ---- commands ----------------------------------------------------------
@@ -1625,7 +2290,10 @@ export class WebSession {
     if (this.history) {
       await this.closeRecord();
       const store = await this.openRecord();
-      if (store) this.attachRecorder();
+      if (store) {
+        this.attachRecorder();
+        this.attachCaptionWriter();
+      }
     }
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });
@@ -1675,7 +2343,10 @@ export class WebSession {
       return;
     }
     const store = await this.openRecord();
-    if (store) this.attachRecorder();
+    if (store) {
+      this.attachRecorder();
+      this.attachCaptionWriter();
+    }
     await this.refreshStored();
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
@@ -1697,6 +2368,40 @@ export class WebSession {
     );
   }
 
+  /**
+   * Point the caption writer at the open file.
+   *
+   * Unlike the analysis forwarder this one is called synchronously by the
+   * session's own `caption` handler, so there is nothing to flush: switching
+   * recording off only means the next caption has nowhere to go.
+   */
+  private attachCaptionWriter(): void {
+    const store = this.history;
+    if (!store) return;
+    this.captionWriter = forwardCaptions(store, (message) =>
+      this.pushLog('warn', message),
+    );
+  }
+
+  /**
+   * One caption into the record.
+   *
+   * A session can be started in a process that never built an engine — by the
+   * ring or by `POST /api/session` on a fresh page — and then no writer was ever
+   * attached, so the captions of the whole talk would be lost in silence. The
+   * first caption opens the file, exactly as an API read would. Every caption
+   * of one segment awaits the same open, so they still land in order.
+   */
+  private async writeCaption(caption: CaptionRecord): Promise<void> {
+    if (!this.captionWriter) {
+      const store = await this.openRecord();
+      if (!store) return;
+      this.attachRecorder();
+      this.attachCaptionWriter();
+    }
+    this.captionWriter?.(caption);
+  }
+
   /** Flush and close the record file without ending the session. */
   private async closeRecord(): Promise<void> {
     this.recordOpening = null;
@@ -1704,7 +2409,9 @@ export class WebSession {
     this.history = null;
     const forwarder = this.forwardAll;
     this.forwardAll = null;
+    this.captionWriter = null;
     this.storedCount = null;
+    this.storedCaptions = null;
     if (!store) return;
     await (forwarder ? forwarder.flush() : this.storeRefresh).catch(
       () => undefined,

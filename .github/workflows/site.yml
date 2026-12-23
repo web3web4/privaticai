@@ -1,0 +1,74 @@
+name: Site
+
+# Publishes `apps/site` to GitHub Pages. Kept out of `ci.yml` on purpose: that
+# workflow is the quality matrix and must not depend on Pages permissions or on
+# a deploy succeeding.
+#
+# The site is a static export (`output: 'export'` in `apps/site/next.config.ts`),
+# so `out/` is the whole deployment: no server, no environment variables, no
+# build-time secrets.
+#
+# One-time setup, by hand, in the repository's Settings → Pages:
+#   Source: "Deploy from a branch" is not used — select "GitHub Actions".
+#   Custom domain: privaticeye.com, then "Enforce HTTPS".
+# `privaticai.com` is the company root and cannot live on this Pages site:
+# Pages serves one custom domain. Point it at https://privaticeye.com with a
+# redirect record at the registrar.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/site/**'
+      - '.github/workflows/site.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+  workflow_dispatch:
+
+# One publish at a time; a newer push supersedes an in-flight run.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm --filter @web3web4/privatic-site build
+
+      # Headings, image alternatives, internal links and asset paths, against
+      # the files that are about to be published. External links are reported
+      # as warnings: a rate-limited host must not fail a publish.
+      - name: Check the export
+        run: node tools/site-check.mjs
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/site/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

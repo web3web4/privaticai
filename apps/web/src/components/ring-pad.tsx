@@ -119,25 +119,26 @@ export function RingPad({
   const withoutAButton = modesWithoutAButton(modes);
   // Bounded columns, because a group is only as wide as its cells: `1fr` alone is
   // `minmax(auto, 1fr)`, so one wide label would widen its own group and the three would
-  // stop lining up. The minimum is what the gear's three columns shrink to when the page
-  // itself is narrow, so the diamond keeps its shape and only the cells narrow.
-  const cell = showHint ? 'minmax(150px, 210px)' : 'minmax(92px, 140px)';
+  // stop lining up. There is no minimum: the gear's three columns are the widest thing on
+  // the page, so a floor wide enough to feel comfortable on a phone is a page that scrolls
+  // sideways on one. The cells narrow and the diamond keeps its shape.
+  const cell = showHint ? 'minmax(0, 210px)' : 'minmax(0, 140px)';
   const columns = (count: number) => `repeat(${count}, ${cell})`;
 
   return (
     <div
-      className="flex flex-col items-start gap-4"
+      className="stack items-start gap-4"
       role="group"
       aria-label="Assist mode"
     >
       {RING_GROUPS.map((group) => (
         <div
           key={group.id}
-          className="flex flex-col gap-2"
+          className="stack gap-2"
           role="group"
           aria-label={group.title}
         >
-          <p className="m-0 text-[0.78rem] font-[650] text-muted uppercase">
+          <p className="m-0 text-micro font-strong text-muted uppercase">
             {group.title}
           </p>
           <div
@@ -160,7 +161,7 @@ export function RingPad({
             ))}
           </div>
           {showHint && (
-            <p className="m-0 max-w-[24ch] text-[0.74rem] leading-[1.4] text-muted">
+            <p className="m-0 max-w-[24ch] text-micro leading-snug text-muted">
               {group.note}
             </p>
           )}
@@ -169,11 +170,11 @@ export function RingPad({
 
       {withoutAButton.length > 0 && (
         <div
-          className="flex flex-col gap-2"
+          className="stack gap-2"
           role="group"
           aria-label="No button on the ring"
         >
-          <p className="m-0 text-[0.78rem] font-[650] text-muted uppercase">
+          <p className="m-0 text-micro font-strong text-muted uppercase">
             No button on the ring
           </p>
           <div
@@ -205,7 +206,7 @@ export function RingPad({
       )}
 
       {showHint && (
-        <p className="m-0 w-full text-[0.74rem] leading-[1.4] text-muted">
+        <p className="m-0 w-full text-micro leading-snug text-muted">
           Inside each group the buttons are where the ring has them. A button’s
           tooltip names the letters one press of it sends, in the order they
           arrive.
@@ -308,11 +309,9 @@ function Cell({ view, showHint }: { view: CellView; showHint: boolean }) {
       type="button"
       className={
         (showHint
-          ? 'flex h-full min-h-[132px] w-full flex-col items-start gap-1 px-[0.9rem] py-3 text-left'
-          : 'flex h-full min-h-[84px] w-full items-center justify-center px-[0.5rem] text-center') +
-        (view.active
-          ? ' border-accent bg-[rgba(77,163,255,0.16)] font-[650]'
-          : '')
+          ? 'stack h-full min-h-[132px] w-full items-start gap-1 px-4 py-3 text-left'
+          : 'flex h-full min-h-[84px] w-full items-center justify-center px-2 text-center') +
+        (view.active ? ' border-accent bg-accent-soft font-strong' : '')
       }
       aria-label={view.name}
       aria-pressed={view.pressed}
@@ -323,15 +322,13 @@ function Cell({ view, showHint }: { view: CellView; showHint: boolean }) {
       <span className="flex items-center gap-[0.4em]">
         {view.text}
         {showHint && view.badge && view.active && (
-          <span className="text-[0.78rem] font-bold text-accent uppercase">
+          <span className="text-micro font-bold text-accent uppercase">
             now
           </span>
         )}
       </span>
       {showHint && view.sub && (
-        <span className="text-[0.78rem] leading-[1.4] text-muted">
-          {view.sub}
-        </span>
+        <span className="text-micro leading-snug text-muted">{view.sub}</span>
       )}
     </button>
   );

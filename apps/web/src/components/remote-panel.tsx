@@ -20,7 +20,7 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
       title="Wearing it now"
       description="What this browser answers a press with, and the keys it has received since the page opened."
       aside={
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {remote.capturing
             ? 'the setup is asking'
             : remote.active
@@ -38,7 +38,7 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
               let the page go back to normal.
             </Note>
           )}
-          <p className="mt-0 text-[0.85rem]">
+          <p className="mt-0 text-meta">
             {remote.settings.profile === 'custom'
               ? 'Custom map'
               : remote.mapping.length > 0
@@ -50,7 +50,7 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
             .
           </p>
           {remote.mapping.length > 0 && (
-            <ul className="my-0 ml-0 list-none space-y-1 p-0 text-[0.85rem]">
+            <ul className="my-0 ml-0 list-none space-y-1 p-0 text-meta">
               {remote.mapping.map((line) => {
                 const [button, ...rest] = line.split(' — ');
                 return (
@@ -72,7 +72,7 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
       )}
 
       {remote.notices.length > 0 && (
-        <ul className="my-2 ml-4 text-[0.85rem] text-error">
+        <ul className="my-2 ml-4 text-meta text-error">
           {remote.notices.map((notice) => (
             <li key={notice}>{notice}</li>
           ))}
@@ -81,8 +81,8 @@ export function RemotePanel({ remote }: { remote: RemoteBridge }) {
 
       {remote.log.length > 0 && (
         <div className="mt-4 border-t border-line pt-4">
-          <h3 className="mt-0 text-[0.85rem] text-muted">Last keys</h3>
-          <ul className="my-0 ml-0 list-none space-y-1 p-0 font-mono text-[0.8rem]">
+          <h3 className="mt-0 text-meta text-muted">Last keys</h3>
+          <ul className="my-0 ml-0 list-none space-y-1 p-0 font-mono text-micro">
             {remote.log
               .slice()
               .reverse()

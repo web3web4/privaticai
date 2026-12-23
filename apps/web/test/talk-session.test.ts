@@ -248,12 +248,13 @@ describe('what a turn does to the machine', () => {
     await session.close();
   });
 
-  it('names the half of the conversation that failed', async () => {
+  it('names the stage of the turn that failed', async () => {
     talk.state.say = async () => {
       talk.state.handlers.get('error')?.forEach((fn) =>
         fn(new Error('model does not take audio'), {
           seq: 1,
           stage: 'transcribe',
+          step: 'hear',
           heard: 'ar',
           answer: 'en',
           via: 'voice',
@@ -264,7 +265,7 @@ describe('what a turn does to the machine', () => {
     await session.setTalk(true);
     expect(await session.talkTurn({ text: 'Where is the door?' })).toEqual({
       state: 'failed',
-      reason: expect.stringContaining('transcribe'),
+      reason: expect.stringContaining('hear the words'),
     });
     await session.close();
   });

@@ -145,6 +145,125 @@ export interface ConversationTurn {
 }
 
 /**
+ * One caption: one segment of a room, shown in one channel.
+ *
+ * A caption is not a turn. A turn is one person speaking to one other person and has
+ * exactly two sides; a session reads one segment once and answers it for every channel
+ * listening, so the sentence the room said is shared and only the answer differs. It is
+ * declared here because it crosses the core boundary: the web host puts it on an event,
+ * the record stores it, and a page renders it.
+ */
+export interface CaptionRecord {
+  /** Monotonic per session, so a page can sort captions that arrive out of order. */
+  seq: number;
+  /** Which cut of the room's audio this is. Two channels share one segment number. */
+  segment: number;
+  /** When the segment started, from the capture layer. */
+  saidAt: number;
+  /** The channel this caption is for, as the host named it. */
+  channel: string;
+  /** The variety this caption is written in. */
+  variety: string;
+  /** The variety the room was declared to speak. */
+  roomVariety: string;
+  /**
+   * The sentence this caption was made from. For a channel that shows the words
+   * as heard it is those words; for every other channel it is the room's sentence
+   * after the dialect rewrite, which is the text the translation was built on.
+   */
+  source: string;
+  /** What the listener sees. Same as `source` for a channel that shows the words as heard. */
+  text: string;
+  /**
+   * Whether the sentence in `text` came from a dialect rewrite of the room's words.
+   * A channel that shows the words as heard was not rewritten, whatever the room
+   * was speaking.
+   */
+  rewritten: boolean;
+  /** Why the caption is what it is. */
+  outcome: CaptionOutcome;
+  /** Which rule refused an answer, when one did. */
+  rule?: string;
+  /** Milliseconds from the segment being picked up to this caption. */
+  latencyMs: number;
+  transcribeModel: string;
+  translateModel: string;
+}
+
+/**
+ * Why one caption says what it says.
+ *
+ * `source-only` is the important one: the channel's answer was refused, so the
+ * listener is shown the room's own words and told why. Showing nothing would look like
+ * the speaker said nothing; showing a refused answer as a translation would put words
+ * in their mouth.
+ */
+export type CaptionOutcome =
+  /** The caption is what the listener asked for. */
+  | 'ok'
+  /** The answer was refused or failed, so the room's words are shown instead. */
+  | 'source-only';
+
+/** Captions that will never arrive. Always announced; a gap is never silent. */
+export interface SessionGap {
+  /** When the gap was detected. */
+  at: number;
+  /** How many segments were refused. */
+  segments: number;
+  /** Number range those segments would have had, for a page that shows the hole. */
+  firstSegment: number;
+  lastSegment: number;
+  /** Why. `overflow` means the models could not keep up with the room. */
+  reason: 'overflow' | 'stopped';
+  /** Every channel that missed them. */
+  channels: string[];
+}
+
+/**
+ * A variety of a language that a session can be told the room speaks.
+ *
+ * Declared here because a page picks it: the identifier crosses the host boundary
+ * while the table behind it stays in `conversation/variety.ts`.
+ */
+export type VarietyId = 'en' | 'de' | 'tr' | 'ar' | 'ar-eg';
+
+/**
+ * One listener's language in a continuous session.
+ *
+ * `source` shows the words exactly as the room said them — no model call, and
+ * what every channel shows when an answer was refused. `target` shows the
+ * sentence rewritten into `variety`, which is also how a dialect's standard form
+ * becomes a column of its own.
+ */
+export interface SessionChannel {
+  /** Stable id chosen by the host; it travels on every caption and event. */
+  id: string;
+  variety: VarietyId;
+  mode: 'source' | 'target';
+}
+
+/** What one segment of the room produced, before any channel answered it. */
+export interface SegmentInfo {
+  segment: number;
+  /** When the segment started, as the capture layer reported it. */
+  saidAt: number;
+  /** Length of the audio, so a page can show how much of the room this was. */
+  durationMs: number;
+  /** A segment cut by the ceiling rather than by a silence gap. */
+  forced: boolean;
+  /**
+   * Whether captions follow. False means the room said nothing that could be
+   * captioned, which a page shows as a gap rather than as a failure.
+   */
+  spoken: boolean;
+  outcome: 'ok' | 'quiet' | 'no-words' | 'timeout' | 'failed';
+  /** Milliseconds the segment spent, so a slow room is visible. */
+  latencyMs: number;
+  /** Set when the audio model was the problem, in the words it used. */
+  error?: string;
+}
+
+/**
  * Why a turn ended the way it did. Mirrors {@link SilentReason} in shape, not in meaning.
  *
  * A finished turn carries `ok`, `none`, `language-mismatch` or `too-much`. The other

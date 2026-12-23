@@ -87,7 +87,7 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
     >
       <form
         onSubmit={submit}
-        className="flex flex-col gap-3"
+        className="stack gap-3"
         key={runtime?.sourceKind}
       >
         <div
@@ -98,18 +98,20 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
           {WEB_SOURCE_KINDS.map((kind) => (
             <label
               key={kind}
-              className="flex min-h-[44px] cursor-pointer items-start gap-2 rounded-card border border-line bg-bg px-3 py-2 text-[0.85rem] has-checked:border-accent has-checked:border-[2px]"
+              className="flex min-h-control cursor-pointer items-start gap-2 rounded-card border border-line bg-bg px-3 py-2 text-meta has-checked:border-accent has-checked:border-[2px]"
             >
               <input
                 type="radio"
                 name="kind"
                 value={kind}
                 defaultChecked={runtime?.sourceKind === kind}
-                className="mt-[0.25rem]"
+                className="mt-1"
               />
               <span>
-                <span className="block font-[600]">{SOURCE_LABEL[kind]}</span>
-                <span className="block text-[0.8rem] text-muted">
+                <span className="block font-semibold">
+                  {SOURCE_LABEL[kind]}
+                </span>
+                <span className="block text-micro text-muted">
                   {SOURCE_HINT[kind]}
                 </span>
               </span>
@@ -118,17 +120,17 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
+          <div className="stack gap-2">
             <label
               htmlFor="device"
-              className="text-[0.8rem] font-[600]"
+              className="text-micro font-semibold"
             >
               Camera
             </label>
             {deviceSelect}
             <span
               id="device-note"
-              className="text-[0.8rem] text-muted"
+              className="text-micro text-muted"
             >
               {sources.devicesError
                 ? sources.devicesError
@@ -139,10 +141,10 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
                     : 'Choose another camera to switch without restarting.'}
             </span>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="stack gap-2">
             <label
               htmlFor="dir"
-              className="text-[0.8rem] font-[600]"
+              className="text-micro font-semibold"
             >
               Picture folder
             </label>
@@ -155,7 +157,7 @@ export function SourceCard({ hud, sources }: { hud: Hud; sources: Sources }) {
                 runtime?.sourceKind === 'file' ? runtime.device : ''
               }
             />
-            <span className="text-[0.8rem] text-muted">
+            <span className="text-micro text-muted">
               Path the server can read: .jpg, .jpeg, .png or .webp files.
             </span>
           </div>
@@ -220,11 +222,11 @@ function EndpointForm({
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-2"
+      className="stack gap-2"
     >
       <label
         htmlFor="url"
-        className="text-[0.8rem] font-[600]"
+        className="text-micro font-semibold"
       >
         Model address
       </label>
@@ -240,7 +242,7 @@ function EndpointForm({
       {advice && <Note tone="warn">{advice}</Note>}
       <label
         htmlFor="token"
-        className="mt-1 text-[0.8rem] font-[600]"
+        className="mt-1 text-micro font-semibold"
       >
         Access token
       </label>
@@ -305,12 +307,12 @@ export function ModelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <form
           onSubmit={submit}
-          className="flex flex-col gap-2"
+          className="stack gap-2"
           key={runtime?.model}
         >
           <label
             htmlFor="model"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Model
           </label>
@@ -392,10 +394,10 @@ export function TimingCard({ hud }: { hud: Hud }) {
         className="grid items-start gap-4 sm:grid-cols-2"
         key={`${runtime?.intervalSec}/${runtime?.hazardCheckEvery}`}
       >
-        <div className="flex flex-col gap-2">
+        <div className="stack gap-2">
           <label
             htmlFor="interval"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Look every (seconds)
           </label>
@@ -412,10 +414,10 @@ export function TimingCard({ hud }: { hud: Hud }) {
             defaultValue={runtime?.intervalSec ?? ''}
           />
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="stack gap-2">
           <label
             htmlFor="hazard"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Hazard scan every N looks
           </label>
@@ -494,7 +496,7 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       title="Keep a record"
       description="Every picture, the exact words sent to the model and the answer, in a file on this machine."
       aside={
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {runtime?.recording
             ? `${hud.stats?.stored ?? 0} ${hud.stats?.stored === 1 ? 'analysis' : 'analyses'} kept`
             : 'not recording'}
@@ -507,7 +509,7 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         label="Write every analysis"
       />
       {sources.recordPath && (
-        <p className="mt-2 mb-0 break-all font-mono text-[0.8rem] text-muted">
+        <p className="mt-2 mb-0 break-all font-mono text-micro text-muted">
           {sources.recordPath}
         </p>
       )}
@@ -521,10 +523,10 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4"
         key={runtime?.historyLimit}
       >
-        <div className="flex min-w-[9rem] flex-col gap-2">
+        <div className="stack min-w-[9rem] gap-2">
           <label
             htmlFor="rows"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Keep the last N analyses
           </label>
@@ -543,7 +545,7 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       <Note>
         Older analyses are dropped when the record passes this number.
       </Note>
-      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <div className="mt-4 inline-wrap gap-3 border-t border-line pt-4">
         <button
           type="button"
           onClick={() => void clearRecord()}
@@ -551,7 +553,7 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
         >
           Delete the record
         </button>
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {runtime?.recording
             ? 'Clears the file and starts counting again.'
             : 'Turn the record on to clear it.'}
@@ -599,7 +601,7 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       title="Arabic pronunciation"
       description="A second text-only pass adds the short vowels, shadda and hamza writing that make an Arabic sentence pronounceable."
       aside={
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {enabled ? 'On for Arabic' : 'Off'}
         </span>
       }
@@ -612,12 +614,12 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
 
       <form
         onSubmit={chooseEngine}
-        className="mt-4 flex flex-col gap-2"
+        className="mt-4 stack gap-2"
         key={engine}
       >
         <label
           htmlFor="tashkeelEngine"
-          className="text-[0.8rem] font-[600]"
+          className="text-micro font-semibold"
         >
           Vowelled by
         </label>
@@ -637,18 +639,18 @@ export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
       </form>
 
       <div
-        className="mt-4 flex flex-col gap-2"
+        className="mt-4 stack gap-2"
         key={model}
       >
         <label
           htmlFor="tashkeelModel"
-          className="text-[0.8rem] font-[600]"
+          className="text-micro font-semibold"
         >
           {engine === 'ichkil' ? 'Fallback vowelling model' : 'Vowelling model'}
         </label>
         <form
           onSubmit={submit}
-          className="flex flex-col gap-2"
+          className="stack gap-2"
         >
           <input
             type="text"
@@ -779,7 +781,7 @@ export function MemoryCard({ hud }: { hud: Hud }) {
       title="Remembered settings"
       description="Every change made on these pages is kept on the machine that runs the server, so the next start behaves the same way."
     >
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="inline-wrap gap-3">
         <button
           type="button"
           onClick={reset}
@@ -787,26 +789,26 @@ export function MemoryCard({ hud }: { hud: Hud }) {
         >
           Reset to server defaults
         </button>
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           {file
             ? 'Deletes every remembered value and starts from the environment the server was launched with.'
             : 'Remembering is switched off, so there is nothing to reset.'}
         </span>
       </div>
       {file && (
-        <p className="mt-2 mb-0 break-all font-mono text-[0.8rem] text-muted">
+        <p className="mt-2 mb-0 break-all font-mono text-micro text-muted">
           {file}
         </p>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <div className="mt-4 inline-wrap gap-3 border-t border-line pt-4">
         <button
           type="button"
           onClick={clearBrowser}
         >
           Clear this browser&rsquo;s settings
         </button>
-        <span className="text-[0.8rem] text-muted">
+        <span className="text-micro text-muted">
           Forgets the voice choices and the model address and token held in this
           browser tab.
         </span>

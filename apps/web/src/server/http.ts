@@ -8,10 +8,11 @@
 import { z } from 'zod';
 import { isRefusal } from './errors';
 import { getSession } from './session';
-import { WEB_SOURCE_KINDS } from '../shared/protocol';
+import { MAX_CONFERENCE_CHANNELS, WEB_SOURCE_KINDS } from '../shared/protocol';
 import {
   isAnalysisOutcome,
   isTashkeelEngine,
+  isVarietyId,
   SUPPORTED_LANGUAGES,
   isSpokenLanguage,
   TASHKEEL_ENGINES,
@@ -19,14 +20,27 @@ import {
 import type {
   AnalysisOutcome,
   AssistMode,
+  CaptionOutcome,
   SpokenLanguage,
   TashkeelEngine,
   TurnOutcome,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 import { isAssistMode } from '@web3web4/privatic-core/modes';
-import type { HistoryQuery, TurnQuery } from '@web3web4/privatic-history';
-import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
-import type { ClientCommand } from '../shared/protocol';
+import { parseChannel } from './settings';
+import type {
+  CaptionQuery,
+  HistoryQuery,
+  TurnQuery,
+} from '@web3web4/privatic-history';
+import {
+  HISTORY_LIMIT_MAX,
+  MAX_PROMPT,
+} from '@web3web4/privatic-settings/limits';
+import type { ClientCommand, PromptKind } from '../shared/protocol';
+
+/** The prompt kinds, in the order a page would list them. */
+const PROMPT_KINDS: PromptKind[] = ['translate', 'rewrite'];
 
 export function json(body: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(body), {
@@ -95,6 +109,12 @@ const sourceKindField = z.enum(WEB_SOURCE_KINDS);
 const intervalField = z.number().min(0.2).max(3600);
 const hazardField = z.number().int().min(0).max(1000);
 const nonBlankField = z.string().refine((v) => v.trim().length > 0);
+/**
+ * A model name that may be blank, because blank is what hands the work back to
+ * the default model. Capped at the ceiling the setup store accepts so a long
+ * string is refused here rather than dropped on the way to disk.
+ */
+const modelOrBlankField = z.string().trim().max(64);
 /** Which engine adds the Arabic vowel marks. */
 const tashkeelEngineField = z.custom<TashkeelEngine>((v) =>
   isTashkeelEngine(v),
@@ -112,6 +132,25 @@ const urlField = z.string().refine((v) => {
     return false;
   }
 }, 'Provide a full URL such as http://127.0.0.1:11434.');
+
+/**
+ * One channel of a session, named by its id: `ar` shows the words exactly as the
+ * room said them to an Arabic reader, `ar!` shows their standard form.
+ * `parseChannel` is the single place an id becomes a channel, so a command cannot
+ * name a variety that is not a variety or invent a mode the caption has no field
+ * for.
+ */
+const channelField = z
+  .string()
+  .trim()
+  .refine((v) => parseChannel(v) !== null, 'Unknown channel.');
+/** The channels of one session, in the order the page shows them. */
+const channelListField = z
+  .array(channelField)
+  .min(1)
+  .max(MAX_CONFERENCE_CHANNELS)
+  .transform((list) => [...new Set(list)]);
+const varietyField = z.custom<VarietyId>((v) => isVarietyId(v));
 
 const commandSchemas = {
   mode: z.object({ mode: requiredModeField, question: z.string().optional() }),
@@ -151,7 +190,23 @@ const commandSchemas = {
     speechModel: nonBlankField,
     textModel: nonBlankField,
   }),
+  // Blank is allowed and means the model that answers also names the language.
+  talkLanguageModel: z.object({ model: modelOrBlankField }),
   talkSpeakTheirs: z.object({ on: z.boolean() }),
+  // The room's variety and its channels travel with the start, so a session can
+  // never be running under a setup the page is not showing.
+  sessionStart: z.object({
+    variety: varietyField,
+    channels: channelListField,
+  }),
+  sessionChannels: z.object({ channels: channelListField }),
+  // Empty text is a value: it hands the rule back to the one this build ships
+  // with, which is what the page's reset button sends. The ceiling is the store's
+  // own, so a request the store would refuse never reaches it.
+  prompt: z.object({
+    kind: z.enum(PROMPT_KINDS),
+    text: z.string().max(MAX_PROMPT),
+  }),
 };
 
 /** Error a caller can act on, per command, matching the HUD's wording. */
@@ -176,7 +231,12 @@ const commandErrors = {
   talk: '"on" must be true or false.',
   talkPair: `"my" and "their" must be two different languages from: ${SUPPORTED_LANGUAGES.join(', ')}.`,
   talkModels: 'Non-empty "speechModel" and "textModel" strings are required.',
+  talkLanguageModel:
+    '"model" must be a model name, or empty for the model that answers.',
   talkSpeakTheirs: '"on" must be true or false.',
+  sessionStart: `"variety" must be a variety this build knows and "channels" 1-${MAX_CONFERENCE_CHANNELS} channel ids such as ar or ar-eg!.`,
+  sessionChannels: `"channels" must be 1-${MAX_CONFERENCE_CHANNELS} channel ids such as ar or ar-eg!.`,
+  prompt: `"kind" must be one of: ${PROMPT_KINDS.join(', ')}, and "text" must be at most ${MAX_PROMPT} characters (empty uses the built-in rules).`,
 };
 
 /**
@@ -320,12 +380,44 @@ export function validateCommand(
           }
         : commandErrors.talkModels;
     }
+    case 'talkLanguageModel': {
+      const p = commandSchemas.talkLanguageModel.safeParse(body);
+      return p.success
+        ? { type: 'talkLanguageModel', model: p.data.model }
+        : commandErrors.talkLanguageModel;
+    }
     case 'talkSpeakTheirs': {
       const p = commandSchemas.talkSpeakTheirs.safeParse(body);
       return p.success
         ? { type: 'talkSpeakTheirs', on: p.data.on }
         : commandErrors.talkSpeakTheirs;
     }
+    case 'sessionStart': {
+      const p = commandSchemas.sessionStart.safeParse(body);
+      return p.success
+        ? {
+            type: 'sessionStart',
+            variety: p.data.variety,
+            channels: p.data.channels,
+          }
+        : commandErrors.sessionStart;
+    }
+    case 'sessionStop':
+      return { type: 'sessionStop' };
+    case 'sessionChannels': {
+      const p = commandSchemas.sessionChannels.safeParse(body);
+      return p.success
+        ? { type: 'sessionChannels', channels: p.data.channels }
+        : commandErrors.sessionChannels;
+    }
+    case 'prompt': {
+      const p = commandSchemas.prompt.safeParse(body);
+      return p.success
+        ? { type: 'prompt', kind: p.data.kind, text: p.data.text }
+        : commandErrors.prompt;
+    }
+    case 'sessionClear':
+      return { type: 'sessionClear' };
     case 'clearRecord':
       return { type: 'clearRecord' };
     case 'clearTurns':
@@ -394,6 +486,12 @@ const turnOutcomeField = z.enum([
   'error',
 ]) satisfies z.ZodType<TurnOutcome>;
 
+/** Whether a caption is what its listener asked for, or the fallback. */
+const captionOutcomeField = z.enum([
+  'ok',
+  'source-only',
+]) satisfies z.ZodType<CaptionOutcome>;
+
 const turnQuerySchema = z.object({
   // A page of a conversation, like a page of the record: the ceiling is a page
   // size, not how many exchanges the file keeps.
@@ -430,6 +528,52 @@ export function parseTurnQuery(
       ...(limit !== undefined ? { limit } : {}),
       ...(offset !== undefined ? { offset } : {}),
       ...(outcome !== undefined ? { outcome } : {}),
+      ...(since !== undefined ? { sinceMs: since } : {}),
+    },
+  };
+}
+
+/** Filter for `GET /api/captions`. Shaped like {@link turnQuerySchema}. */
+const captionQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  outcome: captionOutcomeField.optional(),
+  channel: z.string().trim().min(1).max(64).optional(),
+  since: z.coerce.number().int().min(0).optional(),
+});
+
+const CAPTION_QUERY_ERROR = `"limit" must be 1-500, "offset" a whole number, "outcome" one of: ${captionOutcomeField.options.join(', ')}, "channel" a channel id, "since" a time in milliseconds.`;
+
+/**
+ * Parse the `/api/captions` query. Returns `{ error }` instead of throwing so the
+ * route answers 400 with a message instead of 500.
+ *
+ * `channel` is not validated against the variety table: a caption is filed under
+ * the id the session was running with, and a listener filtering by a channel that
+ * no longer exists should get an empty list rather than an error about a spelling.
+ */
+export function parseCaptionQuery(
+  params: URLSearchParams,
+): { query: CaptionQuery } | { error: string } {
+  const pick = (key: string): string | undefined => {
+    const value = params.get(key);
+    return value === null || value === '' ? undefined : value;
+  };
+  const p = captionQuerySchema.safeParse({
+    limit: pick('limit'),
+    offset: pick('offset'),
+    outcome: pick('outcome'),
+    channel: pick('channel'),
+    since: pick('since'),
+  });
+  if (!p.success) return { error: CAPTION_QUERY_ERROR };
+  const { limit, offset, outcome, channel, since } = p.data;
+  return {
+    query: {
+      ...(limit !== undefined ? { limit } : {}),
+      ...(offset !== undefined ? { offset } : {}),
+      ...(outcome !== undefined ? { outcome } : {}),
+      ...(channel !== undefined ? { channel } : {}),
       ...(since !== undefined ? { sinceMs: since } : {}),
     },
   };
@@ -567,8 +711,30 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'talkModels':
       await session.setTalkModels(command.speechModel, command.textModel);
       return;
+    case 'talkLanguageModel':
+      await session.setTalkLanguageModel(command.model);
+      return;
     case 'talkSpeakTheirs':
       await session.setTalkSpeakTheirs(command.on);
+      return;
+    case 'sessionStart':
+      await session.startSession(command);
+      return;
+    case 'sessionStop':
+      await session.stopSession();
+      return;
+    case 'sessionChannels':
+      await session.setSessionChannels(command.channels);
+      return;
+    case 'sessionClear':
+      await session.clearSessionCaptions();
+      return;
+    case 'prompt':
+      if (command.kind === 'translate') {
+        await session.setTranslatePrompt(command.text);
+      } else {
+        await session.setRewritePrompt(command.text);
+      }
       return;
     case 'clearTurns':
       await session.clearTurns();

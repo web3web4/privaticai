@@ -16,7 +16,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { isActive, railSections, sectionFor } from './nav';
+import { isActive, railGroups, sectionFor } from './nav';
 import { StatusBar } from './status-bar';
 import { Notices } from './ui';
 import type { Hud } from './use-hud';
@@ -34,7 +34,8 @@ export function AppShell({ hud, children }: { hud: Hud; children: ReactNode }) {
   // assumes it does; the answer only ever changes how a row looks, never which
   // rows exist, so a late answer cannot disagree with the document this page came
   // in as. See `railSections`.
-  const sections = railSections({ talk: hud.runtime?.talk.allowed ?? true });
+  const talk = hud.runtime?.talk.allowed ?? true;
+  const conference = hud.runtime?.session.allowed ?? true;
 
   // Client navigation replaces `<main>` without moving anyone. A keyboard or
   // screen-reader user who chose a section stays where the old page was, so the
@@ -73,23 +74,39 @@ export function AppShell({ hud, children }: { hud: Hud; children: ReactNode }) {
           className="app-rail"
           aria-label="Sections"
         >
-          <ul>
-            {sections.map((entry) => (
-              <li key={entry.href}>
-                <Link
-                  href={entry.href}
-                  aria-current={
-                    isActive(entry.href, pathname) ? 'page' : undefined
-                  }
-                  aria-disabled={entry.closed === null ? undefined : 'true'}
-                  data-closed={entry.closed === null ? undefined : ''}
-                  title={entry.closed ?? undefined}
-                >
-                  {entry.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {railGroups({ talk, conference }).map((group) => (
+            <div
+              className="app-rail-group"
+              key={group.group}
+            >
+              <p
+                className="app-rail-label"
+                id={`rail-${group.group}`}
+              >
+                {group.label}
+              </p>
+              <ul
+                role="list"
+                aria-labelledby={`rail-${group.group}`}
+              >
+                {group.entries.map((entry) => (
+                  <li key={entry.href}>
+                    <Link
+                      href={entry.href}
+                      aria-current={
+                        isActive(entry.href, pathname) ? 'page' : undefined
+                      }
+                      aria-disabled={entry.closed === null ? undefined : 'true'}
+                      data-closed={entry.closed === null ? undefined : ''}
+                      title={entry.closed ?? undefined}
+                    >
+                      {entry.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
 
         <main

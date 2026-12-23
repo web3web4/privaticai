@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   speak,
+  captionSpeech,
   stopSpeaking,
   speechSupported,
   listVoices,
@@ -24,7 +25,12 @@ import {
   type SpeechSettings,
   type WebVoice,
 } from '../src/components/speech.js';
-import type { ConversationTurn } from '@web3web4/privatic-core/types';
+import type {
+  ConversationTurn,
+  CaptionRecord,
+  SpokenLanguage,
+  VarietyId,
+} from '@web3web4/privatic-core/types';
 
 interface StubUtterance {
   text: string;
@@ -474,5 +480,97 @@ describe('what an exchange says out loud', () => {
     );
     expect(lines).toHaveLength(1);
     expect(lines[0]?.text).toBe('أين الباب؟');
+  });
+});
+
+// `captionSpeech` reads the two fields the server sends per variety, nothing more.
+const varieties: { id: VarietyId; language: SpokenLanguage }[] = [
+  { id: 'en', language: 'en' },
+  { id: 'de', language: 'de' },
+  { id: 'ar', language: 'ar' },
+  { id: 'ar-eg', language: 'ar' },
+];
+
+const caption: CaptionRecord = {
+  seq: 3,
+  segment: 7,
+  saidAt: 1000,
+  channel: 'ar!',
+  variety: 'ar-eg',
+  roomVariety: 'ar-eg',
+  source: 'قال المتحدث: أهلاً',
+  text: 'يقول المتحدث: أهلاً',
+  rewritten: true,
+  outcome: 'ok',
+  latencyMs: 900,
+  transcribeModel: 'a',
+  translateModel: 'b',
+};
+
+describe('captionSpeech', () => {
+  it('reads a caption belonging to my channel', () => {
+    expect(
+      captionSpeech(caption, { channel: 'ar!', speak: true }, varieties),
+    ).toEqual({
+      text: caption.text,
+      language: 'ar',
+    });
+  });
+
+  it("stays silent for another listener's channel", () => {
+    expect(
+      captionSpeech(
+        { ...caption, channel: 'de!' },
+        { channel: 'ar!', speak: true },
+        varieties,
+      ),
+    ).toBeNull();
+  });
+
+  it('stays silent while my device is muted', () => {
+    expect(
+      captionSpeech(caption, { channel: 'ar!', speak: false }, varieties),
+    ).toBeNull();
+  });
+
+  it('never reads a caption that has no words', () => {
+    expect(
+      captionSpeech(
+        { ...caption, text: '   ' },
+        { channel: 'ar!', speak: true },
+        varieties,
+      ),
+    ).toBeNull();
+  });
+
+  it('never reads a warning in place of a caption', () => {
+    expect(
+      captionSpeech(
+        { ...caption, outcome: 'source-only', text: 'قال المتحدث: أهلاً' },
+        { channel: 'ar!', speak: true },
+        varieties,
+      ),
+    ).toBeNull();
+  });
+
+  it('picks the voice language of the channel, not of the room', () => {
+    const german: CaptionRecord = {
+      ...caption,
+      channel: 'de!',
+      variety: 'de',
+      text: 'Der Redner sagt: Hallo',
+    };
+    expect(
+      captionSpeech(german, { channel: 'de!', speak: true }, varieties),
+    ).toEqual({
+      text: 'Der Redner sagt: Hallo',
+      language: 'de',
+    });
+  });
+
+  it('stays silent when the table has no voice for the channel', () => {
+    expect(
+      captionSpeech(caption, { channel: 'ar!', speak: true }, []),
+    ).toBeNull();
   });
 });

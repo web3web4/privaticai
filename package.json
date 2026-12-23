@@ -24,8 +24,9 @@
     "check": "pnpm --filter privaticai run check",
     "devices": "pnpm --filter privaticai devices",
     "web": "pnpm --filter @web3web4/privatic-web dev",
+    "site": "pnpm --filter @web3web4/privatic-site dev",
     "board": "node .agents/skills/task-plans/scripts/board.mjs",
-    "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist"
+    "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist apps/*/out"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

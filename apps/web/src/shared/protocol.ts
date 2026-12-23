@@ -8,13 +8,18 @@
 import type {
   AnalysisOutcome,
   AssistMode,
+  CaptionRecord,
   ConversationTurn,
   DiscardedInfo,
   LanguageOption,
   ModelInfo,
   Priority,
+  SegmentInfo,
+  SessionChannel,
+  SessionGap,
   SpokenLanguage,
   TashkeelEngine,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 
 /**
@@ -32,6 +37,17 @@ export const SOURCE_PENDING = 'starting…';
  * startup config all come from here, so a new source is added in one place.
  */
 export const WEB_SOURCE_KINDS = ['demo', 'webcam', 'file'] as const;
+
+/**
+ * How many languages one room is captioned into.
+ *
+ * Each channel is one more model call per segment, and every call competes with
+ * the segment behind it for the same model. Past a handful, the backlog overflows
+ * and every channel loses captions to gain one. The page caps its picker, the
+ * command validator refuses a longer list and the host slices to this, so the
+ * number lives where all three can see it.
+ */
+export const MAX_CONFERENCE_CHANNELS = 8;
 export type WebSourceKind = (typeof WEB_SOURCE_KINDS)[number];
 
 /** A sentence the engine produced, ready to render (and optionally speak). */
@@ -148,6 +164,10 @@ export interface RuntimeDto {
   speak: boolean;
   /** The spoken conversation between two languages, as the pages show it. */
   talk: TalkRuntimeDto;
+  /** One room captioned into several languages at once, as the page shows it. */
+  session: SessionRuntimeDto;
+  /** The rules a person can rewrite, with the built-in each one replaces. */
+  prompts: PromptDto[];
   /**
    * Where remembered settings live, or null when they are switched off
    * (`PRIVATIC_SETTINGS=0` or `PRIVATIC_SETTINGS_DB=off`). With the file in
@@ -158,10 +178,111 @@ export interface RuntimeDto {
 }
 
 /**
+ * One system prompt a person may rewrite, with the built-in it replaces.
+ *
+ * The built-in is sent as it ships, with `{{from}}` and `{{to}}` where the two
+ * language or variety names go. Those two names are always put back by the code,
+ * so an edit can drop them and still ask for the right languages; nothing else in
+ * the rules is added, removed or reworded behind the editor's back.
+ */
+export interface PromptDto {
+  kind: PromptKind;
+  /** Human label for the edit box. */
+  label: string;
+  /**
+   * Which page edits this one, and therefore which other page also follows it:
+   * a rule shared by two surfaces is edited in one place, not in two.
+   */
+  pages: string[];
+  /** The rules this build ships with. */
+  builtIn: string;
+  /** What is in force now: the saved rules, or the built-in when nothing is saved. */
+  value: string;
+  /** Whether `value` is an edit rather than the built-in. */
+  edited: boolean;
+}
+
+/** The prompts a person can rewrite. */
+export type PromptKind = 'translate' | 'rewrite';
+
+/**
+ * One selectable variety, flattened from core's variety table.
+ *
+ * The table itself lives in a module that also carries the prompt text, so a
+ * client component cannot import it; the page picks from this instead, the same
+ * way it picks a mode from `ModeDto`.
+ */
+export interface VarietyDto {
+  id: VarietyId;
+  name: string;
+  nativeName: string;
+  /** The language its words are written and spoken in. */
+  language: SpokenLanguage;
+  /**
+   * The standard variety it is rewritten into. Equal to `id` when it is already
+   * standard, which is how a page knows a channel for it needs no rewrite.
+   */
+  standard: VarietyId;
+}
+
+/**
+ * The continuous session — one room captioned into several languages at once.
+ *
+ * Only the server's side is here: what the room was declared to speak, which
+ * channels are on show, and how much of the room has been read. Whether a tab is
+ * sending its microphone is never server state, exactly as with the talk pages:
+ * a tab holds its own microphone, and the tab that opened one knows about it.
+ */
+export interface SessionRuntimeDto {
+  /** Whether a session is offered at all (`PRIVATIC_CONFERENCE=0` closes it). */
+  allowed: boolean;
+  running: boolean;
+  /** What the room was declared to speak. Never inferred. */
+  variety: VarietyId;
+  /** The channels on show. At least one while a session runs. */
+  channels: SessionChannel[];
+  /** Segments of the room read since the session started. */
+  segments: number;
+  /** Captions produced since the session started. */
+  captions: number;
+  /** Segments refused because the backlog was full — what every gap is made of. */
+  dropped: number;
+  /** Short sounds the bounder threw away: a cough, a knock. */
+  noise: number;
+  /** Segments accepted and waiting for a model. */
+  backlog: number;
+  /** The last failure, in words, or null. */
+  lastError: string | null;
+  /**
+   * Why a start would be refused right now, in words a person can act on, or
+   * null when starting is possible. The page shows it on the control instead of
+   * letting the press fail.
+   */
+  refusal: string | null;
+  /** Model that reads the room's audio. */
+  speechModel: string;
+  /** Model that rewrites the dialect and answers each channel. */
+  textModel: string;
+  /**
+   * Whether a browser that has chosen nothing of its own speaks the captions of
+   * the channel it opened. A first-run default in exactly the sense of the
+   * `speak` on `StateDto`: the browser's own choice wins from the moment the
+   * person there touches the control.
+   */
+  speakDefault: boolean;
+  /**
+   * Rows of captions in the record, or null while recording is off — the same
+   * rule the frame record follows, so the number only appears where there is
+   * something to inspect.
+   */
+  storedCaptions: number | null;
+}
+
+/**
  * The two-language conversation, as every page shows it.
  *
  * Only the server's side is here: what the process was started to do, and the
- * two languages and two models it answers with. Whether a microphone is open is
+ * two languages and the models it answers with. Whether a microphone is open is
  * never server state — a tab holds its own microphone, and the page that opened
  * one knows about it.
  */
@@ -178,6 +299,18 @@ export interface TalkRuntimeDto {
   speechModel: string;
   /** Model that writes the sentence in the other language. */
   textModel: string;
+  /**
+   * Model that names the language of a spoken sentence. Empty means the model
+   * that answers also names it: one model for the whole exchange, which is why
+   * it is the default and not a choice someone forgot to make.
+   */
+  languageModel: string;
+  /**
+   * How many different models one turn may name. A page cannot offer a model
+   * that would push past it, and a request that does is refused with this
+   * number in the reason. Core owns the number and the reason behind it.
+   */
+  modelCap: number;
   /** Whether the other person's sentence is read aloud too. */
   speakTheirs: boolean;
 }
@@ -252,6 +385,23 @@ export interface HistoryPageDto {
   next: number | null;
 }
 
+/**
+ * A page of stored captions.
+ *
+ * Paged by offset rather than by an id cursor: a caption's number restarts with
+ * every session, so no field of the row is a stable pointer into the table, while
+ * the rows themselves are appended in order.
+ */
+export interface CaptionPageDto {
+  captions: CaptionRecord[];
+  /** Rows matching the same filters, ignoring the offset. */
+  total: number;
+  /** Path of the database file, so a person knows which file they are reading. */
+  path: string;
+  /** Offset of the next (older) page, or null at the end. */
+  next: number | null;
+}
+
 /** Machine health, flattened from core's `HealthReport`. */
 export interface HealthDto {
   ok: boolean;
@@ -303,6 +453,22 @@ export interface StateDto {
    */
   lastTurn: ConversationTurn | null;
   /**
+   * Every caption of the newest segment of a session, empty before the first one
+   * or when no session has run in this process.
+   *
+   * A listener opens their page in the middle of a talk and needs the sentence
+   * the room is on, not a blank panel until the next one lands. One segment is
+   * the honest size: a transcript is the record's job, and a machine that is not
+   * recording has no transcript to hand out.
+   */
+  lastCaptions: CaptionRecord[];
+  /**
+   * Every variety a room or a channel may be set to, for the conference page's
+   * pickers. `modes` has the same job for the assist modes: a client component
+   * cannot read core's tables, which carry prompt text.
+   */
+  varieties: VarietyDto[];
+  /**
    * Pickable languages with the model's support. `voice` is always empty: the
    * server cannot know which voices this *browser* can speak, so the client
    * checks `speechSynthesis.getVoices()` itself.
@@ -338,6 +504,32 @@ export type ServerEvent =
    * the reason in `outcome`; a press that heard no words arrives as `silent`.
    */
   | { type: 'turn'; turn: ConversationTurn }
+  /**
+   * One caption of the continuous session: one segment of the room, in one
+   * channel. The channel is named on the caption, so a listener who follows one
+   * language ignores the rest without a second subscription.
+   *
+   * It is not called `caption`: that name already belongs to the vision caption
+   * the Live page shows, and the two are different things.
+   */
+  | { type: 'sessionCaption'; caption: CaptionRecord }
+  /**
+   * One segment of the room was read, whether or not it produced captions. This
+   * is what tells a page the room is still being heard — a room that goes quiet
+   * has to look quiet, not broken.
+   */
+  | { type: 'sessionSegment'; segment: SegmentInfo }
+  /**
+   * Captions that will never arrive. A listener is always told: a silent hole in
+   * a transcript reads as a sentence nobody said.
+   */
+  | { type: 'sessionGap'; gap: SessionGap }
+  /**
+   * The session's running state, its channels, or its counters moved. Sent with
+   * the full block rather than a delta, so a page that subscribed late or missed
+   * an event is correct after the next one.
+   */
+  | { type: 'session'; session: SessionRuntimeDto }
   | { type: 'stats'; stats: StatsDto }
   /** A new thumbnail is ready to fetch; sent even when the caption was deduped. */
   | { type: 'frame'; seq: number }
@@ -410,10 +602,45 @@ export type ClientCommand =
    * vision model, which cannot take audio.
    */
   | { type: 'talkModels'; speechModel: string; textModel: string }
+  /**
+   * The model that names the language of a spoken sentence. Empty hands that
+   * back to the model that answers, which is how the conversation starts. A
+   * name here is the one thing a person can add to what one turn costs.
+   */
+  | { type: 'talkLanguageModel'; model: string }
   /** Whether the other person's sentence is read aloud as well as shown. */
   | { type: 'talkSpeakTheirs'; on: boolean }
+  /**
+   * Start reading the room. The room's variety and the channels come with the
+   * start rather than as separate settings: a session with no channels has
+   * nothing to do, and starting with a channel list that is not the one shown is
+   * exactly the mistake a control should not be able to make.
+   */
+  | { type: 'sessionStart'; variety: VarietyId; channels: string[] }
+  /** Stop reading the room. Whatever is still queued is dropped, and said so. */
+  | { type: 'sessionStop' }
+  /**
+   * Change the channels while the room is being read. The room's variety does
+   * not change under a running session — captions before the change would be
+   * standardised from a different declaration than the ones after it.
+   *
+   * A channel is named by its id alone (`ar`, `ar-eg!`), and the server derives
+   * the variety and the mode from it: the id is what every caption is filed
+   * under, so it is the only thing worth sending and the only thing trusted.
+   */
+  | { type: 'sessionChannels'; channels: string[] }
+  /** Delete every stored caption. The page asks first. */
+  | { type: 'sessionClear' }
   /** Delete every stored turn of the conversation. The page asks first. */
   | { type: 'clearTurns' }
+  /**
+   * Rewrite one rule the models are given, or hand it back to the one this build
+   * ships with by sending empty text.
+   *
+   * One command for both rules rather than one each: the pages show whatever
+   * `runtime.prompts` lists, so a client never has to know how many rules exist.
+   */
+  | { type: 'prompt'; kind: PromptKind; text: string }
   /**
    * Forget every remembered setting and hand this run back to the environment
    * variables. The page asks before sending this; it does not touch what this

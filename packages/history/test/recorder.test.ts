@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_MAX_CAPTIONS,
   DEFAULT_MAX_ROWS,
   DEFAULT_MAX_TURNS,
   openHistory,
@@ -20,6 +21,7 @@ import type {
 } from '../src/recorder.js';
 import type {
   AnalysisRecord,
+  CaptionRecord,
   ConversationTurn,
   TurnOutcome,
 } from '@web3web4/privatic-core/types';
@@ -80,6 +82,7 @@ async function openStore(
   options: {
     maxRows?: number;
     maxTurns?: number;
+    maxCaptions?: number;
     encodeDisplay?: (jpeg: Buffer) => Promise<Buffer | null>;
   } = {},
 ): Promise<HistoryStore> {
@@ -450,6 +453,7 @@ describeSqlite('turns', () => {
     expect(empty.stats()).toEqual({
       records: 0,
       turns: 0,
+      captions: 0,
       turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
     });
 
@@ -474,6 +478,7 @@ describeSqlite('turns', () => {
     expect(store.stats()).toEqual({
       records: 2,
       turns: 8,
+      captions: 0,
       turnOutcomes: { ok: 2, silent: 1, refused: 3, failed: 2 },
     });
   });
@@ -547,6 +552,7 @@ describeSqlite('turn retention and clearing', () => {
     expect(store.stats()).toEqual({
       records: 0,
       turns: 0,
+      captions: 0,
       turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
     });
   });
@@ -565,6 +571,7 @@ describeSqlite('turns after close', () => {
     expect(store.stats()).toEqual({
       records: 0,
       turns: 0,
+      captions: 0,
       turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
     });
     expect(store.clearTurns()).toEqual({
@@ -577,8 +584,8 @@ describeSqlite('turns after close', () => {
   });
 });
 
-describeSqlite('a file from before the turns table', () => {
-  it('opens it, keeps its frames, and gains the turns table', async () => {
+describeSqlite('a file from an earlier schema', () => {
+  it('opens it, keeps its frames, and gains the tables it is missing', async () => {
     const { DatabaseSync } = await import('node:sqlite');
     const path = join(dir, 'v1.db');
     const created = await openHistory({ path });
@@ -589,7 +596,9 @@ describeSqlite('a file from before the turns table', () => {
 
     // Put the file back the way the previous build left it.
     const older = new DatabaseSync(path);
-    older.exec('DROP TABLE turns;\nPRAGMA user_version = 1;');
+    older.exec(
+      'DROP TABLE turns;\nDROP TABLE captions;\nPRAGMA user_version = 1;',
+    );
     older.close();
 
     const opened = await openHistory({ path });
@@ -606,8 +615,150 @@ describeSqlite('a file from before the turns table', () => {
 
     const file = new DatabaseSync(path);
     expect(file.prepare('PRAGMA user_version').get()).toEqual({
-      user_version: 2,
+      user_version: 3,
     });
     file.close();
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * Captions
+ * ------------------------------------------------------------------------ */
+
+function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
+  return {
+    seq: 1,
+    segment: 1,
+    saidAt: 1_700_000_020_000,
+    channel: 'en',
+    variety: 'en',
+    roomVariety: 'ar-eg',
+    source: '\u0645\u062a\u0649 \u0646\u0633\u062a\u0631\u062f\u061f',
+    text: 'When do we ship?',
+    rewritten: true,
+    outcome: 'ok',
+    latencyMs: 810,
+    transcribeModel: 'gemma4:e4b',
+    translateModel: 'qwen3:4b',
+    ...over,
+  };
+}
+
+describeSqlite('captions', () => {
+  it('stores a caption and reads it back whole', async () => {
+    const store = await openStore('caption-roundtrip.db');
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+    expect(store.recordCaption(caption())).toBe(true);
+    expect(store.recordCaption(caption({ seq: 2, channel: 'de' }))).toBe(true);
+
+    const { rows, total } = store.listCaptions();
+    expect(total).toBe(2);
+    // Newest first, and a caption never disturbs the frames or the turns.
+    expect(rows.map((row) => row.channel)).toEqual(['de', 'en']);
+    expect(rows[1]).toEqual(caption());
+    expect(await store.count()).toBe(1);
+    expect(store.countTurns()).toBe(1);
+    expect(store.countCaptions()).toBe(2);
+  });
+
+  it('keeps the rule of a caption that fell back to the room\u2019s words', async () => {
+    const store = await openStore('caption-rule.db');
+    store.recordCaption(
+      caption({
+        outcome: 'source-only',
+        rule: 'source-letters',
+        rewritten: false,
+      }),
+    );
+
+    expect(store.listCaptions().rows[0]).toMatchObject({
+      outcome: 'source-only',
+      rule: 'source-letters',
+      rewritten: false,
+    });
+    expect(store.listCaptions().rows[0]?.rule).toBe('source-letters');
+  });
+
+  it('filters by channel and outcome, and pages without changing the total', async () => {
+    const store = await openStore('caption-filters.db');
+    store.recordCaption(caption({ seq: 1, saidAt: 1000 }));
+    store.recordCaption(
+      caption({ seq: 2, saidAt: 2000, channel: 'de', outcome: 'source-only' }),
+    );
+    store.recordCaption(caption({ seq: 3, saidAt: 3000, channel: 'de' }));
+
+    expect(store.listCaptions({ channel: 'de' }).total).toBe(2);
+    expect(store.listCaptions({ outcome: 'source-only' }).total).toBe(1);
+    expect(store.listCaptions({ sinceMs: 2000 }).total).toBe(2);
+    expect(store.listCaptions({ sinceMs: 2001 }).total).toBe(1);
+    expect(store.listCaptions({ channel: 'de', sinceMs: 2500 }).total).toBe(1);
+    const page = store.listCaptions({ limit: 1, offset: 1 });
+    expect(page.rows).toHaveLength(1);
+    expect(page.total).toBe(3);
+  });
+
+  it('trims captions to its own cap and leaves the other tables alone', async () => {
+    const store = await openStore('caption-cap.db', { maxCaptions: 2 });
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+    for (let i = 1; i <= 5; i++)
+      store.recordCaption(caption({ seq: i, saidAt: 1000 + i }));
+
+    expect(store.countCaptions()).toBe(2);
+    expect(store.listCaptions().rows.map((row) => row.seq)).toEqual([5, 4]);
+    expect(store.countTurns()).toBe(1);
+    expect(await store.count()).toBe(1);
+  });
+
+  it('counts captions in the stats and clears only them', async () => {
+    const store = await openStore('caption-clear.db');
+    await store.record(record({ frameSeq: 1 }));
+    store.recordTurn(turn({ seq: 1 }));
+    store.recordCaption(caption({ seq: 1 }));
+    store.recordCaption(caption({ seq: 2 }));
+
+    expect(store.stats()).toMatchObject({
+      records: 1,
+      turns: 1,
+      captions: 2,
+    });
+    expect(store.clearCaptions()).toEqual({ ok: true, removed: 2 });
+    expect(store.countCaptions()).toBe(0);
+    expect(store.countTurns()).toBe(1);
+    expect(await store.count()).toBe(1);
+
+    expect(store.clearAll()).toBe(true);
+    expect(store.stats()).toEqual({
+      records: 0,
+      turns: 0,
+      captions: 0,
+      turnOutcomes: { ok: 0, silent: 0, refused: 0, failed: 0 },
+    });
+  });
+
+  it('answers without throwing after the store is closed', async () => {
+    const store = await openStore('caption-closed.db');
+    expect(store.recordCaption(caption())).toBe(true);
+    store.close();
+
+    expect(store.recordCaption(caption({ seq: 2 }))).toBe(false);
+    expect(store.listCaptions()).toEqual({ rows: [], total: 0 });
+    expect(store.countCaptions()).toBe(0);
+    expect(store.clearCaptions()).toEqual({
+      ok: false,
+      error: 'history store is closed',
+      removed: 0,
+    });
+  });
+
+  it('caps at the documented default when the host says nothing', async () => {
+    await openStore('caption-default-cap.db');
+    expect(DEFAULT_MAX_CAPTIONS).toBeGreaterThan(0);
+    // The cap is enforced on write, not by a timer a host could forget.
+    const small = await openStore('caption-small-cap.db', { maxCaptions: 1 });
+    small.recordCaption(caption({ seq: 1, saidAt: 1000 }));
+    small.recordCaption(caption({ seq: 2, saidAt: 2000 }));
+    expect(small.listCaptions().rows.map((row) => row.seq)).toEqual([2]);
   });
 });

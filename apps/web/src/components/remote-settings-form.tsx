@@ -143,17 +143,17 @@ export function RemoteSettingsForm({
       title="Ring remote"
       description="A Bluetooth ring sends keys, and this browser decides which of them drive the page. The choice is remembered by this browser on this machine, not by the server: keys arrive at whichever window has focus, so a phone wearing a ring and a laptop that is not can be open at the same time."
     >
-      <div className="flex flex-col gap-4">
+      <div className="stack gap-4">
         <RemoteLearnForm
           map={learnMap}
           language={language}
           onBind={(map) => update({ profile: 'custom', map })}
         />
 
-        <div className="flex flex-col gap-2">
+        <div className="stack gap-2">
           <label
             htmlFor="remote-profile"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Drive the page with
           </label>
@@ -181,10 +181,10 @@ export function RemoteSettingsForm({
           )}
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="stack gap-2">
           <label
             htmlFor="remote-log"
-            className="text-[0.8rem] font-[600]"
+            className="text-micro font-semibold"
           >
             Key logger
           </label>
@@ -207,7 +207,7 @@ export function RemoteSettingsForm({
               </option>
             ))}
           </select>
-          <p className="mt-0 mb-0 text-[0.8rem] text-muted">
+          <p className="mt-0 mb-0 text-micro text-muted">
             With the logger on, every key this page receives is listed under{' '}
             <strong>Last keys</strong> above, newest first. Naming a button
             above needs none of that: this list is for a key that has to be
@@ -217,8 +217,8 @@ export function RemoteSettingsForm({
 
         {mapping.length > 0 && (
           <div>
-            <h3 className="text-[0.8rem] font-[600]">What each button does</h3>
-            <ul className="my-0 ml-0 list-none space-y-1 p-0 text-[0.85rem]">
+            <h3 className="text-micro font-semibold">What each button does</h3>
+            <ul className="my-0 ml-0 list-none space-y-1 p-0 text-meta">
               {mapping.map((line) => (
                 <li key={line}>{line}</li>
               ))}
@@ -229,12 +229,12 @@ export function RemoteSettingsForm({
         {notices.length > 0 && <Notices notices={notices} />}
 
         <details>
-          <summary className="cursor-pointer text-[0.8rem] font-[600]">
+          <summary className="cursor-pointer text-micro font-semibold">
             Advanced — the map as text
           </summary>
           {settings.profile === 'custom' ? (
             <form
-              className="mt-2 flex flex-col gap-2"
+              className="mt-2 stack gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 update({ map: draft });
@@ -242,7 +242,7 @@ export function RemoteSettingsForm({
             >
               <label
                 htmlFor="remote-map"
-                className="text-[0.8rem] font-[600]"
+                className="text-micro font-semibold"
               >
                 Button map
               </label>
@@ -250,12 +250,12 @@ export function RemoteSettingsForm({
                 id="remote-map"
                 rows={8}
                 spellCheck={false}
-                className="w-full font-mono text-[0.8rem]"
+                className="w-full font-mono text-micro"
                 value={draft}
                 placeholder={REMOTE_MAP_STARTER}
                 onChange={(event) => setDraft(event.currentTarget.value)}
               />
-              <p className="mt-0 mb-0 text-[0.8rem] text-muted">
+              <p className="mt-0 mb-0 text-micro text-muted">
                 One button per line: <code>Enter stop-or-describe</code>. A line
                 is the key, then the action, then the mode for <code>mode</code>
                 , then <code>hold</code> for a held press. Lines starting with{' '}

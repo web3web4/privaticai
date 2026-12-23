@@ -9,10 +9,14 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   forwardAnalyses,
+  forwardCaptions,
   openHistory,
   type HistoryStore,
 } from '../src/index.js';
-import type { AnalysisRecord } from '@web3web4/privatic-core/types';
+import type {
+  AnalysisRecord,
+  CaptionRecord,
+} from '@web3web4/privatic-core/types';
 
 let dir: string;
 const open: HistoryStore[] = [];
@@ -55,6 +59,70 @@ afterEach(() => {
 
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
+});
+
+/** One caption of one segment of one room. */
+function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
+  return {
+    seq: 1,
+    segment: 1,
+    saidAt: 1_700_000_000_000,
+    channel: 'ar!',
+    variety: 'ar',
+    roomVariety: 'ar-eg',
+    source: 'قال المتحدث كذا',
+    text: 'قال المتحدث كذا',
+    rewritten: true,
+    outcome: 'ok',
+    latencyMs: 1200,
+    transcribeModel: 'gemma4:e4b',
+    translateModel: 'qwen3:4b',
+    ...over,
+  };
+}
+
+describe('forwardCaptions', () => {
+  it('writes every caption it is given, and needs no flush', async () => {
+    const store = await storeFor('captions.db');
+    const forward = forwardCaptions(store, () => {});
+    forward(caption());
+    forward(caption({ seq: 2, channel: 'en' }));
+
+    // Synchronous by design: a caption is a small row, and a session that has to
+    // await the record would drop captions when the disk is slow.
+    expect(store.countCaptions()).toBe(2);
+    expect(store.listCaptions().rows[0]?.channel).toBe('en');
+  });
+
+  it('reports a store that says no, such as a closed one, and stops trying', () => {
+    const failures: string[] = [];
+    const store = {
+      recordCaption: () => false,
+    } as unknown as HistoryStore;
+
+    const forward = forwardCaptions(store, (message) => failures.push(message));
+    forward(caption());
+    forward(caption({ seq: 2 }));
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('closed');
+  });
+
+  it('reports a store that throws, and never throws at the session', () => {
+    const failures: string[] = [];
+    const store = {
+      recordCaption: () => {
+        throw new Error('disk full');
+      },
+    } as unknown as HistoryStore;
+
+    const forward = forwardCaptions(store, (message) => failures.push(message));
+    expect(() => forward(caption())).not.toThrow();
+    expect(() => forward(caption({ seq: 2 }))).not.toThrow();
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('disk full');
+  });
 });
 
 describe('forwardAnalyses', () => {
