@@ -1,0 +1,11 @@
+{
+  "priority": "high",
+  "blocked": "needs the ring in hand (a person)",
+  "moves": [
+    {
+      "at": "2026-12-22 10:08",
+      "to": "todo",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    }
+  ]
+}

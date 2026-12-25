@@ -262,8 +262,14 @@ export function createApp(roots, { token, wip = null, name = null } = {}) {
   const table = routes(list, { wip });
   const loopback = (req) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? "");
   async function handle(req, res) {
-    const url = new URL(req.url, "http://localhost");
     if (!loopback(req)) return send(res, 403, { error: "This board answers 127.0.0.1 only." });
+    let url;
+    try {
+      url = new URL(req.url, "http://localhost");
+    } catch(error) {
+      // Left uncaught, a path such as `//[` would end the process.
+      return send(res, 400, { error: "Bad request." , details: error });
+    }
     const asset = req.method === "GET" && FILES[url.pathname];
     if (asset) return send(res, 200, readFileSync(join(ASSETS, asset[0]), "utf8"), asset[1]);
     const key = `${req.method} ${url.pathname}`;

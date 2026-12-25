@@ -4,54 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
-  skills-drift:
-    uses: web3web4/.github/.github/workflows/skills-drift.yml@main
-    with:
-      skills: task-plans prompt-authoring-guide local-llm-delegation
-
-  agents-md:
-    uses: web3web4/.github/.github/workflows/agents-md-check.yml@main
-    with:
-      requiredSections: Project Overview,Project Status,Project Type,Development Rules,Commands
-      verifyScripts: true
-
-  markdownlint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # Rule set lives in .markdownlint-cli2.jsonc; the globs there are the
-      # file list, so the linter is invoked with no arguments.
-      - run: pnpm exec markdownlint-cli2
-
-  task-plans:
-    uses: web3web4/.github/.github/workflows/task-plans-check.yml@main
-
-  actionlint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download actionlint
-        id: get_actionlint
-        run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash)
-        shell: bash
-
-      - name: Lint GitHub Actions
-        run: ${{ steps.get_actionlint.outputs.executable }} -color
-        shell: bash
+  standards:
+    uses: web3web4/.github/.github/workflows/standards.yml@main

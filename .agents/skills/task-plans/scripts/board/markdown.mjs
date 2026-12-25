@@ -8,7 +8,7 @@
 //
 // Without a window there is nothing to clean raw HTML with, so raw HTML is escaped instead and the
 // server sends no images either way. The three rules run in both modes, which is what lets
-// `node --test engineering-standards/task-plans/board.test.mjs` check them without a browser.
+// `node --test tests/task-plans/board.test.mjs` check them without a browser.
 
 import MarkdownIt from "./markdown-it.mjs";
 import DOMPurify from "./purify.mjs";

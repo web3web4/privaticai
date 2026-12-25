@@ -15,7 +15,7 @@ export const OPEN = new Set(["todo", "doing", "review"]);
 export const NEEDS_OUTCOME = new Set(["review", "done"]);
 export const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const STATE_FILE = "board.json";
+export const CARD_DATA_DIR = "card-data";
 export const NOTES_FILE = "notes.md";
 
 export function isDir(path) {
@@ -93,13 +93,14 @@ export function findArtifact(root, ref, artifacts = collect(root).artifacts) {
   if (typeof ref !== "string" || !ref.trim()) throw new UsageError("Name an artifact: a path, a file name, or an open slug.");
   const wanted = ref.trim();
   // Only a file counts as a path, so a slug that happens to name a folder (`docs`) is still a slug.
-  const path = [resolve(wanted), resolve(dirname(root), wanted)].find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
-  if (path) {
+  const paths = [resolve(wanted), resolve(dirname(root), wanted)].filter((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+  // The same relative path can exist in the working folder's repository and in this one.
+  for (const path of paths) {
     const real = realpathSync(path);
     const found = artifacts.find((a) => realpathSync(a.path) === real);
     if (found) return found;
-    throw new UsageError(`Not an artifact under ${rel(root, root)}/: ${ref}`);
   }
+  if (paths.length) throw new UsageError(`Not an artifact under ${rel(root, root)}/: ${ref}`);
   const byFile = artifacts.filter((a) => a.file === wanted || a.file === `${wanted}.md`);
   if (byFile.length === 1) return byFile[0];
   const bySlug = artifacts.filter((a) => a.slug === wanted && a.status !== "done");

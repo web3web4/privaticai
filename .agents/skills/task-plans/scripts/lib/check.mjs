@@ -1,16 +1,27 @@
 // The rules for the whole tree. `check` prints what this returns; CI runs it in every consumer.
 import { readFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileProblems, placeholderProblems } from "./markdown.mjs";
-import { readState, statePath } from "./state.mjs";
+import { cardDataFiles, readCardData } from "./card-data.mjs";
 import { OPEN, collect, entries, rel } from "./tree.mjs";
 
 // <status>/<category>/<artifact file name>, as cited in any Markdown file, absolute or relative.
 const REFERENCE = /(?<![\w-])(?:todo|doing|review|done)\/[a-z0-9]+(?:-[a-z0-9]+)*\/(\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md)/g;
 const SKIPPED_FOLDERS = new Set(["node_modules"]);
 
+// A folder or file that cannot be read (a database's data directory) or vanishes during the scan
+// (build output) is left out: the scan must not fail a move that has already happened.
+function readable(read, missing) {
+  try {
+    return read();
+  } catch (error) {
+    if (["EACCES", "EPERM", "ENOENT"].includes(error.code)) return missing;
+    throw error;
+  }
+}
+
 function markdownFiles(dir, found = []) {
-  for (const entry of entries(dir).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of readable(() => entries(dir), []).sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(dir, entry.name);
     if (entry.isDirectory() && !SKIPPED_FOLDERS.has(entry.name)) markdownFiles(path, found);
     else if (entry.isFile() && entry.name.endsWith(".md")) found.push(path);
@@ -25,7 +36,7 @@ export function stalePaths(root, artifacts) {
   for (const a of artifacts) byFile.set(a.file, [...(byFile.get(a.file) ?? []), a]);
   const stale = [];
   for (const path of markdownFiles(dirname(root))) {
-    readFileSync(path, "utf8")
+    readable(() => readFileSync(path, "utf8"), "")
       .split(/\r?\n/)
       .forEach((text, index) => {
         for (const match of text.matchAll(REFERENCE)) {
@@ -68,21 +79,19 @@ export function checkTree(root) {
     if (group.length > 1) for (const a of group) report(a.path, `"${slug}" is open ${group.length} times; one task, one artifact`);
   }
 
-  const state = readState(root);
-  const where = statePath(root);
-  for (const p of state.problems) {
-    const about = p.card && byFile.get(p.card)?.[0]?.path;
-    problems.push({ path: where, about, line: `${rel(root, where)}${p.card ? `: ${p.card}` : ""}: ${p.message}` });
-  }
-  for (const [file, entry] of state.entries) {
+  const data = readCardData(root);
+  for (const p of data.problems) report(p.path, p.message, p.card && byFile.get(p.card)?.[0]?.path);
+  for (const path of cardDataFiles(root)) {
+    const file = `${basename(path, ".json")}.md`;
     const about = byFile.get(file)?.[0]?.path;
     if (!about) {
-      problems.push({ path: where, line: `${rel(root, where)}: ${file} is not an artifact; remove its entry or restore the file` });
+      report(path, `${file} is not an artifact; delete this file or restore the artifact`);
       continue;
     }
-    for (const dep of Array.isArray(entry.depends) ? entry.depends : []) {
-      if (!byFile.has(dep)) problems.push({ path: where, about, line: `${rel(root, where)}: ${file} depends on ${dep}, which is not an artifact` });
-      if (dep === file) problems.push({ path: where, about, line: `${rel(root, where)}: ${file} depends on itself` });
+    const depends = data.entries.get(file)?.depends;
+    for (const dep of Array.isArray(depends) ? depends : []) {
+      if (!byFile.has(dep)) report(path, `depends on ${dep}, which is not an artifact`, about);
+      if (dep === file) report(path, "depends on itself", about);
     }
   }
 

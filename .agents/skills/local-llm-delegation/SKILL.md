@@ -5,9 +5,7 @@ description: Delegate bulk or mechanical sub-tasks (extract, classify, summarise
 
 # Local LLM Delegation
 
-Run `node .agents/skills/local-llm-delegation/scripts/ask.mjs --help` for the command, the two tiers, and the exit codes. Do not read the script or the standards document to use it.
-
-This skill is shared across repositories and carries no project-specific content. Do not edit the installed copy. A project's own exclusions live in its `AGENTS.md`.
+Run `node .agents/skills/local-llm-delegation/scripts/ask.mjs --help` for the command, the two tiers, and the exit codes. Do not read the script to use it.
 
 ## When to delegate
 

@@ -9,10 +9,12 @@ These files are project-specific. Guidance shared across projects belongs in a s
 
 ## Index
 
-| File                        | Purpose                                                     | When to read                                                                    |
-| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `architecture-reference.md` | Tech stack, patterns, architectural decisions               | Tasks involving stack choices, new dependencies, or architecture                |
-| `gotchas-reference.md`      | Operational traps: processes, camera, model, hosts, tooling | Runs that hang or stay silent, capture/TTS debugging, changes to host contracts |
+| File                        | Purpose                                                             | When to read                                                                               |
+| --------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `architecture-reference.md` | Tech stack, patterns, architectural decisions                       | Tasks involving stack choices, new dependencies, or architecture                           |
+| `code-rules-reference.md`   | Rules for modes, conversation, session, setup, record, web host     | Before changing code in `packages/` or `apps/web`                                          |
+| `dev-commands-reference.md` | Running the pipeline, the web host and the prompt lab               | Before running any of them                                                                 |
+| `gotchas-reference.md`      | Operational traps: processes, camera, model, hosts, builds, tooling | Runs that hang or stay silent, capture/TTS debugging, build or test failures, host changes |
 
 ## Shared skills (not in this folder)
 

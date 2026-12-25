@@ -26,15 +26,15 @@ import {
   parsePriority,
   placeCard,
   PRIORITIES,
-  readState,
-  readStateForWrite,
+  readCardData,
+  readCardDataForWrite,
   recordMove,
   since,
   sortColumn,
   stamp,
-  statePath,
-  writeState,
-} from "./state.mjs";
+  cardDataFiles,
+  writeCardData,
+} from "./card-data.mjs";
 import {
   COLUMNS,
   DEFERRED,
@@ -81,7 +81,9 @@ function cardOf(root, a, entry) {
     priority: entry?.priority ?? null,
     rank: entry?.rank ?? null,
     owner: entry?.owner ?? null,
+    ownerSession: entry?.ownerSession ?? null,
     reviewer: entry?.reviewer ?? null,
+    reviewerSession: entry?.reviewerSession ?? null,
     blocked: entry?.blocked ?? null,
     depends: entry?.depends ?? [],
     moves: entry?.moves ?? [],
@@ -91,8 +93,23 @@ function cardOf(root, a, entry) {
 
 /** Every card in board order: by column, then each column's own order. */
 export function cards(root, statuses = COLUMNS) {
+  return settled(() => readCards(root, statuses));
+}
+
+// Reads take no lock, so a card can be renamed between the listing and the read; then list again.
+function settled(read) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return read();
+    } catch (error) {
+      if (error.code !== "ENOENT" || attempt === 5) throw error;
+    }
+  }
+}
+
+function readCards(root, statuses) {
   const { artifacts } = collect(root);
-  const { entries } = readState(root);
+  const { entries } = readCardData(root);
   const all = artifacts.map((a) => cardOf(root, a, entries.get(a.file)));
   const byFile = new Map(all.map((c) => [c.file, c]));
   for (const card of all) {
@@ -105,10 +122,12 @@ export function cards(root, statuses = COLUMNS) {
 }
 
 export function show(root, ref) {
-  const a = findArtifact(root, ref);
-  const card = cards(root).find((c) => c.file === a.file && c.status === a.status);
-  const { text } = readText(a.path);
-  return { ...card, content: text, steps: stepsOf(text) };
+  return settled(() => {
+    const a = findArtifact(root, ref);
+    const card = cards(root).find((c) => c.file === a.file && c.status === a.status);
+    const { text } = readText(a.path);
+    return { ...card, content: text, steps: stepsOf(text) };
+  });
 }
 
 function guard(path, sha, what = "The file") {
@@ -117,9 +136,12 @@ function guard(path, sha, what = "The file") {
   }
 }
 
-function saveState(root, entries) {
-  writeState(root, entries, new Set(collect(root).artifacts.map((a) => a.file)));
-}
+const handOverOf = (moves) => moves?.findLast((m) => m.to === "review");
+
+// A move that did the work: it took the card to work on it, or handed it over. A reviewer's
+// return, and a change of category, are neither.
+const authored = (m) =>
+  m.from !== m.to && (m.to === "review" || (m.to === "doing" && (!m.from || m.from === "todo" || m.from === DEFERRED)));
 
 // Whether following `depends` from `from` arrives at `target`.
 function reaches(entries, from, target, seen = new Set()) {
@@ -135,7 +157,7 @@ function oneLine(name, value) {
   return text;
 }
 
-function createOp(root, { category, slug, summary, by, status = "doing", priority, context, now = new Date() }) {
+function createOp(root, { category, slug, summary, by, session, status = "doing", priority, context, now = new Date() }) {
   if (!SLUG.test(slug ?? "")) throw new UsageError(`Slug must be lowercase words joined by hyphens: ${slug ?? ""}`);
   const text = oneLine("summary", summary);
   if (!text) throw new UsageError("A new artifact needs a summary: one line that says what the task is.");
@@ -151,7 +173,7 @@ function createOp(root, { category, slug, summary, by, status = "doing", priorit
   const open = artifacts.find((a) => OPEN.has(a.status) && a.slug === slug);
   if (open) throw new Refused(`"${slug}" is already open: ${rel(root, open.path)}. One task, one artifact.`);
 
-  const { entries } = readStateForWrite(root);
+  const { entries } = readCardDataForWrite(root);
   const folder = folderOf(root, status, category);
   // Git does not keep empty folders, so a fresh clone can lack this one.
   mkdirSync(folder, { recursive: true });
@@ -165,20 +187,23 @@ function createOp(root, { category, slug, summary, by, status = "doing", priorit
   }
   const entry = entryOf(entries, `${time.file}-${slug}.md`);
   if (level) entry.priority = level;
-  if (status === "doing") entry.owner = author;
-  recordMove(entry, { at: time.text, to: status, by: author });
-  saveState(root, entries);
+  if (status === "doing") {
+    entry.owner = author;
+    entry.ownerSession = session;
+  }
+  recordMove(entry, { at: time.text, to: status, by: author, session });
+  writeCardData(root, entries);
   return { path: rel(root, path) };
 }
 
-function moveOp(root, { ref, status, category, by, before, after, now = new Date() }) {
+function moveOp(root, { ref, status, category, by, session, before, after, now = new Date() }) {
   if (!COLUMNS.includes(status)) throw new UsageError(`Unknown status "${status}". Use ${COLUMNS.join(", ")}.`);
   const a = findArtifact(root, ref);
   if (status === DEFERRED) {
     if (category) throw new UsageError("deferred/ has no category folders.");
     if (a.status !== "todo") throw new UsageError("deferred/ sits under todo/; only an artifact in todo/ can be deferred.");
   }
-  const { entries } = readStateForWrite(root);
+  const { entries } = readCardDataForWrite(root);
   const who = oneLine("by", by);
   // deferred/ has no category folders, so the move into it records the category to return to.
   const remembered = entries.get(a.file)?.moves?.findLast((m) => m.to === DEFERRED && m.category)?.category;
@@ -197,19 +222,44 @@ function moveOp(root, { ref, status, category, by, before, after, now = new Date
   }
   const destination = join(folder, a.file);
   if (existsSync(destination)) throw new Refused(`${rel(root, destination)} already exists; the move would overwrite it.`);
+  // Everything that can refuse does so before the card is renamed.
+  if (before && after) throw new UsageError("Name one neighbour: before or after.");
+  if (before || after) {
+    if (status === "done") throw new Refused("done/ is ordered by when the work finished; it has no manual order.");
+    const neighbour = findArtifact(root, before || after);
+    if (neighbour.status !== status || neighbour.file === a.file) throw new UsageError(`The card to place it next to is not in ${status}/. Nothing was moved.`);
+  }
   mkdirSync(folder, { recursive: true });
   renameSync(a.path, destination);
 
-  const entry = entryOf(entries, a.file);
-  recordMove(entry, { at: stamp(now).text, from: a.status, to: status, by: who, category: status === DEFERRED ? a.category : undefined });
-  delete entry.rank;
-  // Taking a card from the queue makes the mover its owner. A card returned from review or reopened
-  // from done keeps its owner: the author continues the work.
-  if (status === "doing" && who && (a.status === "todo" || a.status === DEFERRED || !entry.owner)) entry.owner = who;
-  if (a.status === "review") delete entry.reviewer;
-  // A card that finished or was handed back is no longer waiting on the answer it was blocked for.
-  if (NEEDS_OUTCOME.has(status) || a.status === "review") delete entry.blocked;
-  saveState(root, entries);
+  // A change of category alone is not a step in the work: the card keeps its data.
+  if (status !== a.status) {
+    const entry = entryOf(entries, a.file);
+    recordMove(entry, { at: stamp(now).text, from: a.status, to: status, by: who, session, category: status === DEFERRED ? a.category : undefined });
+    delete entry.rank;
+    // Taking a card from the queue makes the mover its owner. A card returned from review or
+    // reopened from done keeps its author, who continues the work: the reviewer never becomes it.
+    if (status === "doing") {
+      if (a.status === "todo" || a.status === DEFERRED) {
+        Object.assign(entry, { owner: who || undefined, ownerSession: who ? session : undefined });
+      } else if (!entry.owner) {
+        const author = a.status === "review" ? handOverOf(entry.moves) : { by: who, session };
+        Object.assign(entry, { owner: author?.by, ownerSession: author?.session });
+      }
+    }
+    if (a.status === "review") {
+      delete entry.reviewer;
+      delete entry.reviewerSession;
+    }
+    // A card that finished or was handed back no longer waits on the answer it was blocked for.
+    if (NEEDS_OUTCOME.has(status) || a.status === "review") delete entry.blocked;
+    try {
+      writeCardData(root, entries);
+    } catch (error) {
+      renameSync(destination, a.path);
+      throw error;
+    }
+  }
   if (before || after) orderOp(root, { ref: rel(root, destination), before, after });
 
   const real = resolve(destination);
@@ -274,15 +324,20 @@ function setOp(root, { ref, priority, owner, reviewer, blocked, depends }) {
   }
   const { artifacts } = collect(root);
   const a = findArtifact(root, ref, artifacts);
-  const { entries } = readStateForWrite(root);
+  const { entries } = readCardDataForWrite(root);
   const entry = entryOf(entries, a.file);
   if (priority !== undefined) {
     const level = parsePriority(priority);
     if (level !== entry.priority) delete entry.rank;
     entry.priority = level;
   }
-  if (owner !== undefined) entry.owner = oneLine("owner", owner) || undefined;
-  if (reviewer !== undefined) entry.reviewer = oneLine("reviewer", reviewer) || undefined;
+  // A session id belongs to the worker named, so it goes when the name changes.
+  for (const [field, value] of [["owner", owner], ["reviewer", reviewer]]) {
+    if (value === undefined) continue;
+    const name = oneLine(field, value) || undefined;
+    if (name !== entry[field]) delete entry[`${field}Session`];
+    entry[field] = name;
+  }
   if (blocked !== undefined) entry.blocked = oneLine("blocked", blocked) || undefined;
   if (depends !== undefined) {
     const refs = (Array.isArray(depends) ? depends : String(depends).split(",")).map((r) => String(r).trim()).filter(Boolean);
@@ -292,7 +347,7 @@ function setOp(root, { ref, priority, owner, reviewer, blocked, depends }) {
     if (loop) throw new UsageError(`${loop} already depends on this card, directly or through others; the two would wait for each other forever.`);
     entry.depends = files;
   }
-  saveState(root, entries);
+  writeCardData(root, entries);
   const { file: _file, moves: _moves, ...fields } = entries.get(a.file);
   return { path: rel(root, a.path), ...fields };
 }
@@ -312,54 +367,82 @@ function orderOp(root, { ref, before, after, top, bottom }) {
     if (!found) throw new UsageError(`${rel(root, target.path)} is not in ${a.status === DEFERRED ? "todo/deferred" : a.status}/ with this card.`);
     return found;
   };
-  const { entries } = readStateForWrite(root);
+  const { entries } = readCardDataForWrite(root);
   placeCard(entries, card, others, { before: anchorOf(before), after: anchorOf(after), top, bottom });
-  saveState(root, entries);
+  writeCardData(root, entries);
   const placed = cards(root, [a.status]);
   return { path: rel(root, a.path), position: placed.findIndex((c) => c.file === a.file) + 1, of: placed.length, priority: entries.get(a.file)?.priority ?? null };
 }
 
 const ready = (c) => !c.blocked && !c.waitingOn.length;
-const authorOf = (c) => c.owner ?? c.moves.findLast((m) => m.to === "review")?.by ?? null;
+
+// A session id settles whether two marks are the same worker when both sides have one, so a
+// worker cannot become someone else by changing --by. Without it only the name can.
+const sameWorker = (name, session, who) => (session && who.session ? session === who.session : name === who.by);
+
+// Whoever holds the card, or ever worked on it or handed it over, may not review it.
+function wrote(c, who) {
+  return sameWorker(c.owner, c.ownerSession, who) || c.moves.some((m) => authored(m) && sameWorker(m.by, m.session, who));
+}
+
+function assign(root, card, fields) {
+  const { entries } = readCardDataForWrite(root);
+  Object.assign(entryOf(entries, card.file), fields);
+  writeCardData(root, entries);
+}
 
 function nothing(queue, where, category) {
   if (!queue.length) return `${where} is empty${category ? ` for ${category}` : ""}.`;
   const blocked = queue.filter((c) => c.blocked).length;
   const waiting = queue.filter((c) => !c.blocked && c.waitingOn.length).length;
-  return `Nothing in ${where} is ready: ${blocked} blocked, ${waiting} waiting on another card${where === "review/" ? ", the rest are yours or held by another reviewer" : ""}.`;
+  return `Nothing in ${where} is ready: ${blocked} blocked, ${waiting} waiting on another card${where === "review/" ? ", the rest are yours or already have a reviewer" : ""}.`;
 }
 
 /**
- * The next card to work on, in the person's order. For a worker (`todo`): with `by`, first a card
- * that worker holds in doing/ and can continue (returned from review, or no longer blocked), then
- * the top of todo/ that is neither blocked nor waiting. For a reviewer (`review`): first a card it
- * already reviews, then the top of review/ that someone else wrote and nobody reviews. `claim`
- * takes the card in the same locked step, so two agents never get the same one.
+ * The next card to work on. First the card this session already holds under this name (in doing/,
+ * or under review). Else, in the person's order, the top of todo/ that is neither blocked nor
+ * waiting, or for a reviewer the top of review/ that someone else wrote and nobody reviews.
+ * `claim` takes the card in the same locked step, so two agents never get the same one.
+ *
+ * `resume` also takes over a card held under this name by another session: after a restart, or in
+ * a harness with no session id. It is opt-in because agents name themselves after their model, so
+ * that other session may be working on the card right now.
  */
-function nextOp(root, { column = "todo", category, by, claim = false } = {}) {
+function nextOp(root, { column = "todo", category, by, session, claim = false, resume = false } = {}) {
   if (column !== "todo" && column !== "review") throw new UsageError("next takes todo (the default) or review.");
-  const who = oneLine("by", by);
-  if ((claim || column === "review") && !who) throw new UsageError(`next ${column === "review" ? "review" : "--claim"} needs --by: the name you work under.`);
+  const who = { by: oneLine("by", by), session };
+  if ((claim || resume || column === "review") && !who.by) {
+    throw new UsageError(`next ${column === "review" ? "review" : claim ? "--claim" : "--resume"} needs --by: the name you work under.`);
+  }
+  // Blocks, dependencies and owners decide what may be offered, so unreadable data offers nothing.
+  readCardDataForWrite(root);
   const mine = (c) => !category || c.category === category;
+  const heldIn = (list, field) => {
+    const named = list.filter((c) => who.by && c[field] === who.by);
+    return named.find((c) => session && c[`${field}Session`] === session) ?? (resume ? named[0] : undefined);
+  };
+  const resumed = (card, field) => {
+    const key = `${field}Session`;
+    if (claim && card[key] !== (session ?? null)) assign(root, card, { [key]: session });
+    return { ...card, [key]: claim ? (session ?? null) : card[key], action: "resume" };
+  };
   if (column === "review") {
     const queue = cards(root, ["review"]).filter(mine);
-    const resume = queue.find((c) => c.reviewer === who);
-    if (resume) return { ...resume, action: "resume" };
-    const card = queue.find((c) => ready(c) && !c.reviewer && authorOf(c) !== who);
+    const held = heldIn(queue.filter((c) => ready(c) && !wrote(c, who)), "reviewer");
+    if (held) return resumed(held, "reviewer");
+    const card = queue.find((c) => ready(c) && !c.reviewer && !wrote(c, who));
     if (!card) throw new Refused(nothing(queue, "review/", category));
     if (!claim) return { ...card, action: "next" };
-    setOp(root, { ref: card.path, reviewer: who });
-    return { ...card, reviewer: who, action: "claimed" };
+    assign(root, card, { reviewer: who.by, reviewerSession: session });
+    return { ...card, reviewer: who.by, reviewerSession: session ?? null, action: "claimed" };
   }
-  if (who) {
-    const resume = cards(root, ["doing"]).find((c) => mine(c) && c.owner === who && ready(c));
-    if (resume) return { ...resume, action: "resume" };
-  }
+  const held = heldIn(cards(root, ["doing"]).filter((c) => mine(c) && ready(c)), "owner");
+  if (held) return resumed(held, "owner");
   const queue = cards(root, ["todo"]).filter(mine);
   const card = queue.find(ready);
   if (!card) throw new Refused(nothing(queue, "todo/", category));
   if (!claim) return { ...card, action: "next" };
-  const moved = moveOp(root, { ref: card.path, status: "doing", by: who });
+  const moved = moveOp(root, { ref: card.path, status: "doing", by: who.by, session });
   return { ...cards(root, ["doing"]).find((c) => c.file === card.file), action: "claimed", stale: moved.stale };
 }
 
@@ -410,7 +493,7 @@ export function slugify(text) {
 }
 
 /** Turns note N into a todo card and removes it from notes.md. A `[high]` tag in it is its priority. */
-function notePromoteOp(root, { n, sha, category, summary, slug, priority, context, by, now = new Date() }) {
+function notePromoteOp(root, { n, sha, category, summary, slug, priority, context, by, session, now = new Date() }) {
   const { notes: file, entry } = takeNote(root, n, sha);
   const firstSentence = /^.+?[.!?](?=\s|$)/.exec(plain(entry.text))?.[0] ?? plain(entry.text);
   const title = oneLine("summary", summary) || firstSentence.slice(0, 120);
@@ -420,6 +503,7 @@ function notePromoteOp(root, { n, sha, category, summary, slug, priority, contex
     slug: slug || slugify(title),
     summary: title,
     by,
+    session,
     status: "todo",
     priority: priority ?? tag,
     context: context?.trim() ? context : entry.raw,
@@ -429,13 +513,22 @@ function notePromoteOp(root, { n, sha, category, summary, slug, priority, contex
   return { ...made, note: n };
 }
 
+/** How many things in the card data cannot be read; reads go on without them. */
+export function dataProblems(root) {
+  return readCardData(root).problems.length;
+}
+
 export function check(root, refs = []) {
-  const { problems, artifacts, strays } = checkTree(root);
+  return settled(() => checkOnce(root, refs));
+}
+
+function checkOnce(root, refs) {
+  const { problems, artifacts } = checkTree(root);
   if (!refs.length) return { lines: problems.map((p) => p.line), scope: artifacts.length };
   const wanted = new Set();
   for (const ref of refs) {
     const path = [resolve(ref), resolve(dirname(root), ref)].find((p) => existsSync(p));
-    const known = [...artifacts.map((a) => a.path), ...strays.map((s) => s.path), statePath(root)];
+    const known = [...artifacts.map((a) => a.path), ...problems.map((p) => p.path), ...cardDataFiles(root)];
     if (path && known.includes(realpathSync(path))) wanted.add(realpathSync(path));
     else wanted.add(findArtifact(root, ref, artifacts).path);
   }
@@ -443,18 +536,20 @@ export function check(root, refs = []) {
   return { lines, scope: wanted.size };
 }
 
-/** Changes whenever a card, the board state or the notes change; the page polls it. */
+/** Changes whenever a card, the card data or the notes change; the page polls it. */
 export function version(root) {
+  return settled(() => versionOnce(root));
+}
+
+function versionOnce(root) {
   const parts = [];
   for (const a of collect(root).artifacts) {
     const s = statSync(a.path);
     parts.push(`${a.path}:${s.size}:${s.mtimeMs}`);
   }
-  for (const path of [statePath(root), notesPath(root)]) {
-    if (existsSync(path)) {
-      const s = statSync(path);
-      parts.push(`${path}:${s.size}:${s.mtimeMs}`);
-    }
+  for (const path of [...cardDataFiles(root), notesPath(root)]) {
+    const s = statSync(path, { throwIfNoEntry: false });
+    if (s) parts.push(`${path}:${s.size}:${s.mtimeMs}`);
   }
   return shaOf(Buffer.from(parts.sort().join("\n"))).slice(0, 16);
 }

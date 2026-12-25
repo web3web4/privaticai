@@ -5,9 +5,9 @@ description: A kanban kept in git, one Markdown file per task moving through tod
 
 # Task Plans
 
-A kanban for one repository, kept in git. A card is a Markdown file, the artifact: why the task exists, the plan, the outcome. **The folder is the column**: `todo` → `doing` → `review` → `done`, plus `todo/deferred/` for parked work (never pick it up). Never write a status inside the file. Priority, order, owner, reviewer, blocked, dependencies and the move log live in `task-plans/board.json`: only the script writes it, and you never read it. `task-plans/todo/notes.md` is the notes pile for findings that are not tracked work.
+A kanban for one repository, kept in git. A card is a Markdown file, the artifact: why the task exists, the plan, the outcome. **The folder is the column**: `todo` → `doing` → `review` → `done`, plus `todo/deferred/` for parked work (never pick it up). Never write a status inside the file. Priority, order, owner, reviewer, blocked, dependencies and the move log live in `task-plans/card-data/`, one file per card: only the script writes them, and you never read them. `task-plans/todo/notes.md` is the notes pile for findings that are not tracked work.
 
-`AGENTS.md` sets what this skill must not assume: the **category names** (`AI Agent Workflow`), the **quality bar** (`Development Rules`; Procedures 1, 3 and 4 apply it), and the **gate commands and git rules** (`Commands`, `Git`; Procedures 4 and 5 run them). Never edit this skill to record project details.
+`AGENTS.md` sets what this skill must not assume: the **category names** (`AI Agent Workflow`), the **quality bar** (`Development Rules`; Procedures 1, 3 and 4 apply it), and the **gate commands and git rules** (`Commands`, `Git`; Procedures 4 and 5 run them).
 
 ## The script
 
@@ -35,7 +35,7 @@ Run this before any planning or implementation. The first case that matches appl
 
 - **Trivial, single-step change**: no artifact. Do the work.
 - **The user attached or named an artifact**: work from it. If its plan no longer matches the code, say so and ask. Move it to `doing/` when you start.
-- **The user says to take the next task**: run `plans.mjs next --by "<name>" --claim`, tell the user which card it took, then work from it as if they had named it. Without this instruction, never pick work from the board.
+- **The user says to take the next task**: run `plans.mjs next --by "<name>" --claim`, tell the user which card it took (`resume` means you already held it), then work from it as if they had named it. Without this instruction, never pick work from the board.
 - **The user tells you to work or review the board on your own**: read `.agents/skills/task-plans/autonomous.md` and follow it.
 - **The task continues earlier work and no artifact is known in this conversation**: show the user the `doing` and `review` lists and ask which one. Do not guess and do not create a second one. If none exists, treat it as a new task.
 - **New non-trivial task**: run `plans.mjs list todo doing review done` to confirm it is not already open or finished, then create the artifact (Procedure 1) before touching code or content.
@@ -89,7 +89,3 @@ A person, or an agent the user asked to review, accepts the work. The author nev
 ## Notes
 
 `todo/notes.md` holds stray findings, one top-level bullet each. A note becomes a card only when the user decides: `plans.mjs notes promote N <category> --by "<name>"` (a `[critical]`, `[high]`, `[medium]` or `[low]` tag becomes the priority).
-
-## Related skills
-
-`prompt-authoring-guide`: follow it when writing or reviewing prompts for major work.

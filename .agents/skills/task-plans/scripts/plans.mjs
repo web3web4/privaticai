@@ -12,7 +12,7 @@ import { COLUMNS, NOTES_FILE, findRoot } from "./lib/tree.mjs";
 const HELP = `plans.mjs - the task-plans kanban: list, create, move, order and check artifacts. Node 18+.
 
   plans.mjs [list] [todo|doing|review|done|deferred]... [-n N] [--json]   default: todo doing review
-  plans.mjs show CARD                      one card as JSON: fields, board state, steps, content, sha
+  plans.mjs show CARD                      one card as JSON: fields, card data, steps, content, sha
   plans.mjs new CATEGORY SLUG --summary TEXT --by NAME [--todo] [--priority LEVEL] [--context TEXT]
   plans.mjs move CARD STATUS [--category NAME] [--by NAME]
   plans.mjs set CARD [--priority LEVEL|none] [--owner N] [--reviewer N] [--blocked WHY] [--depends CARD,..]
@@ -20,17 +20,17 @@ const HELP = `plans.mjs - the task-plans kanban: list, create, move, order and c
   plans.mjs edit CARD [--summary TEXT] [--issue N] [--pr N] [--sha HEX]
   plans.mjs step CARD N [done|open] [--sha HEX]      plans.mjs step CARD add TEXT [--sha HEX]
   plans.mjs write CARD --sha HEX < FILE    replace the whole file
-  plans.mjs next [todo|review] [--by NAME] [--claim] [--category NAME] [--json]
+  plans.mjs next [todo|review] [--by NAME] [--claim] [--resume] [--category NAME] [--json]
   plans.mjs stats [--days N] [--json]      plans.mjs log [-n N] [--json]   the latest moves, by whom
   plans.mjs notes [--json] | notes add TEXT | notes drop N [--sha HEX]
   plans.mjs notes promote N CATEGORY --by NAME [--summary TEXT] [--priority LEVEL] [--sha HEX]
   plans.mjs check [CARD]...
 
 CARD: a path, a file name, or the slug of an artifact not yet done. LEVEL: critical, high, medium or low.
-Board state (priority, order, owner, blocked, depends, moves) is in task-plans/board.json; only this script writes it.
+Card data (priority, order, owner, blocked, depends, moves) is in task-plans/card-data/; only this script writes it.
 move refuses review/ and done/ until ## Outcome is filled and Context and Plan hold no template text; it clears blocked entering review/ or done/ and leaving review/.
-An empty value clears a field. next: with --by, a card you hold and can continue comes first; --claim
-takes it in one locked step. next review skips your own work.
+An empty value clears a field. next: offers the card your session already holds, else the top ready one; --claim
+takes it in one locked step; --resume takes over one held under your --by after a restart. review skips your work.
 
 Exit codes: 0 done   1 refused or a problem found (nothing written), or stale paths after a move
             2 bad arguments, or no task-plans/ folder   3 the file changed since --sha; nothing written`;
@@ -74,6 +74,20 @@ function whole(value, flag) {
 
 const json = (value) => console.log(JSON.stringify(value, null, 2));
 
+// Reads go on past unreadable card data, so say that the output may be missing some of it.
+function warnAboutData(root) {
+  const count = ops.dataProblems(root);
+  if (count) console.error(`warning: card data has ${count} problem(s), so priorities, owners or blocks may be missing here. Run: plans.mjs check`);
+}
+
+// The harness's session id, when it sets one. All that are set are joined: an agent started from
+// another agent's shell inherits the outer one's variable.
+const SESSION =
+  ["COPILOT_AGENT_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]
+    .map((name) => process.env[name])
+    .filter(Boolean)
+    .join("+") || undefined;
+
 function marks(card) {
   const out = [];
   if (card.priority) out.push(`[${card.priority}]`);
@@ -91,6 +105,7 @@ const commands = {
     const statuses = positional.length ? positional : ["todo", "doing", "review"];
     const limit = options.n === undefined ? Infinity : whole(options.n, "-n");
     const all = ops.cards(root, statuses);
+    warnAboutData(root);
     const rows = statuses.flatMap((s) => all.filter((c) => c.status === s).slice(0, limit));
     if (options.json) {
       json(rows);
@@ -106,6 +121,7 @@ const commands = {
   show(root, args) {
     const { positional } = parse(args, { min: 1, max: 1, name: "show" });
     json(ops.show(root, positional[0]));
+    warnAboutData(root);
     return 0;
   },
   new(root, args) {
@@ -113,13 +129,13 @@ const commands = {
     if (!options.summary) throw new UsageError("new needs --summary: one line that says what the task is.");
     if (!options.by) throw new UsageError("new needs --by: your model name and version.");
     const [category, slug] = positional;
-    const made = ops.create(root, { category, slug, ...options, status: options.todo ? "todo" : "doing" });
+    const made = ops.create(root, { category, slug, ...options, session: SESSION, status: options.todo ? "todo" : "doing" });
     console.log(made.path);
     return 0;
   },
   move(root, args) {
     const { options, positional } = parse(args, { values: ["category", "by"], min: 2, max: 2, name: "move" });
-    const result = ops.move(root, { ref: positional[0], status: positional[1], ...options });
+    const result = ops.move(root, { ref: positional[0], status: positional[1], ...options, session: SESSION });
     if (result.unchanged) {
       console.log(`${result.from} is already there${result.owner ? `, held by ${result.owner}` : ""}.`);
       return 0;
@@ -172,8 +188,8 @@ const commands = {
     return 0;
   },
   next(root, args) {
-    const { options, positional } = parse(args, { values: ["category", "by"], flags: ["json", "claim"], max: 1, name: "next" });
-    const card = ops.next(root, { ...options, column: positional[0] ?? "todo" });
+    const { options, positional } = parse(args, { values: ["category", "by"], flags: ["json", "claim", "resume"], max: 1, name: "next" });
+    const card = ops.next(root, { ...options, session: SESSION, column: positional[0] ?? "todo" });
     if (options.json) {
       json(card);
       return 0;
@@ -187,6 +203,7 @@ const commands = {
   stats(root, args) {
     const { options } = parse(args, { values: ["days"], flags: ["json"], name: "stats" });
     const s = ops.stats(root, { days: options.days === undefined ? 30 : whole(options.days, "--days") });
+    warnAboutData(root);
     if (options.json) json(s);
     else for (const line of formatStats(s)) console.log(line);
     return 0;
@@ -194,6 +211,7 @@ const commands = {
   log(root, args) {
     const { options } = parse(args, { values: ["n"], flags: ["json"], name: "log" });
     const moves = ops.activity(root, { limit: options.n === undefined ? 20 : whole(options.n, "-n") });
+    warnAboutData(root);
     if (options.json) json(moves);
     else if (!moves.length) console.log("no recorded moves");
     else for (const line of formatActivity(moves)) console.log(line);
@@ -215,7 +233,7 @@ const commands = {
     if (sub === "promote") {
       const { options, positional } = parse(rest, { values: ["summary", "by", "priority", "sha", "slug"], min: 2, max: 2, name: "notes promote" });
       if (!options.by) throw new UsageError("notes promote needs --by: your model name and version, or your name.");
-      const r = ops.notePromote(root, { n: whole(positional[0], "notes promote"), category: positional[1], ...options });
+      const r = ops.notePromote(root, { n: whole(positional[0], "notes promote"), category: positional[1], ...options, session: SESSION });
       console.log(r.path);
       return 0;
     }

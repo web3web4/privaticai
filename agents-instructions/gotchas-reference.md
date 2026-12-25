@@ -6,11 +6,33 @@
 > [`docs/DESIGN-DECISIONS.md`](../docs/DESIGN-DECISIONS.md) instead — the `D`
 > numbers below point there.
 
-The seven repo-wide workflow traps (import-extension asymmetry, stale `.next` /
-`dist/` output, the app-shell rule for new routes, the `settle()` tick, the
-Edge-graph rule for `instrumentation.ts`, pnpm `--` and name shadowing) live in `AGENTS.md`
-under **Gotchas That Cost Hours**. This file holds the rest: the traps you hit
-while running or changing the thing.
+The two traps that catch every session are in `AGENTS.md` under **Gotchas That
+Cost Hours**. This file holds the rest: the traps you hit while running or
+changing the thing.
+
+## Builds, imports and tests
+
+- `apps/web/src` uses **extensionless** relative imports (`'./session'`). Turbopack
+  does not map `.js` → `.ts` in the server/instrumentation graph, so a
+  `./session.js` specifier fails to resolve at build time. Vitest tests under
+  `apps/web/test` _do_ use `.js` specifiers. That asymmetry is intentional.
+- `tsc` does not delete the output of a deleted input. After removing a source
+  file, `pnpm clean` and rebuild, and grep the build output. Stale `dist/` files
+  keep a removed feature in the shipped build.
+- A background health check fires when the first tab subscribes, so "last event"
+  assertions in web tests need a `settle()` tick first
+  (`apps/web/test/session.test.ts`).
+- `apps/web/src/instrumentation.ts` must load `./server/shutdown` with a dynamic
+  `await import()` inside `register()`. A static import is compiled for the Edge
+  runtime too, which drags the Node-only engine into that graph: the terminal
+  fills with Edge-runtime warnings and the dev server loops on Turbopack `restart`
+  updates, so the page reloads several times a second. Check with
+  `grep -c 'Compiled in' apps/web/.next/dev/logs/next-development.log` over 15
+  idle seconds: it must not grow.
+- pnpm injects a literal `--` into `pnpm run <script> -- --flag`; `loadConfig`
+  filters it. `pnpm exec privatic` does not work (the bin is not linked at the
+  root), and neither does `pnpm --filter privaticai exec privatic`. Use the root
+  scripts or `node packages/cli/dist/main.js`.
 
 ## Processes and the camera
 

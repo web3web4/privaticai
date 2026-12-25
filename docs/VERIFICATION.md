@@ -1,8 +1,9 @@
 # VERIFICATION
 
 Everything below was **actually run** and the output is real (trimmed only where
-marked). Last full pass: **2026-11-27** on the M4 Pro MacBook described in
-`AGENTS.md`, after the org-standards adoption (D29); the sections below that
+marked). Last full pass: **2026-11-27** on the M4 Pro MacBook of the
+[verified environment](#verified-environment), after the org-standards adoption
+(D29); the sections below that
 block carry the 2026-11-26 monorepo-split captures. Section 11 is the recipe to
 re-run the whole matrix. The per-pass delta sections near the top are partial
 passes: each re-ran only what its change touched and reports the totals it saw
@@ -10,6 +11,23 @@ that day, so their test counts differ from each other and from section 1.
 The unit tests are `pnpm test`. This document covers what unit tests cannot:
 real ffmpeg, a real camera, a real model, real HTTP, a real browser, and the
 process table. If you change behaviour, re-run the sections that cover it.
+
+## Verified environment
+
+The machine and tool versions the POC is known to run on. This is the current
+supported configuration.
+
+|                 |                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| Verified        | 2026-12-12                                                                                                 |
+| OS / arch       | macOS (darwin) arm64, MacBook Pro M4 Pro                                                                   |
+| Node            | v22.22.0 (`engines` allow >= 20.9)                                                                         |
+| pnpm / turbo    | 10.32.1 (`packageManager`) / turbo 2.11.13                                                                 |
+| Next.js / React | 16.4.6 / 19.3.1                                                                                            |
+| Ollama          | 0.40.21 at `http://127.0.0.1:11434`                                                                        |
+| Default model   | `qwen3-vl:2b-instruct` (non-thinking, ~1.9 GB)                                                             |
+| ffmpeg          | 9.0.2 at `/opt/homebrew/bin/ffmpeg` — **not on PATH**; auto-found via Homebrew paths, or set `FFMPEG_PATH` |
+| Tests           | vitest suite per package, vitest 4.1.12                                                                    |
 
 ## Log stamps are the machine's clock, not UTC (2026-12-18)
 

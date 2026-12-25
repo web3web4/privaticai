@@ -712,9 +712,8 @@ pre-commit hooks are optional in the org standard, and CI enforces the same
 gates, so they are skipped to avoid a per-clone install step. The optional
 `local-llm` standard (agents delegate bulk development sub-tasks to the
 company's local LLM) applies to this repo's development work; adopting it takes
-a per-machine endpoint and key, plus the skill in the `skills:` input of the
-skills-drift workflow. Prettier formats
-this repo's Markdown (the org's "no Prettier for docs" note is scoped to the
+a per-machine endpoint and key in `~/.config/web3web4/local-llm.env`, which
+lives outside the repo. Prettier formats this repo's Markdown (the org's "no Prettier for docs" note is scoped to the
 standards repo itself); markdownlint gates structure, Prettier keeps wrapping
 stable, and `format:check` covers both.
 

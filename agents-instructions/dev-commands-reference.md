@@ -1,0 +1,58 @@
+# Dev Commands Reference
+
+> Read this file when you run the pipeline, the web host or the prompt lab. The
+> quality gates are in [`AGENTS.md`](../AGENTS.md).
+
+The repo has no `scripts/` directory. These are the daily loops.
+
+## Pipeline self-test (no camera, no speakers)
+
+Needs `pnpm build` first.
+
+```sh
+node packages/cli/dist/main.js --demo --once --plain --mute     # exit 0 = a sentence was produced
+node packages/cli/dist/main.js --demo --duration 12 --interval 1 --plain --mute
+```
+
+Live run against the real camera that makes no noise:
+
+```sh
+node packages/cli/dist/main.js --source webcam --duration 20 --plain --mute
+```
+
+## Web host (no camera needed)
+
+```sh
+pnpm --filter @web3web4/privatic-web build && pnpm --filter @web3web4/privatic-web start
+curl -s localhost:3000/api/state | head -c 400
+curl -sN --max-time 6 localhost:3000/api/events | head
+curl -s 'localhost:3000/api/health?refresh=1'
+curl -s localhost:3000/api/sources | head -c 400   # camera/model picker data
+curl -s 'localhost:3000/api/history?limit=3'       # the record (needs recording on)
+```
+
+## CLI flags, keys and exit codes
+
+Flags after a pnpm script need `run` and a separator:
+
+```sh
+pnpm run start -- --mode person --interval 3
+pnpm run once  -- --plain --mute
+```
+
+Keys during a live run: `g` guide, `r` read, `f` find, `p` person, `s` social,
+`h` hazard, `a` ask, `tab` next mode, `space` describe now, `m` mute, `q` quit.
+`ask` answers the `--question` you started with.
+
+Exit codes: `0` ok, `1` runtime failure (no frames or no output), `2` bad flags.
+
+## Prompt lab
+
+`tools/prompt-lab/` measures prompt changes on saved frames. It needs
+`pnpm build`, a running web host for the frames, and Ollama.
+
+```sh
+node tools/prompt-lab/capture.mjs && node tools/prompt-lab/mkframes.mjs   # frames into tools/prompt-lab/data/ (git-ignored)
+node tools/prompt-lab/run.mjs <label> 2                                   # language x mode x frame, writes data/result-<label>.json
+node tools/prompt-lab/fails.mjs <label> <lang>                            # wrong or flagged answers for one language
+```

@@ -1,0 +1,22 @@
+{
+  "owner": "Copilot (Copilot SDK in VS Code)",
+  "moves": [
+    {
+      "at": "2026-12-23 03:27",
+      "to": "doing",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-23 04:11",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-23 04:34",
+      "from": "review",
+      "to": "done",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    }
+  ]
+}

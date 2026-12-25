@@ -1,6 +1,6 @@
 // Flow numbers from the recorded moves. A card moved without plans.mjs has no record of when, so
 // it is counted where it is, but left out of every time-based number rather than guessed.
-import { PRIORITIES, parseStamp } from "./state.mjs";
+import { PRIORITIES, parseStamp } from "./card-data.mjs";
 import { COLUMNS } from "./tree.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;

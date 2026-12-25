@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Asks the company's free local LLM. Node 18+, no dependencies.
 // Layout: constants, parseArgs, loadConfig, resolveTier, callServer, queue, main.
-// Behaviour is documented in engineering-standards/local-llm/ (web3web4/.github).
+// Behaviour is documented in docs/local-llm-delegation/ (web3web4/.github).
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -43,7 +43,7 @@ Exit codes:
       shrink or split the input, or change tier. Do not ask the user.
   40  busy (queue full or wait too long): do the work yourself or retry later. Do not ask the user.
 
-Make one call at a time; other callers queue automatically. Setup (for humans): engineering-standards/local-llm/ in web3web4/.github`;
+Make one call at a time; other callers queue automatically. Setup (for humans): docs/local-llm-delegation/ in web3web4/.github`;
 
 class Fail extends Error {
   constructor(code, message) {

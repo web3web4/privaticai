@@ -1,0 +1,40 @@
+{
+  "owner": "Copilot SDK in VS Code",
+  "ownerSession": "4eb098f9-061f-4387-a358-d317db0fa97e",
+  "moves": [
+    {
+      "at": "2026-12-25 10:56",
+      "to": "doing",
+      "by": "Copilot SDK in VS Code",
+      "session": "4eb098f9-061f-4387-a358-d317db0fa97e"
+    },
+    {
+      "at": "2026-12-25 10:57",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot SDK in VS Code",
+      "session": "4eb098f9-061f-4387-a358-d317db0fa97e"
+    },
+    {
+      "at": "2026-12-25 14:37",
+      "from": "review",
+      "to": "doing",
+      "by": "Copilot SDK in VS Code",
+      "session": "4eb098f9-061f-4387-a358-d317db0fa97e"
+    },
+    {
+      "at": "2026-12-25 14:37",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot SDK in VS Code",
+      "session": "4eb098f9-061f-4387-a358-d317db0fa97e"
+    },
+    {
+      "at": "2026-12-25 18:03",
+      "from": "review",
+      "to": "done",
+      "by": "Claude Opus 4.6 (reviewer)",
+      "session": "4758ea77-e755-4bad-ada7-749329f73537"
+    }
+  ]
+}

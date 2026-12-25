@@ -1,24 +1,24 @@
 {
   "skills": {
     "local-llm-delegation": {
-      "commit": "9f56ddbc0d6e1bca606b6810ad2a05edc4caef5f",
-      "computedHash": "bd04af57e5062825868b72c1b00b56355b3c63d4bea56b49297a3a48fb98b609",
+      "commit": "cca0e25674e9f00e9a25ee9dd7d26d6857d7ebc8",
+      "computedHash": "088d6fcc78ed387f4249554f2fe5cbcd3eac2ad5e64100ad3ca76e381ea85a6d",
       "installMode": "copy",
       "skillPath": "skills/local-llm-delegation/SKILL.md",
       "source": "web3web4/.github",
       "sourceType": "github"
     },
     "prompt-authoring-guide": {
-      "commit": "da204f294627afebbd1338645bd8542fcd07b35d",
-      "computedHash": "20953c359ba4fddccf59e5b223e7c4e81bf8bda03c9d170c6122c1bc29e3614e",
+      "commit": "cca0e25674e9f00e9a25ee9dd7d26d6857d7ebc8",
+      "computedHash": "fbc6fa8e54a8eea7db31a7aa427cf74b6e935f05f8c2b9e4780ef72bbeeaf514",
       "installMode": "copy",
       "skillPath": "skills/prompt-authoring-guide/SKILL.md",
       "source": "web3web4/.github",
       "sourceType": "github"
     },
     "task-plans": {
-      "commit": "532d5516e31fe93458123c39fb33f5993dff90f5",
-      "computedHash": "b89af68a965840114071c2eb91d054863d6ea222a4f619a2acd43210d9d6f2dd",
+      "commit": "cca0e25674e9f00e9a25ee9dd7d26d6857d7ebc8",
+      "computedHash": "865c6fa068ee63e237b93e31241c7745143c421dcc23715586006df23f4c9ad2",
       "installMode": "copy",
       "skillPath": "skills/task-plans/SKILL.md",
       "source": "web3web4/.github",

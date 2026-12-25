@@ -10,11 +10,11 @@ package-lock.json
 .env.local
 next-env.d.ts
 
-# Vendored by `npx skills`; never reformatted here, or skills-drift fails.
+# Vendored by `npx skills`; never reformatted here, or the standards check fails.
 .agents/skills
 
-# board state is written by plans.mjs; no formatter rewrites it
-task-plans/board.json
+# card data is written by plans.mjs; no formatter rewrites it
+task-plans/card-data/
 
 # static export of the landing site; built, never hand-edited
 out/
