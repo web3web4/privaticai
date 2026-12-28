@@ -12,6 +12,7 @@ import type {
   ConversationTurn,
   DiscardedInfo,
   LanguageOption,
+  LoadedModel,
   ModelInfo,
   Priority,
   SegmentInfo,
@@ -149,6 +150,8 @@ export interface RuntimeDto {
   tashkeelEngine: TashkeelEngine;
   /** What the server can actually do with the local vowelling model right now. */
   tashkeelLocal: TashkeelLocalDto;
+  /** The process for the speech models Ollama cannot run. */
+  speechEngine: SpeechEngineDto;
   /** Whether repeated sentences are silenced. */
   dedup: boolean;
   /** Whether frames are being written to the SQLite record. */
@@ -175,6 +178,62 @@ export interface RuntimeDto {
    * forget them.
    */
   settingsFile: string | null;
+  /** Model downloads in progress or failed, newest last. */
+  downloads: DownloadDto[];
+}
+
+/** One model being downloaded onto the Ollama server. */
+export interface DownloadDto {
+  model: string;
+  /** Ollama's own words for the step. */
+  status: string;
+  completedBytes: number;
+  /** 0 until the server has named the size. */
+  totalBytes: number;
+  /** Why it stopped; null while it is still running. */
+  error: string | null;
+}
+
+/** What a model is asked to do, one section of `/models` each. */
+export type ModelJob = 'vision' | 'speech' | 'translate' | 'tashkeel';
+
+/** What a model can be given, which decides the jobs it can be offered for. */
+export type ModelInput = 'vision' | 'audio' | 'text';
+
+export interface InstalledModelDto extends ModelInfo {
+  takes: ModelInput[];
+}
+
+export type ModelRating = 'best' | 'good' | 'fair' | 'poor';
+
+/** What is known about one model for one job: tried here, so it can be compared. */
+export interface ModelFactsDto {
+  name: string;
+  job: ModelJob;
+  /** Download size in bytes. */
+  sizeBytes: number;
+  /** Offered for download. A model that was tried and does badly is not. */
+  offer: boolean;
+  /** The one a fresh start uses. */
+  default?: boolean;
+  /** Against the others for this job; absent where quality was not scored. */
+  rating?: ModelRating;
+  speed: string;
+  quality: string;
+  note?: string;
+  /** A figure its maker published, with where to read it. */
+  published?: { text: string; url: string };
+  /** Run by this app: not an Ollama model, so a page cannot download it. */
+  local?: boolean;
+  /** The command that installs a `local` model. */
+  install?: string;
+}
+
+/** The process that runs the speech models Ollama cannot. */
+export interface SpeechEngineDto {
+  state: 'off' | 'loading' | 'ready' | 'failed';
+  /** Why it failed; empty otherwise. */
+  detail: string;
 }
 
 /**
@@ -203,7 +262,7 @@ export interface PromptDto {
 }
 
 /** The prompts a person can rewrite. */
-export type PromptKind = 'translate' | 'rewrite';
+export type PromptKind = 'translate' | 'rewrite' | 'glossary';
 
 /**
  * One selectable variety, flattened from core's variety table.
@@ -263,6 +322,10 @@ export interface SessionRuntimeDto {
   speechModel: string;
   /** Model that rewrites the dialect and answers each channel. */
   textModel: string;
+  /** The speech model chosen for the room; empty means the conversation's. */
+  speechChoice: string;
+  /** The answering model chosen for the room; empty means the conversation's. */
+  textChoice: string;
   /**
    * Whether a browser that has chosen nothing of its own speaks the captions of
    * the channel it opened. A first-run default in exactly the sense of the
@@ -276,6 +339,10 @@ export interface SessionRuntimeDto {
    * something to inspect.
    */
   storedCaptions: number | null;
+  /** Whether the audio and text of the room are written to a folder. */
+  keepAudio: boolean;
+  /** That folder, so a person can find the files. */
+  audioDir: string;
 }
 
 /**
@@ -329,10 +396,13 @@ export interface SourcesDto {
   devices: DeviceDto[];
   /** Why the device list is empty, e.g. ffmpeg is missing. Null when it worked. */
   devicesError: string | null;
-  /** Models pulled on the Ollama server, each marked image-capable or not. */
-  models: ModelInfo[];
+  /** Models pulled on the Ollama server, with the jobs each one can take. */
+  models: InstalledModelDto[];
   /** Why the model list is empty, e.g. Ollama is not running. Null on success. */
   modelsError: string | null;
+  facts: ModelFactsDto[];
+  /** What Ollama holds in memory now; empty when it could not be asked. */
+  loaded: LoadedModel[];
   intervalSec: number;
   hazardCheckEvery: number;
   dedup: boolean;
@@ -631,6 +701,8 @@ export type ClientCommand =
   | { type: 'sessionChannels'; channels: string[] }
   /** Delete every stored caption. The page asks first. */
   | { type: 'sessionClear' }
+  /** Start or stop writing the audio and text of the room to a folder. */
+  | { type: 'sessionKeepAudio'; on: boolean }
   /** Delete every stored turn of the conversation. The page asks first. */
   | { type: 'clearTurns' }
   /**
@@ -646,4 +718,10 @@ export type ClientCommand =
    * variables. The page asks before sending this; it does not touch what this
    * browser holds locally, which is a separate button.
    */
-  | { type: 'resetSettings' };
+  | { type: 'resetSettings' }
+  /** The conference's own models. Empty means the conversation's model. */
+  | { type: 'conferenceModels'; speechModel: string; textModel: string }
+  /** Download a model onto the Ollama server, or retry one that failed. */
+  | { type: 'modelDownload'; model: string }
+  /** Stop a download, or clear one that failed. */
+  | { type: 'modelDownloadCancel'; model: string };

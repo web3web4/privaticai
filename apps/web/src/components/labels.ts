@@ -273,6 +273,7 @@ export function spokenTime(ms: number): string {
  */
 const CAPTION_OUTCOME_LABEL: Record<string, string> = {
   ok: 'translated',
+  partial: 'partly translated',
   'source-only': 'the words in the room',
 };
 

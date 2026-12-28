@@ -297,6 +297,10 @@ function ViewerCaption({
         {caption.outcome === 'source-only'
           ? ' · not a translation, the answer was refused'
           : ''}
+        {caption.outcome === 'partial'
+          ? ' · a sentence could not be translated'
+          : ''}
+        {caption.warning ? ` · ${caption.warning}` : ''}
       </p>
     </li>
   );

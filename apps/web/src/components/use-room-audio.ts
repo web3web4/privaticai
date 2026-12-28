@@ -41,6 +41,7 @@ import {
   tickWatch,
   type StallWatch,
 } from './room-audio-stall';
+import { createResampler } from './room-resample';
 
 /** Sample rate the speech model reads. The room is resampled to this. */
 const TARGET_RATE = 16_000;
@@ -70,6 +71,22 @@ const STALL_TICK_MS = 1000;
 
 /** What the capture control can be doing. */
 export type CapturePhase = 'idle' | 'opening' | 'capturing';
+
+/**
+ * The browser's own clean-up of the microphone. It is made for calls, where one
+ * person is close to the device, so a room may be heard better with some of it off.
+ */
+export interface MicFilters {
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGainControl: boolean;
+}
+
+export const DEFAULT_MIC_FILTERS: MicFilters = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
 
 /**
  * Whether this browser can read a microphone and hand over its samples.
@@ -106,7 +123,7 @@ export interface RoomAudio {
    */
   stalled: boolean;
   /** Open the microphone and start sending. */
-  start: () => void;
+  start: (filters?: MicFilters) => void;
   /** Close the microphone and stop sending. */
   stop: () => void;
 }
@@ -181,68 +198,65 @@ export function useRoomAudio(options: {
     setError(reason);
   }, []);
 
-  const start = useCallback(() => {
-    if (stream.current || opening.current) return;
-    setError(null);
-    setSamples(0);
-    setStalled(false);
-    watch.current = null;
-    // Checked here as well as on the control: a press from the ring has no view of
-    // the switch, and a microphone that sends samples to nothing would light the
-    // browser's recording dot for no reason.
-    if (!running.current) {
-      setError('Start the session first — there is no room to send to yet.');
-      return;
-    }
-    opening.current = true;
-    abandoned.current = false;
-    setPhase('opening');
-    // The prompt belongs to this press. Asking when the page opens would spend a
-    // microphone on someone who only came to read the captions.
-    navigator.mediaDevices
-      .getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      })
-      .then((media) => {
-        opening.current = false;
-        if (!mounted.current || abandoned.current) {
-          media.getTracks().forEach((track) => track.stop());
+  const start = useCallback(
+    (filters: MicFilters = DEFAULT_MIC_FILTERS) => {
+      if (stream.current || opening.current) return;
+      setError(null);
+      setSamples(0);
+      setStalled(false);
+      watch.current = null;
+      // Checked here as well as on the control: a press from the ring has no view of
+      // the switch, and a microphone that sends samples to nothing would light the
+      // browser's recording dot for no reason.
+      if (!running.current) {
+        setError('Start the session first — there is no room to send to yet.');
+        return;
+      }
+      opening.current = true;
+      abandoned.current = false;
+      setPhase('opening');
+      // The prompt belongs to this press. Asking when the page opens would spend a
+      // microphone on someone who only came to read the captions.
+      navigator.mediaDevices
+        .getUserMedia({ audio: filters })
+        .then((media) => {
+          opening.current = false;
+          if (!mounted.current || abandoned.current) {
+            media.getTracks().forEach((track) => track.stop());
+            setPhase('idle');
+            return;
+          }
+          // A session that stopped while the prompt was open has nowhere to put the
+          // samples, so releasing the microphone is the honest answer.
+          if (!running.current) {
+            media.getTracks().forEach((track) => track.stop());
+            setPhase('idle');
+            setError('The session stopped before the microphone opened.');
+            return;
+          }
+          stream.current = sendRoom(media, {
+            onLevel: setLevel,
+            onSamples: (count) => setSamples((prev) => prev + count),
+            onAudio: () => {
+              const now = Date.now();
+              const prev = watch.current;
+              watch.current = hearAudio(prev ?? startWatch(now), now);
+              if (prev?.warned && mounted.current) setStalled(false);
+            },
+            onFail: fail,
+          });
+          watch.current = startWatch(Date.now());
+          setPhase('capturing');
+        })
+        .catch(() => {
+          opening.current = false;
+          if (!mounted.current) return;
           setPhase('idle');
-          return;
-        }
-        // A session that stopped while the prompt was open has nowhere to put the
-        // samples, so releasing the microphone is the honest answer.
-        if (!running.current) {
-          media.getTracks().forEach((track) => track.stop());
-          setPhase('idle');
-          setError('The session stopped before the microphone opened.');
-          return;
-        }
-        stream.current = sendRoom(media, {
-          onLevel: setLevel,
-          onSamples: (count) => setSamples((prev) => prev + count),
-          onAudio: () => {
-            const now = Date.now();
-            const prev = watch.current;
-            watch.current = hearAudio(prev ?? startWatch(now), now);
-            if (prev?.warned && mounted.current) setStalled(false);
-          },
-          onFail: fail,
+          setError('This browser will not let this page use the microphone.');
         });
-        watch.current = startWatch(Date.now());
-        setPhase('capturing');
-      })
-      .catch(() => {
-        opening.current = false;
-        if (!mounted.current) return;
-        setPhase('idle');
-        setError('This browser will not let this page use the microphone.');
-      });
-  }, [fail]);
+    },
+    [fail],
+  );
 
   // A session that stops has stopped hearing the room, and the microphone goes
   // with it: nobody is served by a browser that keeps asking for permission.
@@ -302,7 +316,7 @@ function sendRoom(
   // module file at its own URL, which is a build artifact this page has no other
   // use for. The callback only copies samples, which is the cheap part.
   const processor = context.createScriptProcessor(BUFFER_SAMPLES, 1, 1);
-  const ratio = context.sampleRate / TARGET_RATE;
+  const resample = createResampler(context.sampleRate, TARGET_RATE);
 
   /** Resampled samples waiting for enough of them to make one request. */
   const pending = new Int16Array(CHUNK_SAMPLES);
@@ -344,18 +358,10 @@ function sendRoom(
     }
     handlers.onLevel(Math.min(1, Math.sqrt(sum / input.length) * LEVEL_GAIN));
 
-    // Linear interpolation rather than a filter: the speech model needs the words,
-    // not a faithful high end, and everything above half the target rate is thrown
-    // away on the way in anyway.
-    let position = 0;
-    while (position < input.length - 1) {
-      const at = Math.floor(position);
-      const frac = position - at;
-      const raw =
-        ((input[at] ?? 0) * (1 - frac) + (input[at + 1] ?? 0) * frac) * 32767;
+    for (const value of resample(input)) {
+      const raw = value * 32767;
       pending[filled] = raw < -32768 ? -32768 : raw > 32767 ? 32767 : raw;
       filled += 1;
-      position += ratio;
       if (filled >= CHUNK_SAMPLES) {
         flush();
         if (closed) return;

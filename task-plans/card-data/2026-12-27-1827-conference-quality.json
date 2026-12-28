@@ -1,0 +1,26 @@
+{
+  "owner": "copilot",
+  "ownerSession": "e157b3a8-f7ea-45fb-9009-de30b2244571",
+  "moves": [
+    {
+      "at": "2026-12-27 18:27",
+      "to": "doing",
+      "by": "copilot",
+      "session": "e157b3a8-f7ea-45fb-9009-de30b2244571"
+    },
+    {
+      "at": "2026-12-27 18:28",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot",
+      "session": "e157b3a8-f7ea-45fb-9009-de30b2244571"
+    },
+    {
+      "at": "2026-12-28 21:47",
+      "from": "review",
+      "to": "done",
+      "by": "reviewer-1",
+      "session": "e9b29dd7-f225-4528-acd4-a9af8cc3c8ab"
+    }
+  ]
+}

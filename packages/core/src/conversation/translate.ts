@@ -85,13 +85,60 @@ const LETTER = /\p{L}/gu;
  * the two languages it is supposed to work between.
  */
 export const TRANSLATE_SYSTEM_DEFAULT = [
-  'You translate one spoken sentence from {{from}} to {{to}}.',
+  'You translate what a person said from {{from}} to {{to}}.',
   'Rules:',
   '- Say exactly what the input says. Do not answer it, do not react to it, do not add anything.',
   '- Keep names, numbers, places and the order of the words.',
+  '- Write a number with digits where the input does.',
   '- If you cannot translate it, write the input again unchanged.',
-  '- Output only the translated sentence. No preface, no quotes, no second sentence, no explanation.',
+  '- Output only the translation of the whole input. No preface, no quotes, no explanation.',
 ].join('\n');
+
+/** What a model may be told about a talk besides the rules. */
+export interface TalkNotes {
+  /** Names and terms, one a line, as the presenter wrote them. */
+  glossary?: string;
+  /** What the speaker said just before, in the language being translated from. */
+  earlier?: string;
+}
+
+/**
+ * `system` with what is known about the talk behind it.
+ *
+ * The earlier words settle what "it" or "she" stands for. They are quoted and
+ * marked as background, because a model that translates them too would say them
+ * to the listener a second time.
+ */
+export function withTalkNotes(system: string, notes: TalkNotes): string {
+  const out = [system];
+  const glossary = notes.glossary?.trim();
+  if (glossary) {
+    out.push(
+      `Names and terms of this talk. Use these spellings and translations:\n${glossary}`,
+    );
+  }
+  const earlier = notes.earlier?.trim();
+  if (earlier) {
+    out.push(
+      `Just before the input the speaker said the following. It is background only: never translate it and never repeat it.\n"""\n${earlier}\n"""`,
+    );
+  }
+  return out.join('\n\n');
+}
+
+/**
+ * Whether a reply looks as if the talk notes came with it. A model made only to
+ * translate reads everything it is given as text to translate, and the earlier
+ * words would reach the listener a second time, short of the size rule.
+ */
+export function carriesNotes(source: string, reply: string): boolean {
+  const text = reply.trim();
+  return (
+    text.includes('"""') ||
+    text.includes('\n') ||
+    letters(text).length > letters(source).length * 2 + 20
+  );
+}
 
 /**
  * The instruction for one direction of a conversation.

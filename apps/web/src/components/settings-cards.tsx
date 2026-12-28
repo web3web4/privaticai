@@ -1,8 +1,7 @@
 /**
  * One card per thing you can change, each written to sit beside the page that
- * shows its effect: the interval and the dedup switch on Modes, the voice and
- * the Arabic pass on Voice, the record file on Record, the camera and the model
- * on Setup.
+ * shows its effect: the interval and the dedup switch on Modes, the record file
+ * on Record, the camera and the model server on Setup.
  *
  * Nothing here guesses at a result. Every input is seeded from `stats.runtime`,
  * which the server re-sends after a change it accepted, so a change the server
@@ -12,9 +11,9 @@
  */
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
-import type { TashkeelEngine } from '@web3web4/privatic-core/types';
 import { connectionAdvice } from '../shared/connection';
 import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
 import { field, Note, Section, Switch } from './ui';
@@ -279,88 +278,27 @@ function EndpointForm({
 }
 
 /**
- * Which local model answers, and where it lives.
- *
- * The warning below is the one place the page can promise a failure: the
- * server's own `capabilities` beat any name table, so a model it reports as
- * text-only really cannot take an image. An unknown flag stays quiet — a server
- * that reports no capabilities must not stop a working model.
+ * Where the models run. Which of them does what is chosen on Models.
  */
-export function ModelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
-  const runtime = hud.runtime;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const model = field(event, 'model');
-    if (model) void hud.setModel(model);
-  }
-
-  const chosen = runtime?.model
-    ? sources.models.find((m) => m.name === runtime.model)
-    : undefined;
-
+export function ServerCard({ hud }: { hud: Hud }) {
   return (
     <Section
-      title="Model"
-      description="Which local model answers, and where it lives. Both apply to the next frame."
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <form
-          onSubmit={submit}
-          className="stack gap-2"
-          key={runtime?.model}
+      title="Model server"
+      description="Where the models run. A change applies to the next frame."
+      aside={
+        <Link
+          href="/models"
+          className="text-micro underline"
         >
-          <label
-            htmlFor="model"
-            className="text-micro font-semibold"
-          >
-            Model
-          </label>
-          <input
-            type="text"
-            name="model"
-            id="model"
-            list="model-names"
-            placeholder="qwen3-vl:4b"
-            defaultValue={runtime?.model ?? ''}
-          />
-          <datalist id="model-names">
-            {sources.models.map((model) => (
-              <option
-                key={model.name}
-                value={model.name}
-                label={
-                  model.vision === false
-                    ? `${model.name} — cannot take an image`
-                    : undefined
-                }
-              />
-            ))}
-          </datalist>
-          {sources.modelsError && (
-            <Note tone="warn">{sources.modelsError}</Note>
-          )}
-          {!sources.modelsError && sources.models.length === 0 && (
-            <Note>No model is installed at this address yet.</Note>
-          )}
-          {chosen?.vision === false && (
-            <Note tone="warn">
-              <code>{chosen.name}</code> is a text-only model: it cannot take an
-              image, so every frame fails. Choose a vision model, or use this
-              one as the vowelling model on Voice.
-            </Note>
-          )}
-          <div>
-            <button type="submit">Use model</button>
-          </div>
-        </form>
-
-        <EndpointForm
-          url={runtime?.ollamaUrl ?? ''}
-          token={hud.endpointToken}
-          onSubmit={hud.setEndpoint}
-        />
-      </div>
+          Choose models
+        </Link>
+      }
+    >
+      <EndpointForm
+        url={hud.runtime?.ollamaUrl ?? ''}
+        token={hud.endpointToken}
+        onSubmit={hud.setEndpoint}
+      />
     </Section>
   );
 }
@@ -559,185 +497,6 @@ export function RecordCard({ hud, sources }: { hud: Hud; sources: Sources }) {
             : 'Turn the record on to clear it.'}
         </span>
       </div>
-    </Section>
-  );
-}
-
-/**
- * The Arabic vowelling pass: whether it runs, and what does it.
- *
- * This is the page that answers "is the text I hear actually voweled". Every
- * control here takes effect on the next Arabic sentence. The two engines are a
- * chain, not a choice of one: whichever is not selected stays as the fallback,
- * and an unvoweled sentence is still spoken when both fail.
- */
-export function TashkeelCard({ hud, sources }: { hud: Hud; sources: Sources }) {
-  const runtime = hud.runtime;
-  if (!runtime) return null;
-  const {
-    tashkeel: enabled,
-    tashkeelModel: model,
-    tashkeelEngine: engine,
-    tashkeelLocal: local,
-  } = runtime;
-  const installed = sources.models;
-  const missing = !installed.some((entry) => entry.name === model);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const next = field(event, 'tashkeelModel');
-    if (next) void hud.setTashkeelModel(next);
-  }
-
-  function chooseEngine(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const next = field(event, 'tashkeelEngine');
-    if (next === 'ichkil' || next === 'llm')
-      void hud.setTashkeelEngine(next as TashkeelEngine);
-  }
-
-  return (
-    <Section
-      title="Arabic pronunciation"
-      description="A second text-only pass adds the short vowels, shadda and hamza writing that make an Arabic sentence pronounceable."
-      aside={
-        <span className="text-micro text-muted">
-          {enabled ? 'On for Arabic' : 'Off'}
-        </span>
-      }
-    >
-      <Switch
-        checked={enabled}
-        onChange={(on) => void hud.setTashkeel(on)}
-        label="Vowel Arabic sentences"
-      />
-
-      <form
-        onSubmit={chooseEngine}
-        className="mt-4 stack gap-2"
-        key={engine}
-      >
-        <label
-          htmlFor="tashkeelEngine"
-          className="text-micro font-semibold"
-        >
-          Vowelled by
-        </label>
-        <select
-          name="tashkeelEngine"
-          id="tashkeelEngine"
-          defaultValue={engine}
-        >
-          <option value="ichkil">
-            Local vowelling model — no camera delay, no Ollama
-          </option>
-          <option value="llm">Text model through Ollama</option>
-        </select>
-        <div>
-          <button type="submit">Vowel with this</button>
-        </div>
-      </form>
-
-      <div
-        className="mt-4 stack gap-2"
-        key={model}
-      >
-        <label
-          htmlFor="tashkeelModel"
-          className="text-micro font-semibold"
-        >
-          {engine === 'ichkil' ? 'Fallback vowelling model' : 'Vowelling model'}
-        </label>
-        <form
-          onSubmit={submit}
-          className="stack gap-2"
-        >
-          <input
-            type="text"
-            name="tashkeelModel"
-            id="tashkeelModel"
-            list="tashkeel-model-names"
-            placeholder="command-r7b-arabic"
-            defaultValue={model}
-          />
-          <datalist id="tashkeel-model-names">
-            {installed.map((entry) => (
-              <option
-                key={entry.name}
-                value={entry.name}
-              />
-            ))}
-          </datalist>
-          <div>
-            <button type="submit">Use model</button>
-          </div>
-        </form>
-      </div>
-
-      {!enabled && (
-        <Note>
-          Arabic is spoken exactly as the vision model writes it. Turn the
-          switch on to add the pass; it then applies to the next Arabic
-          sentence.
-        </Note>
-      )}
-
-      {enabled && engine === 'ichkil' && !local.installed && (
-        <Note tone="warn">
-          The local vowelling model is not installed on this machine, so Arabic
-          falls back to <code>{model}</code>. Install it in the repo with{' '}
-          <code>pnpm --filter @web3web4/privatic-core add ichkil</code> and
-          restart this server. The first Arabic sentence after that downloads
-          about 22 MB once.
-        </Note>
-      )}
-      {enabled && engine === 'ichkil' && local.installed && local.loading && (
-        <Note>
-          The local vowelling model is loading; the first Arabic sentence may
-          take a moment.
-        </Note>
-      )}
-      {enabled && engine === 'ichkil' && local.failed && (
-        <Note tone="warn">
-          The local vowelling model could not start
-          {local.detail ? `: ${local.detail}` : ''}. Arabic falls back to{' '}
-          <code>{model}</code>.
-        </Note>
-      )}
-      {enabled && engine === 'ichkil' && local.ready && (
-        <Note>
-          The local vowelling model is loaded and answers in a few milliseconds.
-          Hazard warnings skip the pass, so they stay fast.
-        </Note>
-      )}
-      {enabled && missing && (
-        <Note tone="warn">
-          <code>{model}</code> is not installed at this address
-          {engine === 'ichkil' && local.ready
-            ? ', so a sentence the local model cannot vowel is spoken as written.'
-            : ', so every Arabic sentence is spoken as written.'}{' '}
-          Install it with <code>ollama pull {model}</code>, or choose a model
-          you have.
-        </Note>
-      )}
-      {enabled && !missing && engine === 'ichkil' && local.ready && (
-        <Note>
-          Applied to Arabic sentences before they are spoken, and the words are
-          kept in place even if the pass answers badly. Hazard warnings skip it,
-          so they stay fast. Other languages are unaffected. This model is only
-          asked when the local vowelling model cannot answer.
-        </Note>
-      )}
-      {enabled && !missing && !(engine === 'ichkil' && local.ready) && (
-        <Note>
-          Applied to Arabic sentences before they are spoken, and the words are
-          kept in place even if the pass answers badly. Hazard warnings skip it,
-          so they stay fast. Other languages are unaffected. A model trained for
-          Arabic, such as <code>command-r7b-arabic</code> or{' '}
-          <code>aya-expanse:8b</code>, vowels more accurately than a general
-          one.
-        </Note>
-      )}
     </Section>
   );
 }

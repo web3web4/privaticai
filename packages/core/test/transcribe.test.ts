@@ -122,6 +122,13 @@ function client(timeoutMs = 3000, authorization?: string): OllamaTranscriber {
 }
 
 describe('transcribe', () => {
+  it('drops its own instructions when the model writes them down', async () => {
+    stub.heard(
+      'Good morning. Follow these specific instructions for formatting the answer: * Only output the transcription, with no newlines. * When transcribing numbers, write the digits, i.e. write 1.7 and not one point seven, and write 3 instead of three.',
+    );
+    expect(await client().transcribe(wav)).toBe('Good morning.');
+  });
+
   it('posts the recording to the OpenAI-compatible route', async () => {
     stub.heard('merhaba');
     expect(await client().transcribe(wav)).toBe('merhaba');
@@ -153,6 +160,19 @@ describe('transcribe', () => {
     await client().transcribe(wav, 'tr');
     expect(stub.last().raw).toContain('name="language"');
     expect(stub.last().raw).toContain('tr');
+  });
+
+  it('names the candidate languages instead of the hint', async () => {
+    stub.heard('x');
+    await new OllamaTranscriber({
+      baseUrl: stub.baseUrl,
+      model: 'cohere-transcribe-2.0',
+      timeoutMs: 3000,
+      candidates: ['de', 'tr'],
+    }).transcribe(wav, 'de');
+    expect(stub.last().raw).toContain('name="languages"');
+    expect(stub.last().raw).toContain('de,tr');
+    expect(stub.last().raw).not.toContain('name="language"');
   });
 
   it('sends no authorization header for a local server with no token', async () => {

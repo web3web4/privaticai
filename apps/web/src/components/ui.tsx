@@ -19,11 +19,14 @@ export function field(form: FormEvent<HTMLFormElement>, name: string): string {
 
 /** One panel of the page: a title, why it exists, then its controls. */
 export function Section({
+  id,
   title,
   description,
   aside,
   children,
 }: {
+  /** An anchor, so a page can link to one of its own panels. */
+  id?: string;
   title: string;
   description: string;
   /** What the section does right now — a count, a state — shown by the title. */
@@ -31,7 +34,10 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="panel m-0 p-4 sm:p-5">
+    <section
+      id={id}
+      className="panel m-0 scroll-mt-4 p-4 sm:p-5"
+    >
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="mt-0 mb-0 text-body font-bold">{title}</h2>
         {aside}

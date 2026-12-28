@@ -35,6 +35,8 @@ export function PromptCard({
 }) {
   const [draft, setDraft] = useState(prompt.value);
   const trimmed = draft.trim();
+  // A card with no built-in holds a list the presenter writes, not rules.
+  const list = prompt.builtIn === '';
   // Blank is treated as an accident, not as a request: going back to the
   // built-in rules is the button beside this one, so nobody loses a paragraph
   // by pressing enter with an empty box.
@@ -67,12 +69,12 @@ export function PromptCard({
           htmlFor={`rules-${prompt.kind}`}
           className="text-micro font-semibold"
         >
-          The rules the model is given
+          {list ? 'One name or term on a line' : 'The rules the model is given'}
         </label>
         <textarea
           id={`rules-${prompt.kind}`}
           name="rules"
-          rows={10}
+          rows={list ? 6 : 10}
           maxLength={MAX_PROMPT}
           spellCheck={false}
           className="w-full font-mono text-micro"
@@ -84,7 +86,7 @@ export function PromptCard({
             type="submit"
             disabled={!trimmed || unchanged}
           >
-            Save rules
+            Save {list ? 'the list' : 'rules'}
           </button>
           {prompt.edited && (
             <button
@@ -94,21 +96,23 @@ export function PromptCard({
                 hud.setPrompt(prompt.kind, '');
               }}
             >
-              Use the built-in rules
+              {list ? 'Clear the list' : 'Use the built-in rules'}
             </button>
           )}
         </div>
       </form>
 
-      <Note>
-        <code>{FROM_PLACEHOLDER}</code> and <code>{TO_PLACEHOLDER}</code> are
-        filled in with the two languages or varieties of the moment. Leave both
-        out and the sentence naming them is added back for you — a rule that
-        never names the language the answer must be written in cannot be
-        checked, and an answer in the wrong language is never shown or spoken.
-      </Note>
+      {!list && (
+        <Note>
+          <code>{FROM_PLACEHOLDER}</code> and <code>{TO_PLACEHOLDER}</code> are
+          filled in with the two languages or varieties of the moment. Leave
+          both out and the sentence naming them is added back for you — a rule
+          that never names the language the answer must be written in cannot be
+          checked, and an answer in the wrong language is never shown or spoken.
+        </Note>
+      )}
       <Note>{advice}</Note>
-      {prompt.edited && (
+      {prompt.edited && !list && (
         <details className="mt-2">
           <summary className="cursor-pointer text-micro font-semibold text-muted">
             Show the built-in rules

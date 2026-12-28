@@ -225,7 +225,7 @@ describe('translateSystem', () => {
     expect(system).toContain('Turkish');
     expect(system).toContain('Arabic');
     expect(system).toContain('Do not answer it');
-    expect(system).toContain('Output only the translated sentence');
+    expect(system).toContain('Output only the translation');
   });
 
   it('uses the built-in rules for an override that is empty or blank', () => {

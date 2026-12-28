@@ -332,14 +332,7 @@ export function useHud() {
           // engine refused carries nothing to speak.
           setLastTurn(event.turn);
           for (const line of turnSpeech(event.turn, speakTheirsRef.current)) {
-            // The saved voice was chosen for one language; an exchange has two, so
-            // the voice for these lines is picked per line instead.
-            speak(
-              line.text,
-              'normal',
-              { ...speechRef.current, voice: '' },
-              line.language,
-            );
+            speak(line.text, 'normal', speechRef.current, line.language);
           }
           break;
         case 'sessionCaption':
@@ -364,14 +357,7 @@ export function useHud() {
               varietiesRef.current,
             );
             if (line) {
-              // The saved voice was chosen for the page's own language; a session
-              // answers in another, so this line picks its voice per sentence.
-              speak(
-                line.text,
-                'normal',
-                { ...speechRef.current, voice: '' },
-                line.language,
-              );
+              speak(line.text, 'normal', speechRef.current, line.language);
             }
           }
           break;
@@ -511,6 +497,13 @@ export function useHud() {
   );
 
   /** Forgets the stored captions, and this tab's copy of them. */
+  const setSessionKeepAudio = useCallback(
+    (on: boolean) => {
+      void send({ type: 'sessionKeepAudio', on });
+    },
+    [send],
+  );
+
   const clearSessionCaptions = useCallback(() => {
     setSessionCaptions([]);
     setSessionGaps([]);
@@ -644,6 +637,20 @@ export function useHud() {
   );
   const setTalkSpeakTheirs = useCallback(
     (on: boolean) => void send({ type: 'talkSpeakTheirs', on }),
+    [send],
+  );
+  /** Empty means the conversation's model. */
+  const setConferenceModels = useCallback(
+    (speechModel: string, textModel: string) =>
+      void send({ type: 'conferenceModels', speechModel, textModel }),
+    [send],
+  );
+  const downloadModel = useCallback(
+    (model: string) => void send({ type: 'modelDownload', model }),
+    [send],
+  );
+  const cancelDownload = useCallback(
+    (model: string) => void send({ type: 'modelDownloadCancel', model }),
     [send],
   );
   /**
@@ -987,6 +994,9 @@ export function useHud() {
     setTalkModels,
     setTalkLanguageModel,
     setTalkSpeakTheirs,
+    setConferenceModels,
+    downloadModel,
+    cancelDownload,
     clearTurns,
     /** The room: its captions and holes, and everything the page can change. */
     sessionCaptions,
@@ -995,6 +1005,7 @@ export function useHud() {
     startSession,
     stopSession,
     setSessionChannels,
+    setSessionKeepAudio,
     clearSessionCaptions,
     setConferenceChannel,
     setConferenceSpeak,

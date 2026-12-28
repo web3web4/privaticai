@@ -1,9 +1,9 @@
 /**
  * `/setup` — what the engine runs on, changed while it runs.
  *
- * The order is the order a machine is actually stood up: what it looks at, which
- * model answers, then what the machine remembers about both. Everything here is
- * the server's own state: each card is seeded from `stats.runtime`, the values the
+ * The order is the order a machine is actually stood up: what it looks at, where
+ * the models run, then what the machine remembers. Everything here is the
+ * server's own state: each card is seeded from `stats.runtime`, the values the
  * server re-sends after it accepts a change, so a refused change leaves the old
  * value on screen and says so in the notice line.
  */
@@ -11,7 +11,7 @@
 
 import { AppShell } from '../app-shell';
 import { PromptCard } from '../prompt-card';
-import { MemoryCard, ModelCard, SourceCard } from '../settings-cards';
+import { MemoryCard, ServerCard, SourceCard } from '../settings-cards';
 import { Note, Section } from '../ui';
 import { useSources } from '../use-sources';
 import { useHud } from '../use-hud';
@@ -32,10 +32,7 @@ export function SetupBoard() {
         hud={hud}
         sources={sources}
       />
-      <ModelCard
-        hud={hud}
-        sources={sources}
-      />
+      <ServerCard hud={hud} />
       <MemoryCard hud={hud} />
 
       {translatePrompt && (

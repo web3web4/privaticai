@@ -40,7 +40,7 @@ import {
 import type { ClientCommand, PromptKind } from '../shared/protocol';
 
 /** The prompt kinds, in the order a page would list them. */
-const PROMPT_KINDS: PromptKind[] = ['translate', 'rewrite'];
+const PROMPT_KINDS: PromptKind[] = ['translate', 'rewrite', 'glossary'];
 
 export function json(body: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(body), {
@@ -115,6 +115,12 @@ const nonBlankField = z.string().refine((v) => v.trim().length > 0);
  * string is refused here rather than dropped on the way to disk.
  */
 const modelOrBlankField = z.string().trim().max(64);
+/** A name to hand to a download, in the characters a model name is made of. */
+const modelNameField = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^[a-zA-Z0-9][\w.:/-]*$/);
 /** Which engine adds the Arabic vowel marks. */
 const tashkeelEngineField = z.custom<TashkeelEngine>((v) =>
   isTashkeelEngine(v),
@@ -200,6 +206,7 @@ const commandSchemas = {
     channels: channelListField,
   }),
   sessionChannels: z.object({ channels: channelListField }),
+  sessionKeepAudio: z.object({ on: z.boolean() }),
   // Empty text is a value: it hands the rule back to the one this build ships
   // with, which is what the page's reset button sends. The ceiling is the store's
   // own, so a request the store would refuse never reaches it.
@@ -207,6 +214,12 @@ const commandSchemas = {
     kind: z.enum(PROMPT_KINDS),
     text: z.string().max(MAX_PROMPT),
   }),
+  conferenceModels: z.object({
+    speechModel: modelOrBlankField,
+    textModel: modelOrBlankField,
+  }),
+  modelDownload: z.object({ model: modelNameField }),
+  modelDownloadCancel: z.object({ model: modelNameField }),
 };
 
 /** Error a caller can act on, per command, matching the HUD's wording. */
@@ -236,7 +249,12 @@ const commandErrors = {
   talkSpeakTheirs: '"on" must be true or false.',
   sessionStart: `"variety" must be a variety this build knows and "channels" 1-${MAX_CONFERENCE_CHANNELS} channel ids such as ar or ar-eg!.`,
   sessionChannels: `"channels" must be 1-${MAX_CONFERENCE_CHANNELS} channel ids such as ar or ar-eg!.`,
+  sessionKeepAudio: '"on" must be true or false.',
   prompt: `"kind" must be one of: ${PROMPT_KINDS.join(', ')}, and "text" must be at most ${MAX_PROMPT} characters (empty uses the built-in rules).`,
+  conferenceModels:
+    '"speechModel" and "textModel" must be model names, or empty for the conversation\'s model.',
+  modelDownload: '"model" must be a model name such as gemma4:e4b.',
+  modelDownloadCancel: '"model" must be a model name such as gemma4:e4b.',
 };
 
 /**
@@ -410,6 +428,12 @@ export function validateCommand(
         ? { type: 'sessionChannels', channels: p.data.channels }
         : commandErrors.sessionChannels;
     }
+    case 'sessionKeepAudio': {
+      const p = commandSchemas.sessionKeepAudio.safeParse(body);
+      return p.success
+        ? { type: 'sessionKeepAudio', on: p.data.on }
+        : commandErrors.sessionKeepAudio;
+    }
     case 'prompt': {
       const p = commandSchemas.prompt.safeParse(body);
       return p.success
@@ -418,6 +442,28 @@ export function validateCommand(
     }
     case 'sessionClear':
       return { type: 'sessionClear' };
+    case 'conferenceModels': {
+      const p = commandSchemas.conferenceModels.safeParse(body);
+      return p.success
+        ? {
+            type: 'conferenceModels',
+            speechModel: p.data.speechModel,
+            textModel: p.data.textModel,
+          }
+        : commandErrors.conferenceModels;
+    }
+    case 'modelDownload': {
+      const p = commandSchemas.modelDownload.safeParse(body);
+      return p.success
+        ? { type: 'modelDownload', model: p.data.model }
+        : commandErrors.modelDownload;
+    }
+    case 'modelDownloadCancel': {
+      const p = commandSchemas.modelDownloadCancel.safeParse(body);
+      return p.success
+        ? { type: 'modelDownloadCancel', model: p.data.model }
+        : commandErrors.modelDownloadCancel;
+    }
     case 'clearRecord':
       return { type: 'clearRecord' };
     case 'clearTurns':
@@ -489,6 +535,7 @@ const turnOutcomeField = z.enum([
 /** Whether a caption is what its listener asked for, or the fallback. */
 const captionOutcomeField = z.enum([
   'ok',
+  'partial',
   'source-only',
 ]) satisfies z.ZodType<CaptionOutcome>;
 
@@ -729,9 +776,14 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'sessionClear':
       await session.clearSessionCaptions();
       return;
+    case 'sessionKeepAudio':
+      await session.setSessionKeepAudio(command.on);
+      return;
     case 'prompt':
       if (command.kind === 'translate') {
         await session.setTranslatePrompt(command.text);
+      } else if (command.kind === 'glossary') {
+        await session.setGlossary(command.text);
       } else {
         await session.setRewritePrompt(command.text);
       }
@@ -741,6 +793,15 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
       return;
     case 'resetSettings':
       await session.resetSettings();
+      return;
+    case 'conferenceModels':
+      await session.setConferenceModels(command.speechModel, command.textModel);
+      return;
+    case 'modelDownload':
+      await session.startModelDownload(command.model);
+      return;
+    case 'modelDownloadCancel':
+      await session.cancelModelDownload(command.model);
       return;
   }
 }

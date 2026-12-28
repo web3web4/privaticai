@@ -1,11 +1,12 @@
 /**
- * Reading speech back from the same inference server that writes it.
+ * Reading speech back from an inference server.
  *
  * The camera side of this system sends a picture to `POST /api/generate`. The
  * conversation side sends a recording to `POST /v1/audio/transcriptions`, the
  * OpenAI-compatible route: the Ollama-native `/api/transcribe` answers 404 on
  * the shipped server (0.40.21, measured), and a model without audio answers
- * this one with `400 "…" does not support audio input`.
+ * this one with `400 "…" does not support audio input`. The route is the same on
+ * any server that runs a speech model Ollama cannot.
  *
  * Only global fetch is used, like the rest of `llm/`, so the same file runs on
  * Windows, macOS and Linux and inside React Native with a fetch polyfill.
@@ -31,6 +32,14 @@ export interface OllamaTranscriberConfig {
   timeoutMs: number;
   /** Sent verbatim, so a schemeless secret is normalised to `Bearer …` first. */
   authorization?: string;
+  /** What a failure message calls the server; `Ollama` when not given. */
+  server?: string;
+  /**
+   * The languages that may be spoken, when no one of them is known. They replace
+   * the hint, for a model that obeys a hint instead of reading it: told the
+   * wrong language, it writes words nobody said.
+   */
+  candidates?: readonly string[];
 }
 
 /** Shape of a `POST /v1/audio/transcriptions` reply; OpenAI-compatible, so `text` only. */
@@ -62,6 +71,24 @@ export class TranscribeError extends Error {
     super(message);
     this.name = 'TranscribeError';
   }
+}
+
+/**
+ * The instructions Ollama gives a Gemma 4 speech model, which the model sometimes
+ * writes into its answer. Nobody in the room said them.
+ */
+const ECHOED_INSTRUCTIONS = [
+  /transcribe the following speech segment (?:in [\p{L} ]+? into [\p{L} ]+? text|in its original language)\.?/giu,
+  /follow these specific instructions for formatting the answer:?/giu,
+  /\*?\s*only output the transcription,? with no newlines\.?/giu,
+  /\*?\s*when transcribing numbers, write the digits[^*]*?instead of three\.?/giu,
+];
+
+/** `text` without the model's own instructions. */
+export function stripInstructions(text: string): string {
+  let out = text;
+  for (const pattern of ECHOED_INSTRUCTIONS) out = out.replace(pattern, ' ');
+  return out.replace(/\s+/gu, ' ').trim();
 }
 
 export class OllamaTranscriber {
@@ -99,7 +126,9 @@ export class OllamaTranscriber {
       new Blob([new Uint8Array(pcm)], { type: 'audio/wav' }),
       'turn.wav',
     );
-    if (hint) form.append('language', hint);
+    if (this.cfg.candidates) {
+      form.append('languages', this.cfg.candidates.join(','));
+    } else if (hint) form.append('language', hint);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.cfg.timeoutMs);
@@ -111,13 +140,14 @@ export class OllamaTranscriber {
         headers: authHeaders(this.cfg.authorization),
       });
       if (!res.ok) {
-        const err = await httpError(res);
+        const err = await httpError(res, this.cfg.server);
         throw new TranscribeError(audioFailure(err.message), err.message);
       }
       const data = (await res
         .json()
         .catch(() => ({}))) as TranscriptionResponse;
-      const text = typeof data.text === 'string' ? data.text.trim() : '';
+      const text =
+        typeof data.text === 'string' ? stripInstructions(data.text) : '';
       if (!text && data.error) {
         const message =
           typeof data.error === 'string'
@@ -137,7 +167,7 @@ export class OllamaTranscriber {
       if (isUnreachable(e))
         throw new TranscribeError(
           'unreachable',
-          unreachable(this.endpoint, e).message,
+          unreachable(this.endpoint, e, this.cfg.server).message,
         );
       throw new TranscribeError('failed', (e as Error).message);
     } finally {

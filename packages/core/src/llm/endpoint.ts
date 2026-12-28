@@ -57,10 +57,13 @@ export function authHeaders(authorization?: string): Record<string, string> {
  * can repeat the request headers in it, so it is shortened and redacted on the
  * way into the message.
  */
-export async function httpError(res: Response): Promise<Error> {
+export async function httpError(
+  res: Response,
+  server = 'Ollama',
+): Promise<Error> {
   const body = await res.text().catch(() => '');
   return new Error(
-    `Ollama ${res.status}: ${redactSecrets(body.slice(0, 300))}`,
+    `${server} ${res.status}: ${redactSecrets(body.slice(0, 300))}`,
   );
 }
 
@@ -72,9 +75,13 @@ export function isUnreachable(e: unknown): boolean {
 }
 
 /** A request that never got an answer, naming the server it tried. */
-export function unreachable(endpoint: string, cause: unknown): Error {
+export function unreachable(
+  endpoint: string,
+  cause: unknown,
+  server = 'Ollama',
+): Error {
   return new Error(
-    `Ollama not reachable at ${endpoint}: ${explainError(cause)}`,
+    `${server} not reachable at ${endpoint}: ${explainError(cause)}`,
   );
 }
 

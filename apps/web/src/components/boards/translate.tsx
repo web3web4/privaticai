@@ -409,7 +409,13 @@ function ThePair({ talk }: { talk: TalkRuntimeDto }) {
     >
       <p className="m-0 text-meta text-muted">
         Two people, two languages: the page answers in the language that is not
-        yours.
+        yours.{' '}
+        <Link
+          href="/models"
+          className="underline"
+        >
+          Change the models
+        </Link>
       </p>
     </Section>
   );

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Engine } from '../src/pipeline/engine.js';
 import { MODES, resolvePrompt, systemPrompt } from '../src/vision/prompts.js';
 import { setLogSink } from '../src/logger.js';
+import { TASHKEEL_MODEL } from '../src/vision/tashkeel.js';
 import type { SilentInfo } from '../src/pipeline/engine.js';
 import type {
   AnalysisRecord,
@@ -1249,7 +1250,7 @@ describe('Engine Arabic tashkeel pass', () => {
     const { engine, events, vision } = arabic();
     await engine.describeNow();
     expect(vision.textCalls).toEqual([
-      { prompt: PLAIN, model: 'qwen3-vl:4b-instruct' },
+      { prompt: PLAIN, model: TASHKEEL_MODEL },
     ]);
     expect(events.descriptions[0]!.text).toBe(VOWELED);
     expect(events.records[0]!.text).toBe(VOWELED);
@@ -1267,7 +1268,7 @@ describe('Engine Arabic tashkeel pass', () => {
     engine.setTashkeelModel('aya-expanse:8b');
     await engine.describeNow();
     expect(vision.textCalls.map((c) => c.model)).toEqual([
-      'qwen3-vl:4b-instruct',
+      TASHKEEL_MODEL,
       'aya-expanse:8b',
     ]);
   });

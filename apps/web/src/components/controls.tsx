@@ -196,9 +196,9 @@ function languageNote(
 }
 
 /**
- * The voice this browser speaks with, and how fast and how high. Nothing here
- * reaches the server: `speechSynthesis` is the operating system's voice in this
- * tab, chosen per browser.
+ * How fast and how high this browser speaks. The voice itself is chosen per
+ * language on Models. Nothing here reaches the server: `speechSynthesis` is the
+ * operating system's voice in this tab, chosen per browser.
  */
 export function VoiceSliders({ hud }: { hud: Hud }) {
   if (!hud.speechSupported) {
@@ -242,23 +242,6 @@ export function VoiceSliders({ hud }: { hud: Hud }) {
         <span className="font-mono text-micro text-muted">
           {hud.speech.pitch.toFixed(2)}
         </span>
-      </label>
-      <label className="stack gap-1 text-meta text-muted">
-        Voice
-        <select
-          value={hud.speech.voice}
-          onChange={(event) => hud.updateSpeech({ voice: event.target.value })}
-        >
-          <option value="">System default</option>
-          {hud.voices.map((voice) => (
-            <option
-              key={voice.name}
-              value={voice.name}
-            >
-              {voice.name} ({voice.lang})
-            </option>
-          ))}
-        </select>
       </label>
     </div>
   );

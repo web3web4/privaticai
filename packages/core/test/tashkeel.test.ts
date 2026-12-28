@@ -80,6 +80,10 @@ describe('vowelWords', () => {
       'شَيْءٍ.',
     ]);
   });
+
+  it('does not repeat the rest of a word with punctuation inside it', () => {
+    expect(vowelWords('في 9:15.', 'فِي 9:15.')).toEqual(['فِي', '9:15.']);
+  });
 });
 
 describe('needsTashkeel', () => {

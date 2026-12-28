@@ -13,14 +13,22 @@ import {
   redactEndpoint,
   unreachable,
 } from '../llm/endpoint.js';
-import type { ModelInfo } from '../types.js';
+import type { LoadedModel, ModelInfo } from '../types.js';
 
 const log = createLogger('ollama');
 
 /** One entry of Ollama's `/api/tags` response. Older servers omit `capabilities`. */
 interface OllamaModelEntry {
   name: string;
+  size?: unknown;
   capabilities?: unknown;
+}
+
+/** One entry of Ollama's `/api/ps` response. */
+interface OllamaRunningEntry {
+  name: string;
+  size?: unknown;
+  context_length?: unknown;
 }
 
 /**
@@ -29,7 +37,7 @@ interface OllamaModelEntry {
  */
 function capability(
   model: OllamaModelEntry,
-  wanted: 'vision' | 'audio',
+  wanted: 'vision' | 'audio' | 'completion',
 ): boolean | null {
   return Array.isArray(model.capabilities)
     ? model.capabilities.includes(wanted)
@@ -75,8 +83,21 @@ export interface OllamaConfig {
  */
 const THINKING_RESERVE = 512;
 
-/** Output cap for a text-only pass: a rewritten sentence is short. */
-const TEXT_PASS_NUM_PREDICT = 400;
+/** Smallest output cap of a text-only pass. */
+const TEXT_PASS_MIN_PREDICT = 400;
+
+/**
+ * Output tokens allowed per input character. A translation into vowelled Arabic
+ * costs about one token a character; the rest is headroom, because the cap only
+ * has to stop a model that repeats itself.
+ */
+const TEXT_PASS_TOKENS_PER_CHAR = 2;
+
+/**
+ * The model reached its output cap. What came back is the start of an answer,
+ * which reads as a whole one, so it is thrown rather than returned.
+ */
+export class TruncatedAnswerError extends Error {}
 
 /**
  * Model this POC recommends: an instruct (non-reasoning) variant, which answers
@@ -205,6 +226,26 @@ export class OllamaVision implements OllamaTextClient {
         name: m.name,
         vision: capability(m, 'vision'),
         audio: capability(m, 'audio'),
+        text: capability(m, 'completion'),
+        sizeBytes: typeof m.size === 'number' ? m.size : null,
+      }));
+  }
+
+  /** The models Ollama holds in memory now, with what each one takes. */
+  async listLoadedModels(): Promise<LoadedModel[]> {
+    const res = await fetch(`${this.cfg.baseUrl}/api/ps`, {
+      signal: AbortSignal.timeout(6000),
+      headers: this.authHeaders(),
+    });
+    if (!res.ok) throw new Error(`Ollama ${res.status}`);
+    const data = (await res.json()) as { models?: OllamaRunningEntry[] };
+    return (data.models ?? [])
+      .filter((m) => typeof m.name === 'string' && m.name !== '')
+      .map((m) => ({
+        name: m.name,
+        bytes: typeof m.size === 'number' ? m.size : null,
+        contextLength:
+          typeof m.context_length === 'number' ? m.context_length : null,
       }));
   }
 
@@ -279,7 +320,10 @@ export class OllamaVision implements OllamaTextClient {
     prompt: string;
     model: string;
     timeoutMs: number;
-    /** Cap on the answer. Default: {@link TEXT_PASS_NUM_PREDICT}. */
+    /**
+     * Cap on the answer. Default: grows with the prompt, and reaching it throws
+     * {@link TruncatedAnswerError}. A caller that names a cap gets what fitted.
+     */
     numPredict?: number;
   }): Promise<string> {
     const ctrl = new AbortController();
@@ -298,13 +342,20 @@ export class OllamaVision implements OllamaTextClient {
           keep_alive: this.cfg.keepAlive ?? '3m',
           options: {
             temperature: 0,
-            num_predict: opts.numPredict ?? TEXT_PASS_NUM_PREDICT,
+            num_predict:
+              opts.numPredict ??
+              Math.max(
+                TEXT_PASS_MIN_PREDICT,
+                opts.prompt.length * TEXT_PASS_TOKENS_PER_CHAR,
+              ),
             thinking_budget: 0,
           },
         }),
       });
       if (!res.ok) throw await httpError(res);
       const data = (await res.json()) as GenerateResponse;
+      if (opts.numPredict === undefined && data?.done_reason === 'length')
+        throw new TruncatedAnswerError('the answer was cut off before its end');
       // Never return chain-of-thought, same rule as the vision path.
       return (data?.response ?? '').trim();
     } catch (e) {

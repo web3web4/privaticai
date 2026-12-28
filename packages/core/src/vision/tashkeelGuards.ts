@@ -66,7 +66,7 @@ export function wordBody(word: string): string {
 
 /** The punctuation a word carries after its last letter. */
 export function wordTail(word: string): string {
-  return word.replace(/^[\p{L}\p{N}\p{M}]+/gu, '');
+  return word.slice(wordBody(word).length);
 }
 
 /**

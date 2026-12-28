@@ -30,11 +30,12 @@ import {
   VARIETY_ORDER,
   varietyById,
   decodeToWav16kMono,
-  OllamaTranscriber,
+  type OllamaTranscriberConfig,
   OllamaVision,
   isTashkeelEngine,
   listVideoDevices,
   localTashkeelStatus,
+  closeTashkeelEngine,
   setLogSink,
   MAX_TURN_MODELS,
   REWRITE_SYSTEM_DEFAULT,
@@ -56,9 +57,19 @@ import {
   type TashkeelEngine,
   type VarietyId,
 } from '@web3web4/privatic-core';
+import { ModelDownloads } from './downloads';
+import { installedModel, MODEL_FACTS } from './model-catalog';
+import {
+  installedSpeechModels,
+  HostTranscriber,
+  onSpeechEngine,
+  SpeechEngine,
+  speechInstallCommand,
+} from './speech-engine';
 import type {
   CaptionRecord,
   ConversationTurn,
+  LoadedModel,
   ModelInfo,
   SegmentInfo,
   SessionGap,
@@ -87,6 +98,7 @@ import {
   type SettingsStore,
   type StoredSettings,
 } from '@web3web4/privatic-settings';
+import { ConferenceAudio, defaultConferenceAudioDir } from './conference-audio';
 import { protectToken } from './connection';
 import { RefusedError } from './errors';
 import { getHealth } from './health';
@@ -251,9 +263,9 @@ interface LiveConfig {
   conferenceVariety: VarietyId;
   /** The channels a listener can open, in the order the page lists them. */
   conferenceChannels: SessionChannel[];
-  /** Model that turns the room into words during a conference. */
+  /** Model that turns the room into words during a conference; empty means the conversation's. */
   conferenceSpeechModel: string;
-  /** Model that rewrites or translates one segment. */
+  /** Model that rewrites or translates one segment; empty means the conversation's. */
   conferenceTextModel: string;
   /**
    * Whether a browser that has chosen nothing of its own speaks the captions of
@@ -267,6 +279,10 @@ interface LiveConfig {
    * the settings file alone.
    */
   rewritePrompt: string;
+  /** Names and terms of the talk, given to the translator. */
+  conferenceGlossary: string;
+  /** Whether the audio and text of a conference are kept. */
+  conferenceKeepAudio: boolean;
 }
 
 /** Vision settings the host owns. The timeout and sampling match the CLI defaults. */
@@ -356,6 +372,8 @@ function envLive(s: WebSettings): LiveConfig {
     // ships with until someone changes them.
     translatePrompt: '',
     rewritePrompt: '',
+    conferenceGlossary: '',
+    conferenceKeepAudio: s.conferenceKeepAudio,
     conferenceVariety: s.conferenceVariety,
     conferenceChannels: s.conferenceChannels,
     conferenceSpeechModel: s.conferenceSpeechModel,
@@ -385,6 +403,11 @@ const PROMPT_INFO: Record<
     label: 'Rules for turning a dialect into standard Arabic',
     pages: ['Conference'],
     builtIn: REWRITE_SYSTEM_DEFAULT,
+  },
+  glossary: {
+    label: 'Names and terms of this talk',
+    pages: ['Conference'],
+    builtIn: '',
   },
 };
 
@@ -421,6 +444,9 @@ export class WebSession {
   private building: Promise<void> | null = null;
   private running = false;
   private latest: FrameJpeg | null = null;
+  private readonly speechEngine = new SpeechEngine(() =>
+    this.broadcast({ type: 'stats', stats: this.stats() }),
+  );
   private caption: CaptionDto | null = null;
   private lastLatencyMs: number | null = null;
   private mode: AssistMode;
@@ -471,8 +497,28 @@ export class WebSession {
 
   /** The conference, built the first time one is asked for, then reused. */
   private session: ContinuousSession | null = null;
-  /** What the session was built with, so a change to the room or models rebuilds it. */
+  /** The room variety the session was built for, so another room rebuilds it. */
   private sessionKey = '';
+  /**
+   * The session's speech client and the server it was built for, kept so a model
+   * can change while the room is read.
+   */
+  private sessionEars: {
+    transcriber: HostTranscriber;
+    server: OllamaConfig;
+  } | null = null;
+  private readonly downloads = new ModelDownloads({
+    changed: () => this.broadcast({ type: 'stats', stats: this.stats() }),
+    done: (model) => {
+      this.pushLog('info', `model ${model} downloaded`);
+      this.broadcast({ type: 'stats', stats: this.stats() });
+      void this.refreshHealth(true).catch(() => undefined);
+    },
+    failed: (model, reason) => {
+      this.pushLog('warn', `download of ${model} failed: ${reason}`);
+      this.broadcast({ type: 'stats', stats: this.stats() });
+    },
+  });
   /**
    * Captions of the newest segment, kept so a listener who opens their page in
    * the middle of a talk reads the sentence the room is on instead of a blank
@@ -485,6 +531,11 @@ export class WebSession {
   private captionWriter: CaptionWriter | null = null;
   /** Rows of captions in the record, or null while nothing is recorded. */
   private storedCaptions: number | null = null;
+  /** Writes the audio and text of a conference, while that is switched on. */
+  private readonly conferenceAudio = new ConferenceAudio(
+    this.settings.conferenceAudioDir || defaultConferenceAudioDir(),
+    (reason) => this.pushLog('warn', `conference audio not kept (${reason})`),
+  );
 
   /** The ffmpeg binary, found once, for a recording the browser did not encode right. */
   private ffmpeg: string | null | undefined;
@@ -738,7 +789,16 @@ export class WebSession {
       // starts from, the same way `speak` is the default for the other pages.
       const speakCaptions = storedBool(values.conferenceSpeak);
       if (speakCaptions !== undefined) live.conferenceSpeak = speakCaptions;
+      const keepAudio = storedBool(values.conferenceKeepAudio);
+      if (keepAudio !== undefined) live.conferenceKeepAudio = keepAudio;
+      // Blank is a value: the room follows the conversation's model.
+      if (values.conferenceSpeechModel !== undefined)
+        live.conferenceSpeechModel = values.conferenceSpeechModel;
+      if (values.conferenceTextModel !== undefined)
+        live.conferenceTextModel = values.conferenceTextModel;
     }
+    if (values.conferenceGlossary !== undefined)
+      live.conferenceGlossary = values.conferenceGlossary;
     // Rewriting the rewrite rules only means anything while a conference runs,
     // but the value is read out of the block above: the row stays in the file
     // when the conference is switched off, so switching it back on must find the
@@ -794,6 +854,7 @@ export class WebSession {
     await this.settingsWrite.catch(() => undefined);
     await store.clear();
     this.applyEnvDefaults();
+    this.retuneSession();
     this.broadcast({ type: 'stats', stats: this.stats() });
     this.broadcast({ type: 'mode', mode: this.mode, question: this.question });
     this.broadcast({ type: 'language', language: this.language });
@@ -1067,6 +1128,12 @@ export class WebSession {
     // process, so shutdown ends it before the record file goes away.
     this.session?.stop();
     this.session = null;
+    this.downloads.abortAll();
+    this.speechEngine.stop();
+    // The conference may be the only thing that loaded the voweller, and its
+    // worker threads would hold the process open.
+    await closeTashkeelEngine();
+    await this.conferenceAudio.settled();
     if (this.source) await this.source.stop();
     // Shutdown is final for this process, so the record stays closed: a late
     // API call must not open the file again through the cached open.
@@ -1129,6 +1196,7 @@ export class WebSession {
       tashkeelModel: this.live.tashkeelModel,
       tashkeelEngine: this.live.tashkeelEngine,
       tashkeelLocal: localTashkeelStatus(),
+      speechEngine: this.speechEngine.status(),
       ollamaUrl: this.live.ollamaUrl,
       hazardCheckEvery: this.live.hazardCheckEvery,
       dedup: this.live.dedup,
@@ -1150,6 +1218,7 @@ export class WebSession {
       session: this.sessionRuntime(),
       prompts: this.promptDtos(),
       settingsFile: this.settingsRemembered ? this.settingsPath() : null,
+      downloads: this.downloads.list(),
     };
   }
 
@@ -1167,6 +1236,7 @@ export class WebSession {
     }
     if (this.settings.conference) {
       out.push(promptDto('rewrite', this.live.rewritePrompt));
+      out.push(promptDto('glossary', this.live.conferenceGlossary));
     }
     return out;
   }
@@ -1192,9 +1262,11 @@ export class WebSession {
   async sources(): Promise<SourcesDto> {
     await this.ready();
     const runtime = this.runtime();
-    const [devices, models] = await Promise.all([
+    const [devices, models, loaded, speech] = await Promise.all([
       this.listDevices(),
       this.listModels(),
+      this.listLoaded(),
+      this.listSpeechModels(),
     ]);
     return {
       sourceKind: runtime.sourceKind,
@@ -1205,10 +1277,21 @@ export class WebSession {
       recording: runtime.recording,
       devices: devices.devices,
       devicesError: devices.error,
-      models: models.models,
+      models: [...models.models, ...speech].map(installedModel),
       modelsError: models.error,
+      facts: MODEL_FACTS,
+      loaded,
       recordPath: this.historyPath(),
     };
+  }
+
+  /** Empty when Ollama cannot be asked: the model list already says why. */
+  private async listLoaded(): Promise<LoadedModel[]> {
+    try {
+      return await new OllamaVision(this.visionCfg).listLoadedModels();
+    } catch {
+      return [];
+    }
   }
 
   private async listDevices(): Promise<{
@@ -1228,6 +1311,33 @@ export class WebSession {
         error: err instanceof Error ? err.message : String(err),
       };
     }
+  }
+
+  private async listSpeechModels(): Promise<ModelInfo[]> {
+    try {
+      return await installedSpeechModels();
+    } catch (err) {
+      this.pushLog(
+        'warn',
+        `could not check the speech models: ${this.reason(err)}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Loads the speech models as soon as one is chosen, so the first sentence does
+   * not wait for them, and frees their memory when none is.
+   */
+  private syncSpeechEngine(): void {
+    const chosen = [
+      this.live.talkSpeechModel,
+      this.conferenceModels().speech,
+    ].some(onSpeechEngine);
+    if (!chosen) return this.speechEngine.stop();
+    this.speechEngine
+      .url()
+      .catch((err: unknown) => this.pushLog('warn', this.reason(err)));
   }
 
   private async listModels(): Promise<{
@@ -1341,10 +1451,14 @@ export class WebSession {
       lastError: stats?.lastError ?? null,
       refusal:
         this.sessionRefusal(undefined, undefined) ?? session?.refusal() ?? null,
-      speechModel: this.live.conferenceSpeechModel,
-      textModel: this.live.conferenceTextModel,
+      speechModel: this.conferenceModels().speech,
+      textModel: this.conferenceModels().text,
+      speechChoice: this.live.conferenceSpeechModel,
+      textChoice: this.live.conferenceTextModel,
       speakDefault: this.live.conferenceSpeak,
       storedCaptions: this.storedCaptions,
+      keepAudio: this.live.conferenceKeepAudio,
+      audioDir: this.conferenceAudio.root,
     };
   }
 
@@ -1367,14 +1481,59 @@ export class WebSession {
     return null;
   }
 
+  /** The models in force for the room: its own choice, else the conversation's. */
+  private conferenceModels(): { speech: string; text: string } {
+    return {
+      speech: this.live.conferenceSpeechModel || this.live.talkSpeechModel,
+      text: this.live.conferenceTextModel || this.live.talkTextModel,
+    };
+  }
+
+  /** How `model` is reached: by the speech engine, or the Ollama server given. */
+  private transcriberConfig(
+    model: string,
+    ollama: OllamaConfig,
+    timeoutMs: number,
+  ): OllamaTranscriberConfig {
+    return onSpeechEngine(model)
+      ? // The engine says where it listens when it is asked to hear.
+        { baseUrl: '', model, timeoutMs, server: 'Speech engine' }
+      : {
+          baseUrl: ollama.baseUrl,
+          model,
+          timeoutMs,
+          authorization: ollama.authorization,
+        };
+  }
+
+  /**
+   * A new model reaches a session from its next segment. A rebuild would stop
+   * the room and drop the audio that is already queued. The room stays on the
+   * server it was built for, where its text step already is.
+   */
+  private retuneSession(): void {
+    if (!this.session || !this.sessionEars) return;
+    const { speech, text } = this.conferenceModels();
+    const { transcriber, server } = this.sessionEars;
+    transcriber.update(
+      this.transcriberConfig(speech, server, SESSION_STAGE_TIMEOUT_MS),
+    );
+    this.session.update({
+      transcribeModel: speech,
+      translateModel: text,
+      tashkeelModel: this.live.tashkeelModel,
+      tashkeelEngine: this.live.tashkeelEngine,
+    });
+  }
+
   /**
    * The session for the setup in force, built once and reused.
    *
    * The same shape as {@link conversationFor}, with two differences that come from
    * a session being long lived. It exists even when it cannot run, because a
-   * listener's page has to read the reason. And a channel change updates it in
-   * place instead of rebuilding it, because a rebuild would throw away the audio
-   * that is already queued.
+   * listener's page has to read the reason. And a change of channels or models
+   * updates it in place instead of rebuilding it, because a rebuild would throw
+   * away the audio that is already queued.
    */
   sessionFor(variety: unknown, channels: unknown): ContinuousSession | null {
     const id = this.resolveVariety(variety);
@@ -1385,55 +1544,55 @@ export class WebSession {
     const settings: SessionSettings = {
       variety: id,
       channels: wanted,
-      transcribeModel: this.live.conferenceSpeechModel,
-      translateModel: this.live.conferenceTextModel,
+      transcribeModel: this.conferenceModels().speech,
+      translateModel: this.conferenceModels().text,
       // Vowel marks have one live setting per process, shared with the conversation.
       tashkeelModel: this.live.tashkeelModel,
       tashkeelEngine: this.live.tashkeelEngine,
       rewritePrompt: this.live.rewritePrompt,
       translatePrompt: this.live.translatePrompt,
+      glossary: this.live.conferenceGlossary,
       timeoutMs: SESSION_STAGE_TIMEOUT_MS,
     };
-    // The room's variety and the models pick the object; the channels only pick its
-    // content, so adding a listener's language costs a running session nothing.
-    const key = JSON.stringify([
-      settings.variety,
-      settings.transcribeModel,
-      settings.translateModel,
-      settings.tashkeelModel,
-      settings.tashkeelEngine,
-    ]);
+    // The room's variety picks the object. Channels, models and rules only pick
+    // its content, so changing them costs a running session nothing.
+    const key = settings.variety;
 
     const existing = this.session;
     if (existing && this.sessionKey === key) {
       const current = existing.settings.channels.map((c) => c.id).join(' ');
       const next = wanted.map((c) => c.id).join(' ');
       if (current !== next) existing.setChannels(wanted);
-      // Reworded rules apply from the next segment; they are not part of the
-      // key because a rebuild would drop the audio that is already queued.
+      this.retuneSession();
       existing.update({
         rewritePrompt: settings.rewritePrompt,
         translatePrompt: settings.translatePrompt,
+        glossary: settings.glossary,
       });
       return existing;
     }
 
     // A session that is being replaced stops first: its audio would otherwise be
-    // answered by the models the page stopped naming.
+    // answered for a room the page stopped naming.
     existing?.stop();
+    const server = this.visionCfg;
+    const transcriber = new HostTranscriber(
+      this.transcriberConfig(
+        settings.transcribeModel,
+        server,
+        SESSION_STAGE_TIMEOUT_MS,
+      ),
+      this.speechEngine,
+    );
     const session = new ContinuousSession({
-      speech: new OllamaTranscriber({
-        baseUrl: this.visionCfg.baseUrl,
-        model: settings.transcribeModel,
-        timeoutMs: settings.timeoutMs,
-        authorization: this.visionCfg.authorization,
-      }),
+      speech: transcriber,
       // One client serves every text step: the model name travels with each call.
-      text: new OllamaVision(this.visionCfg),
+      text: new OllamaVision(server),
       settings,
     });
     this.session = session;
     this.sessionKey = key;
+    this.sessionEars = { transcriber, server };
 
     session.on('caption', (caption) => {
       // The newest segment's captions, kept whole so a page that opens mid-talk can
@@ -1447,6 +1606,11 @@ export class WebSession {
       );
       this.broadcast({ type: 'sessionCaption', caption });
       void this.writeCaption(caption);
+      if (this.live.conferenceKeepAudio) this.conferenceAudio.caption(caption);
+    });
+    session.on('heard', ({ segment, wav, text }) => {
+      if (this.live.conferenceKeepAudio)
+        this.conferenceAudio.heard(segment, wav, text);
     });
     session.on('segment', (segment: SegmentInfo) => {
       // One segment of the room is finished, whether or not it produced captions:
@@ -1518,6 +1682,15 @@ export class WebSession {
     ]);
     this.sessionSegment = -1;
     this.sessionCaptions = [];
+    // Segment numbers carry on inside one session object, so a run folder of its
+    // own is what keeps one start's files apart from the next one's.
+    this.conferenceAudio.begin({
+      variety,
+      channels,
+      speechModel: this.conferenceModels().speech,
+      textModel: this.conferenceModels().text,
+      glossary: this.live.conferenceGlossary,
+    });
     session.start();
     this.broadcast({ type: 'session', session: this.sessionRuntime() });
   }
@@ -1637,13 +1810,55 @@ export class WebSession {
       return 'Ollama reports no models. Download one before starting a session.';
     const have = (name: string) =>
       models.some((m) => m.name === name || m.name.startsWith(`${name}:`));
-    const speech = this.live.conferenceSpeechModel;
-    if (!have(speech))
-      return `I need the speech model ${speech} to hear the room. Download it on the Voice page, or name another on the Setup page.`;
-    const text = this.live.conferenceTextModel;
+    const speech = this.conferenceModels().speech;
+    if (onSpeechEngine(speech)) {
+      const installed = await this.listSpeechModels();
+      if (!installed.some((m) => m.name === speech))
+        return `I need the speech model ${speech} to hear the room. Install it with "${speechInstallCommand(speech)}" or choose another on the Models page.`;
+      try {
+        await this.speechEngine.url();
+      } catch (err) {
+        return `${this.reason(err)}. Choose another speech model on the Models page.`;
+      }
+    } else if (!have(speech))
+      return `I need the speech model ${speech} to hear the room. Download it or choose another on the Models page.`;
+    const text = this.conferenceModels().text;
     if (!have(text))
-      return `I need the model ${text} to answer each channel. Download it, or name another on the Setup page.`;
+      return `I need the model ${text} to answer each channel. Download it or choose another on the Models page.`;
     return null;
+  }
+
+  /** The conference's own models; empty follows the conversation's. */
+  async setConferenceModels(
+    speechModel: string,
+    textModel: string,
+  ): Promise<void> {
+    if (!this.settings.conference) {
+      throw new RefusedError(
+        'the conference is switched off on this server (PRIVATIC_CONFERENCE=0)',
+      );
+    }
+    this.live.conferenceSpeechModel = speechModel.trim();
+    this.live.conferenceTextModel = textModel.trim();
+    this.retuneSession();
+    this.syncSpeechEngine();
+    await Promise.all([
+      this.persist('conferenceSpeechModel', this.live.conferenceSpeechModel),
+      this.persist('conferenceTextModel', this.live.conferenceTextModel),
+    ]);
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /** Download a model onto the server the engine is using now. */
+  async startModelDownload(model: string): Promise<void> {
+    this.downloads.start(model, {
+      baseUrl: this.live.ollamaUrl,
+      authorization: this.live.authorization || undefined,
+    });
+  }
+
+  async cancelModelDownload(model: string): Promise<void> {
+    this.downloads.cancel(model);
   }
 
   /** The newest exchange, or null before the first. A late page starts from this. */
@@ -1686,6 +1901,8 @@ export class WebSession {
     }
     if (on === this.live.talkOn) return;
     this.live.talkOn = on;
+    if (on && onSpeechEngine(this.live.talkSpeechModel))
+      this.syncSpeechEngine();
     await this.persistBool('talkEnabled', on);
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
@@ -1717,6 +1934,8 @@ export class WebSession {
       return;
     this.live.talkSpeechModel = speech;
     this.live.talkTextModel = text;
+    this.retuneSession();
+    this.syncSpeechEngine();
     await Promise.all([
       this.persist('talkSpeechModel', speech),
       this.persist('talkTextModel', text),
@@ -1801,6 +2020,27 @@ export class WebSession {
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
+  /** Names and terms of the talk; used from the next sentence on. */
+  async setGlossary(text: string): Promise<void> {
+    if (!this.settings.conference)
+      throw new RefusedError('the conference is switched off on this server');
+    const value = text.trim();
+    if (value === this.live.conferenceGlossary) return;
+    this.live.conferenceGlossary = value;
+    await this.persist('conferenceGlossary', value);
+    this.session?.update({ glossary: value });
+    this.broadcast({ type: 'stats', stats: this.stats() });
+  }
+
+  /** Whether the audio and text of the room are written to a folder. */
+  async setSessionKeepAudio(on: boolean): Promise<void> {
+    if (!this.settings.conference)
+      throw new RefusedError('the conference is switched off on this server');
+    this.live.conferenceKeepAudio = on;
+    await this.persist('conferenceKeepAudio', on ? '1' : '0');
+    this.broadcast({ type: 'session', session: this.sessionRuntime() });
+  }
+
   /**
    * Forget the conversation and nothing else. The frames the camera analysed
    * stay in the record: erasing what two people said is not a request to lose
@@ -1864,13 +2104,17 @@ export class WebSession {
       return this.conversation;
     }
 
+    const speech = this.transcriberConfig(
+      settings.transcribeModel,
+      this.visionCfg,
+      TALK_TIMEOUT_MS,
+    );
+    // Either person may speak, and the speech engine's models obey a language
+    // hint, so it is told both languages and works out which one it hears.
+    if (onSpeechEngine(settings.transcribeModel))
+      speech.candidates = settings.languages;
     const conversation = new Conversation({
-      speech: new OllamaTranscriber({
-        baseUrl: this.visionCfg.baseUrl,
-        model: settings.transcribeModel,
-        timeoutMs: settings.timeoutMs,
-        authorization: this.visionCfg.authorization,
-      }),
+      speech: new HostTranscriber(speech, this.speechEngine),
       text: new OllamaVision(this.visionCfg),
       settings,
     });
@@ -2228,6 +2472,7 @@ export class WebSession {
   /** Text model for the Arabic vowelling pass; the next Arabic sentence uses it. */
   async setTashkeelModel(model: string): Promise<void> {
     this.live.tashkeelModel = model.trim();
+    this.retuneSession();
     const engine = await this.ensure();
     engine.setTashkeelModel(this.live.tashkeelModel);
     await this.persist('tashkeelModel', this.live.tashkeelModel);
@@ -2242,6 +2487,7 @@ export class WebSession {
   async setTashkeelEngine(engine: TashkeelEngine): Promise<void> {
     if (engine === this.live.tashkeelEngine) return;
     this.live.tashkeelEngine = engine;
+    this.retuneSession();
     const running = await this.ensure();
     running.setTashkeelEngine(engine);
     await this.persist('tashkeelEngine', engine);
@@ -2315,6 +2561,8 @@ export class WebSession {
     if (authorization === undefined && !addressChanged) return;
     if (nextToken) protectToken(nextToken);
     this.live.ollamaUrl = nextUrl;
+    // A download goes to the server it was started for; that one is left behind.
+    if (addressChanged) this.downloads.abortAll();
     // A credential belongs to the address it was entered for. A submit that
     // names one uses it (`''` forgets it); one that stays silent keeps it only
     // while the address is unchanged, so a new address never inherits the

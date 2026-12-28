@@ -20,6 +20,7 @@ import {
   defaultHistoryPath,
   openHistory,
 } from '@web3web4/privatic-history';
+import { installedModel, MODEL_FACTS } from '../src/server/model-catalog.js';
 import { WebSession } from '../src/server/session.js';
 import type { AnalysisRecord, CaptionRecord } from '@web3web4/privatic-core';
 import type { ModelInfo } from '@web3web4/privatic-core/types';
@@ -199,12 +200,16 @@ describe('WebSession: runtime settings', () => {
   type Probes = {
     listDevices(): Promise<{ devices: DeviceDto[]; error: string | null }>;
     listModels(): Promise<{ models: ModelInfo[]; error: string | null }>;
+    listLoaded(): Promise<unknown[]>;
+    listSpeechModels(): Promise<unknown[]>;
   };
 
   function mockProbes(session: WebSession, devices = DEVICES, models = MODELS) {
     const target = session as unknown as Probes;
     vi.spyOn(target, 'listDevices').mockResolvedValue({ devices, error: null });
     vi.spyOn(target, 'listModels').mockResolvedValue({ models, error: null });
+    vi.spyOn(target, 'listLoaded').mockResolvedValue([]);
+    vi.spyOn(target, 'listSpeechModels').mockResolvedValue([]);
   }
 
   /**
@@ -268,6 +273,7 @@ describe('WebSession: runtime settings', () => {
         loading: expect.any(Boolean),
         detail: expect.any(String),
       },
+      speechEngine: { state: 'off', detail: '' },
       dedup: true,
       recording: false,
       tashkeel: true,
@@ -302,13 +308,17 @@ describe('WebSession: runtime settings', () => {
         backlog: 0,
         lastError: null,
         refusal: null,
-        speechModel: session.settings.conferenceSpeechModel,
-        textModel: session.settings.conferenceTextModel,
+        speechModel: session.settings.talkSpeechModel,
+        textModel: session.settings.talkTextModel,
+        speechChoice: '',
+        textChoice: '',
         speakDefault: session.settings.speakDefault,
         storedCaptions: null,
+        keepAudio: false,
+        audioDir: expect.any(String),
       },
-      // Both features are on here, so both editable rules are offered, each
-      // carrying the built-in text it currently stands for.
+      // Both features are on here, so every editable text is offered, each
+      // carrying the built-in it currently stands for.
       prompts: [
         {
           kind: 'translate',
@@ -326,8 +336,17 @@ describe('WebSession: runtime settings', () => {
           value: REWRITE_SYSTEM_DEFAULT,
           edited: false,
         },
+        {
+          kind: 'glossary',
+          label: expect.any(String),
+          pages: ['Conference'],
+          builtIn: '',
+          value: '',
+          edited: false,
+        },
       ],
       settingsFile: null,
+      downloads: [],
     });
     // The same numbers ride on every stats event, which is what the UI reads.
     expect(session.stats().runtime.intervalSec).toBe(4);
@@ -345,8 +364,10 @@ describe('WebSession: runtime settings', () => {
       recording: false,
       devices: DEVICES,
       devicesError: null,
-      models: MODELS,
+      models: MODELS.map(installedModel),
       modelsError: null,
+      facts: MODEL_FACTS,
+      loaded: [],
       recordPath: defaultHistoryPath(),
     });
     await session.close();
@@ -409,7 +430,9 @@ describe('WebSession: runtime settings', () => {
     expect(session.state().languages.length).toBe(
       languageOptions('gemma3:4b').length,
     );
-    expect((await session.sources()).models).toEqual(MODELS);
+    expect((await session.sources()).models).toEqual(
+      MODELS.map(installedModel),
+    );
 
     await session.setOllamaUrl('http://gpu.local:11434/');
     expect(session.runtime().ollamaUrl).toBe('http://gpu.local:11434');
@@ -959,6 +982,30 @@ describe('WebSession spoken language', () => {
     await expect(session.setLanguage('xx' as 'en')).rejects.toThrow(
       'unsupported language: xx',
     );
+  });
+});
+
+describe('WebSession: the conference models', () => {
+  it('follows the conversation until the room has its own, without stopping it', async () => {
+    const { session } = makeSession();
+    const room = session.sessionFor(undefined, undefined);
+    expect(room).not.toBeNull();
+
+    await session.setTalkModels('hear:1b', 'answer:1b');
+    expect(room?.settings.transcribeModel).toBe('hear:1b');
+    expect(session.runtime().session.speechModel).toBe('hear:1b');
+
+    await session.setConferenceModels('', 'room:2b');
+    await session.setTalkModels('hear:2b', 'answer:2b');
+    expect(room?.settings.transcribeModel).toBe('hear:2b');
+    expect(room?.settings.translateModel).toBe('room:2b');
+    // The same object, so the audio it has queued survives the change.
+    expect(session.sessionFor(undefined, undefined)).toBe(room);
+    expect(session.runtime().session).toMatchObject({
+      speechChoice: '',
+      textChoice: 'room:2b',
+      textModel: 'room:2b',
+    });
   });
 });
 

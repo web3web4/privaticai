@@ -80,8 +80,8 @@
 ## Web host
 
 - One page per question, each owning the settings for what it shows (D40):
-  `/`, `/modes`, `/talk`, `/translate`, `/conference`, `/ring`, `/voice`,
-  `/record`, `/setup`, `/diagnostics`.
+  `/`, `/modes`, `/talk`, `/translate`, `/conference`, `/ring`, `/models`,
+  `/voice`, `/record`, `/setup`, `/diagnostics`.
 - Every page is a server `page.tsx` that renders a client board under
   `components/boards/`, and every board wraps its content in `<AppShell>`. The
   shell is a component, not a layout, because a client page cannot receive
@@ -91,6 +91,7 @@
   the board that owns the feature renders it. The status line shows each
   setting's live value and links to the page that owns it (`StatusItem.href`), so
   reachability never costs a duplicated control.
+- Every model choice is on `/models`, not on the page that uses the model (D53).
 - Add a route in `nav.ts`, never in a board. It drives the rail, the `<h1>` and
   the page `metadata`. Each rail group answers one question: the screen, an
   activity, or this machine.

@@ -1,0 +1,54 @@
+{
+  "owner": "copilot",
+  "ownerSession": "7b263fa1-213e-4940-aba0-cce05fab2ec4",
+  "moves": [
+    {
+      "at": "2026-12-28 14:53",
+      "to": "doing",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 15:22",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 15:59",
+      "from": "review",
+      "to": "doing",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 15:59",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 16:10",
+      "from": "review",
+      "to": "doing",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 16:21",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot",
+      "session": "7b263fa1-213e-4940-aba0-cce05fab2ec4"
+    },
+    {
+      "at": "2026-12-28 21:53",
+      "from": "review",
+      "to": "done",
+      "by": "reviewer-1",
+      "session": "32d647ee-3ec2-4e90-ba89-bf27a607ada1"
+    }
+  ]
+}

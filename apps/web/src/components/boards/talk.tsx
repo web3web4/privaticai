@@ -8,16 +8,17 @@
  * The pair of languages, the models and whether the other person's sentence is
  * spoken live on the server rather than in this page: a second tab showing the
  * same conversation must not offer a different pair, and a turn has to be answered
- * in the pair the server used, not the one a tab happens to be displaying.
+ * in the pair the server used, not the one a tab happens to be displaying. The
+ * models are chosen on `/models`.
  */
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { SpokenLanguage } from '@web3web4/privatic-core/types';
 import { AppShell } from '../app-shell';
 import { ExchangeCard } from '../exchange-card';
 import { useTranscript } from '../use-transcript';
-import { useSources } from '../use-sources';
 import { Note, Pill, Section, Switch, field } from '../ui';
 import { useHud } from '../use-hud';
 import { languageDirections, type LanguageDirections } from '../labels';
@@ -25,7 +26,6 @@ import { languageDirections, type LanguageDirections } from '../labels';
 export function TalkBoard() {
   const hud = useHud();
   const directions = languageDirections(hud.languageChoices);
-  const sources = useSources();
   const talk = hud.runtime?.talk;
   const mic = hud.mic;
   const transcript = useTranscript(hud.lastTurn);
@@ -127,95 +127,20 @@ export function TalkBoard() {
 
           <Section
             title="Models"
-            description="One to hear the sentence, one to write it in the other language. Neither is the model that looks at the camera."
+            description={`${talk.speechModel} hears the sentence and ${talk.textModel} writes it in the other language.`}
+            aside={
+              <Link
+                href="/models"
+                className="text-micro underline"
+              >
+                Change models
+              </Link>
+            }
           >
-            <form
-              className="grid gap-4 sm:grid-cols-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const speechModel = field(event, 'speech-model');
-                const textModel = field(event, 'text-model');
-                if (speechModel && textModel)
-                  void hud.setTalkModels(speechModel, textModel);
-                // Empty is a choice, not a skipped field: it hands the naming
-                // back to the model that answers.
-                void hud.setTalkLanguageModel(field(event, 'language-model'));
-              }}
-              key={`${talk.speechModel}|${talk.textModel}|${talk.languageModel}`}
-            >
-              <div className="stack gap-2">
-                <label
-                  htmlFor="speech-model"
-                  className="text-micro font-semibold"
-                >
-                  Model that hears
-                </label>
-                <input
-                  type="text"
-                  id="speech-model"
-                  name="speech-model"
-                  list="model-names"
-                  defaultValue={talk.speechModel}
-                />
-              </div>
-              <div className="stack gap-2">
-                <label
-                  htmlFor="text-model"
-                  className="text-micro font-semibold"
-                >
-                  Model that answers
-                </label>
-                <input
-                  type="text"
-                  id="text-model"
-                  name="text-model"
-                  list="model-names"
-                  defaultValue={talk.textModel}
-                />
-              </div>
-              <div className="stack gap-2">
-                <label
-                  htmlFor="language-model"
-                  className="text-micro font-semibold"
-                >
-                  Model that names the language (optional)
-                </label>
-                <input
-                  type="text"
-                  id="language-model"
-                  name="language-model"
-                  list="model-names"
-                  placeholder={talk.textModel}
-                  defaultValue={talk.languageModel}
-                />
-              </div>
-              <datalist id="model-names">
-                {sources.models.map((model) => (
-                  <option
-                    key={model.name}
-                    value={model.name}
-                  />
-                ))}
-              </datalist>
-              <div>
-                <button type="submit">Use models</button>
-              </div>
-            </form>
             <Note>
-              The model that hears has to accept audio. **/diagnostics** checks
-              the pair before you press anything, and names the models on this
-              server that can listen; a press on one that cannot answers with
-              the reason instead of a sentence.
-            </Note>
-            <Note>
-              {`A sentence has to be recognised as one language before it can be
-              answered, and by default the model that answers does that itself —
-              leave the last field empty unless one model is not naming the
-              languages correctly. One conversation can use ${talk.modelCap}
-              models at most. Every extra model is one more that Ollama may have
-              to load before you hear the first word, and a press that waits
-              that long is a press that failed, so a name past the limit is
-              refused rather than tried.`}
+              The model that hears has to accept audio. Diagnostics checks the
+              pair before you press anything; a press on a model that cannot
+              listen answers with the reason instead of a sentence.
             </Note>
           </Section>
 

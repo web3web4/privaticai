@@ -85,6 +85,12 @@ export const NAV: readonly NavSection[] = [
     group: 'doing',
   },
   {
+    href: '/models',
+    label: 'Models',
+    hint: 'Which model does each job, and which can be downloaded.',
+    group: 'machine',
+  },
+  {
     href: '/voice',
     label: 'Voice',
     hint: 'How the sentence is spoken, in which language.',
@@ -99,7 +105,7 @@ export const NAV: readonly NavSection[] = [
   {
     href: '/setup',
     label: 'Setup',
-    hint: 'Camera, model and file the engine runs on.',
+    hint: 'Camera, model server and file the engine runs on.',
     group: 'machine',
   },
   {

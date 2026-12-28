@@ -70,6 +70,9 @@
  * the model that hears the room and `PRIVATIC_CONFERENCE_TEXT_MODEL` the one
  * that rewrites and answers; both default to the talk models of the same job,
  * which are already the ones that take audio.
+ * `PRIVATIC_CONFERENCE_KEEP_AUDIO=1` writes what the room said, as audio and
+ * text, under `PRIVATIC_CONFERENCE_AUDIO_DIR` (default
+ * `~/.privatic/conference-audio`). It is off unless asked for: it holds voices.
  *
  * `PRIVATIC_SETTINGS_DB` relocates the settings file (`off` switches it off)
  * and `PRIVATIC_SETTINGS=0` starts from this environment alone. The record file
@@ -167,10 +170,14 @@ export interface WebSettings {
   conferenceVariety: VarietyId;
   /** The channels on show, as the presenter left them or as configured here. */
   conferenceChannels: SessionChannel[];
-  /** Model that hears the room. */
+  /** Model that hears the room; empty means the conversation's. */
   conferenceSpeechModel: string;
-  /** Model that rewrites the dialect and answers each channel. */
+  /** Model that rewrites the dialect and answers each channel; empty means the conversation's. */
   conferenceTextModel: string;
+  /** Whether the audio and text of a conference are kept (`PRIVATIC_CONFERENCE_KEEP_AUDIO=1`). */
+  conferenceKeepAudio: boolean;
+  /** Folder those are kept in; empty means the per-user default. */
+  conferenceAudioDir: string;
 }
 
 /**
@@ -386,11 +393,15 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (isVarietyId(v) ? v : undefined)),
   PRIVATIC_CONFERENCE_CHANNELS: text('').catch(''),
-  // Blank means the talk model of the same job: a machine that configured the
-  // conversation already has the audio model it needs, and a session that named
-  // a second one would ask for a download nobody asked for.
+  // Blank means the talk model of the same job, followed live by the session.
   PRIVATIC_CONFERENCE_SPEECH_MODEL: text('').catch(''),
   PRIVATIC_CONFERENCE_TEXT_MODEL: text('').catch(''),
+  PRIVATIC_CONFERENCE_KEEP_AUDIO: z
+    .string()
+    .trim()
+    .transform((v) => /^(1|true|yes|on)$/i.test(v))
+    .catch(false),
+  PRIVATIC_CONFERENCE_AUDIO_DIR: text('').catch(''),
 });
 
 /**
@@ -452,10 +463,10 @@ export function readSettings(
         defaultConferenceChannels(conferenceRoom),
       conferenceRoom,
     ),
-    conferenceSpeechModel:
-      v.PRIVATIC_CONFERENCE_SPEECH_MODEL || v.PRIVATIC_TALK_SPEECH_MODEL,
-    conferenceTextModel:
-      v.PRIVATIC_CONFERENCE_TEXT_MODEL || v.PRIVATIC_TALK_TEXT_MODEL,
+    conferenceSpeechModel: v.PRIVATIC_CONFERENCE_SPEECH_MODEL,
+    conferenceTextModel: v.PRIVATIC_CONFERENCE_TEXT_MODEL,
+    conferenceKeepAudio: v.PRIVATIC_CONFERENCE_KEEP_AUDIO,
+    conferenceAudioDir: v.PRIVATIC_CONFERENCE_AUDIO_DIR,
   };
 }
 

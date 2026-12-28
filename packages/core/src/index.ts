@@ -27,6 +27,8 @@ export type {
   LanguageOption,
   TashkeelEngine,
   ModelInfo,
+  LoadedModel,
+  PullProgress,
 } from './types.js';
 
 /* ----- host seam --------------------------------------------------------- */
@@ -64,7 +66,9 @@ export {
   PREFERRED_SPEECH_MODEL,
   TranscribeError,
   audioFailure,
+  type OllamaTranscriberConfig,
 } from './llm/transcribe.js';
+export { pullModel, type PullOptions } from './llm/pull.js';
 
 /* ----- a spoken conversation --------------------------------------------- */
 export {

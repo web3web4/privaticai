@@ -105,9 +105,9 @@ export function DiagnosticsBoard() {
           />
         </div>
         <p className="mb-0 mt-4 text-micro text-muted">
-          Source, model and address are changed on Setup · the pace and repeats
-          on Modes · the voice and Arabic vowels on Voice · the record on Record
-          · what a new browser does by default on Voice.
+          Source and address are changed on Setup · models, voices and Arabic
+          vowels on Models · the pace and repeats on Modes · the record on
+          Record · what a new browser does by default on Voice.
         </p>
       </Section>
 

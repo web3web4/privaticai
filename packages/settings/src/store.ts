@@ -90,6 +90,14 @@ export interface Settings {
   conferenceSpeak: string;
   /** rules for the dialect rewrite, in place of the built-in ones */
   rewritePrompt: string;
+  /** names and terms of the talk, one a line, given to the translator */
+  conferenceGlossary: string;
+  /** '1' / '0' — keep the audio and text of a conference in a folder */
+  conferenceKeepAudio: string;
+  /** model that hears the room; empty = the conversation's */
+  conferenceSpeechModel: string;
+  /** model that answers each channel; empty = the conversation's */
+  conferenceTextModel: string;
 }
 
 export type SettingsKey = keyof Settings;
@@ -123,6 +131,10 @@ export const SETTINGS_KEYS = [
   'conferenceChannels',
   'conferenceSpeak',
   'rewritePrompt',
+  'conferenceGlossary',
+  'conferenceKeepAudio',
+  'conferenceSpeechModel',
+  'conferenceTextModel',
 ] as const satisfies readonly SettingsKey[];
 
 export type StoredSettings = Partial<Settings>;
@@ -284,6 +296,10 @@ const settingsSchema: Record<SettingsKey, Parser> = {
   conferenceChannels: text(MAX_SENTENCE, { allowEmpty: true }),
   conferenceSpeak: bool,
   rewritePrompt: text(MAX_PROMPT, { allowEmpty: true }),
+  conferenceGlossary: text(MAX_PROMPT, { allowEmpty: true }),
+  conferenceKeepAudio: bool,
+  conferenceSpeechModel: text(MAX_TOKEN, { allowEmpty: true }),
+  conferenceTextModel: text(MAX_TOKEN, { allowEmpty: true }),
 };
 
 /** Stored booleans are '1' / '0'; hosts want a real boolean or nothing. */

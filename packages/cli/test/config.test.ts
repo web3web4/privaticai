@@ -436,7 +436,7 @@ describe('language flag', () => {
 describe('Arabic tashkeel flags', () => {
   it('is on by default with the default vowelling model', () => {
     expect(bare().tashkeel).toBe(true);
-    expect(bare().tashkeelModel).toBe('qwen3-vl:4b-instruct');
+    expect(bare().tashkeelModel).toBe('gemma4:e4b');
   });
 
   it('chooses the local voweller unless told otherwise', () => {

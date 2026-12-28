@@ -159,7 +159,7 @@ export function statusItems(input: StatusInput): StatusItem[] {
         id: 'model',
         label: 'Model',
         value: runtime.model,
-        href: '/setup',
+        href: '/models',
       });
     // The language the sentences come in is the other setting a person changes
     // while watching: the bar is where it is visible, Voice is where it changes.

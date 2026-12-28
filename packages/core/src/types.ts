@@ -102,6 +102,28 @@ export interface ModelInfo {
    * 400, so a picker that offers only audio models never offers one that fails.
    */
   audio?: boolean | null;
+  /** Whether the model answers text at all; an embedding model does not. */
+  text?: boolean | null;
+  /** Size on the server's disk, or `null` when the server did not say. */
+  sizeBytes?: number | null;
+}
+
+/** A model Ollama holds in memory. */
+export interface LoadedModel {
+  name: string;
+  /** Memory it takes, or `null` when the server did not say. */
+  bytes: number | null;
+  /** Tokens it was loaded with room for; a long one costs much memory. */
+  contextLength: number | null;
+}
+
+/** How far a model download has come, as Ollama reports it. */
+export interface PullProgress {
+  /** Ollama's own words for the step, for example "pulling manifest". */
+  status: string;
+  completedBytes: number;
+  /** 0 until the server has named the size of the files. */
+  totalBytes: number;
 }
 
 /**
@@ -184,6 +206,13 @@ export interface CaptionRecord {
   outcome: CaptionOutcome;
   /** Which rule refused an answer, when one did. */
   rule?: string;
+  /**
+   * The sentences of a `partial` caption that have no translation, in the room's
+   * words. `text` holds "…" where each was.
+   */
+  untranslated?: string;
+  /** Something a reader should doubt, such as a number missing from the caption. */
+  warning?: string;
   /** Milliseconds from the segment being picked up to this caption. */
   latencyMs: number;
   transcribeModel: string;
@@ -201,6 +230,8 @@ export interface CaptionRecord {
 export type CaptionOutcome =
   /** The caption is what the listener asked for. */
   | 'ok'
+  /** Some sentences were translated; `untranslated` holds the others. */
+  | 'partial'
   /** The answer was refused or failed, so the room's words are shown instead. */
   | 'source-only';
 

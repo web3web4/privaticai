@@ -77,7 +77,7 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 `ar`, `tr`); bare `--language` lists the ones this machine can speak.
 [docs/SPEECH-LANGUAGES.md](docs/SPEECH-LANGUAGES.md) explains what to install
 for each OS. For Arabic, the vowel marks come from a local model that is not
-part of the install: `pnpm --filter @web3web4/privatic-core add ichkil` (**/voice**
+part of the install: `pnpm --filter @web3web4/privatic-core add ichkil` (**/models**
 and `--doctor` say whether it is there).
 
 **Keyboard during a live run:**
@@ -108,7 +108,7 @@ are read (the web app has its own table below).
 | `PRIVATIC_TTS_VOICE`        | `--voice`            | OS default                                      |
 | `PRIVATIC_TASHKEEL`         | `--no-tashkeel`      | on                                              |
 | `PRIVATIC_TASHKEEL_ENGINE`  | `--tashkeel-engine`  | `ichkil` (the local voweller, if installed)     |
-| `PRIVATIC_TASHKEEL_MODEL`   | `--tashkeel-model`   | `qwen3-vl:4b-instruct`                          |
+| `PRIVATIC_TASHKEEL_MODEL`   | `--tashkeel-model`   | `gemma4:e4b`                                    |
 | `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0`            |
 | `PRIVATIC_THINKING_BUDGET`  | `--thinking-budget`  | `0`                                             |
 | `PRIVATIC_REMOTE`           | `--remote`           | `off` (`r1-keys` \| `r1-stick` \| `custom`)     |
@@ -206,7 +206,7 @@ process has no flag parser:
 | `PRIVATIC_SPEAK`                   | on                                 | `0`/`false`/`no`/`off` starts with browser speech off                                       |
 | `PRIVATIC_TASHKEEL`                | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass                                          |
 | `PRIVATIC_TASHKEEL_ENGINE`         | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)                                    |
-| `PRIVATIC_TASHKEEL_MODEL`          | `qwen3-vl:4b-instruct`             | text model that adds the Arabic short vowels                                                |
+| `PRIVATIC_TASHKEEL_MODEL`          | `gemma4:e4b`                       | text model that adds the Arabic short vowels                                                |
 | `PRIVATIC_TALK`                    | on                                 | `0`/`false`/`no`/`off` closes the spoken conversation                                       |
 | `PRIVATIC_TALK_MY`                 | this machine's language            | your side of the exchange (`en` \| `de` \| `ar` \| `tr`)                                    |
 | `PRIVATIC_TALK_THEIR`              | this machine's language            | the other person's side; the two must differ                                                |
@@ -219,6 +219,8 @@ process has no flag parser:
 | `PRIVATIC_CONFERENCE_CHANNELS`     | the room's own words               | channels on show, e.g. `ar-eg,ar!,en`; `x` = the words as heard, `x!` = their standard form |
 | `PRIVATIC_CONFERENCE_SPEECH_MODEL` | (empty)                            | model that hears the room; empty = `PRIVATIC_TALK_SPEECH_MODEL`                             |
 | `PRIVATIC_CONFERENCE_TEXT_MODEL`   | (empty)                            | model that rewrites and answers; empty = `PRIVATIC_TALK_TEXT_MODEL`                         |
+| `PRIVATIC_CONFERENCE_KEEP_AUDIO`   | off                                | `1` keeps each part of the room as audio and text                                           |
+| `PRIVATIC_CONFERENCE_AUDIO_DIR`    | `~/.privatic/conference-audio`     | folder the kept audio goes into, one sub-folder per session                                 |
 | `OLLAMA_URL`                       | `http://127.0.0.1:11434`           | vision server                                                                               |
 | `OLLAMA_MODEL`                     | `qwen3-vl:2b-instruct`             | vision model                                                                                |
 | `PRIVATIC_TOKEN`                   | none                               | Bearer token for a vision server off this machine                                           |
@@ -254,21 +256,27 @@ Ollama, but only one may hold the camera.
 | `/translate`   | The same conversation on a phone: one big button, and text you can fix and speak  |
 | `/conference`  | One room captioned live into several languages at once, one channel per phone     |
 | `/ring`        | Name a ring button by pressing it, the button map, the last keys                  |
-| `/voice`       | Speaking in this browser, the language, its voices, Arabic vowelling              |
+| `/models`      | The model for each job, downloads, a voice per language, Arabic vowelling         |
+| `/voice`       | Speaking in this browser, the language, speed and pitch                           |
 | `/record`      | The record switch and cap, the last picture, the older ones                       |
-| `/setup`       | Frame source and device, model and address, stored settings, token                |
+| `/setup`       | Frame source and device, model server address, stored settings, token             |
 | `/diagnostics` | Environment health, the counters, the keys, the running configuration             |
 
 Each page carries the settings for the thing it shows, so a switch is never on
-a different page from the feature it changes. **/setup** is where the demo
+a different page from the feature it changes. The one exception is the choice of
+a model: all of them are on **/models**, and the pages that use one link there.
+A choice there applies at once. Each model that was tried shows its speed and
+quality. A suggested model that is not downloaded has a
+**Download** button, which asks your Ollama to fetch it from ollama.com and shows
+the progress. **/setup** is where the demo
 becomes the real camera: choose **Webcam** and a device, and the server reopens
 the frame source in place — same process, same page, run not interrupted. If
 the camera cannot be opened — ffmpeg missing, device busy, permission denied —
 the previous source keeps running and the page says why. **/setup** also lists
-the cameras the machine reports and the models Ollama has pulled. The analyse
+the cameras the machine reports. The analyse
 interval and the hazard check sit on **/modes** beside the modes they apply to;
-the language, the voice and Arabic vowelling sit on **/voice** beside the
-speech; the two languages, the conversation switch and the models the turn names
+the language sits on **/voice** beside the
+speech; the two languages and the conversation switch
 sit on **/talk**; the record switch sits on **/record**. The status line under the
 nav rail shows the live value of all of these, and each of those values is a
 link to the page that changes it — the value is everywhere, the control is in
@@ -395,7 +403,7 @@ still joins the conversation — the page takes the sentence as written text.
 | Close the feature in this server | `PRIVATIC_TALK=0` — the page explains itself, no model is asked  |
 | Change the two languages         | **I speak** / **They speak**; stored for the next start          |
 | Say only your sentence aloud     | **Speak their sentence too** off                                 |
-| Pick the models                  | **Model that hears** / **Model that answers**                    |
+| Pick the models                  | **/models**, for hearing, translating and naming the language    |
 | A model that cannot take audio   | **/diagnostics** says so and names the models that can           |
 | Everything said, as a file       | the record: turns land in the same SQLite file as frames         |
 | Erase the transcript             | **Clear the conversation** — turns only, never the frame records |
@@ -410,6 +418,37 @@ The ring's front circle (`O` `G`) is this button on the page: one press opens th
 microphone, the next sends what was heard. In the terminal the same press is
 refused with a reason, because a browser has to hold the microphone.
 [docs/RING-MAP.md](docs/RING-MAP.md) is the whole map.
+
+### Speech models this app runs
+
+Ollama runs most models. The app runs three speech models that Ollama cannot, the
+way it runs the local voweller: nothing to start and no port to set. It needs
+Apple silicon and Python 3.10 or newer.
+
+```sh
+pnpm speech:setup    # once: a Python environment in ~/.privatic, and the models it needs
+```
+
+Then choose the model under **/models → Speech to text → Run by this app**. The
+app loads it when you choose it, and frees its memory when you choose an Ollama
+model. The download and the loaded models each take several gigabytes of
+disk and memory.
+
+| Model                    | For                                                     |
+| ------------------------ | ------------------------------------------------------- |
+| `cohere-transcribe-2.0`  | Arabic (standard, Egyptian, Levantine), English, German |
+| `whisper-large-v3-turbo` | Turkish and the other languages Cohere does not read    |
+| `sirocco-asr-v1`         | Arabic of the Gulf, the Maghreb and Yemen, mixed speech |
+
+Every choice reads Turkish with Whisper, and finds out the language when it is
+not known. A recording without speech gives no words.
+
+**Sirocco is for non-commercial use only** (CC BY-NC 4.0). Never use it in a
+commercial or paid product; use `cohere-transcribe-2.0` there. To add it:
+
+```sh
+pnpm speech:setup --non-commercial    # the model, into the same cache
+```
 
 ### One room, several languages
 
@@ -429,9 +468,17 @@ the presenter's tab ─► its microphone ─► this machine's server ─► mo
 ```
 
 Sentences arrive as the room pauses: the audio is cut on silence, one transcription
-is made for the whole cut, and every channel is answered from it. Nothing is
-listened to until someone presses **Start**, and only the tab that pressed it is the
-room's microphone.
+is made for the whole cut, and every channel is answered from it, sentence by
+sentence. A speaker who does not pause is cut at a short breath after ten seconds,
+and at the latest after about twenty. Nothing is listened to until someone presses
+**Start**, and only the tab that pressed it is the room's microphone.
+
+A translation that is refused costs one sentence: the caption shows the others, a
+"…" where it was, and the room's words for it underneath. A number that is missing
+from a translation is named under the caption, so a reader can check it.
+
+**Names and terms of this talk** on the page is a list the translator reads with
+every sentence: speakers, places, the words of the subject, one a line.
 
 A dialect is a **declared** rewrite, never a detected language. Declaring the room
 **Egyptian Arabic** does two things: the transcription is asked for Egyptian, and the
@@ -482,7 +529,9 @@ back; bringing that tab to the front always returns it.
 | Have that channel read aloud        | the **Speak it** switch on the same card                                     |
 | Put one language on a second screen | the **Full screen** link in that column's header, or `/conference/<channel>` |
 | Clear this session's captions       | **Clear the captions** — the record only, never the frames                   |
-| Name the two models                 | `PRIVATIC_CONFERENCE_SPEECH_MODEL` / `PRIVATIC_CONFERENCE_TEXT_MODEL`        |
+| Name the two models                 | **/models**, or `PRIVATIC_CONFERENCE_SPEECH_MODEL` / `_TEXT_MODEL`           |
+| Keep what was said, to check it     | **Keep the audio of this room**; off until switched on                       |
+| Hear a speaker far from the laptop  | **Microphone filters** — try with them off                                   |
 
 What the page states as its limits: meeting audio works only when the machine can
 put that audio in front of the capture path (a virtual device, or the room's
@@ -490,6 +539,28 @@ speakers), and a tab must not play out loud the audio it is also recording. Capt
 are as fast as the slowest channel of the slowest cut; when the models fall behind
 the room, whole cuts are dropped and the hole is announced on every channel rather
 than left silent.
+
+#### Measure the captions and compare models
+
+With **Keep the audio of this room** on, each session gets a folder with every part
+of the room as audio (`0001.wav`), the words heard (`0001.heard.txt`) and every
+caption (`0001.de.txt`). The files hold voices: tell the people in the room, and
+delete what you do not need.
+
+To score the models, correct the text and save it beside the audio: `0001.ref.txt`
+for the words, `0001.de.ref.txt` for the German caption. Then run:
+
+```sh
+pnpm build
+node tools/conference-eval/run.mjs                       # newest session
+node tools/conference-eval/run.mjs <folder> --speech gemma4:e4b,gemma4:12b \
+  --text gemma4:e4b,translategemma:12b
+```
+
+The report (`report.md` in the folder) gives the word error rate of each speech
+model, a character F-score (chrF, higher is better) for each translation model and
+channel, the refused captions, and every text side by side. `--prompt <file>`
+tries other translation rules.
 
 ### Assist modes
 
@@ -641,8 +712,8 @@ publishes `out/` to GitHub Pages; it is deliberately not part of `ci.yml`.
 │       │   │                   speech.ts (speechSynthesis adapter), labels.ts (display labels),
 │       │   │                   use-remote.ts + remote-keys/panel (the ring), cue.ts
 │       │   ├── instrumentation.ts  Next register() -> installs the SIGTERM/SIGINT hook
-│       │   └── app/            / /modes /talk /translate /ring /voice /record /setup
-│       │                       /diagnostics +
+│       │   └── app/            / /modes /talk /translate /ring /models /voice
+│       │                       /record /setup /diagnostics +
 │       │                       /api/{state,events,frame.jpg,health,command,history,history/[id],
 │       │                       turns,talk}
 │       └── test/               vitest suite
@@ -819,6 +890,7 @@ Root (workspace):
 | `pnpm lint:md`                                                           | markdownlint over every tracked Markdown file                            |
 | `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm check` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …`                                |
 | `pnpm web`                                                               | `next dev` for the web app                                               |
+| `pnpm speech:setup`                                                      | install the [speech models this app runs](#speech-models-this-app-runs)  |
 | `pnpm site`                                                              | `next dev` for the public landing page (`apps/site`)                     |
 | `pnpm clean`                                                             | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
 

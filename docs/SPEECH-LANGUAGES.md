@@ -140,11 +140,8 @@ A spoken exchange has two lines, in two languages, and they are read one after
 the other — the second queued behind the first, so the change of language is
 audible rather than a single run-on sentence.
 
-- Each line is read in **its own** language, and a pinned voice is not used for
-  either. One voice cannot pronounce both languages, so the line decides its own
-  voice the way a caption with no pinned voice does: the best match for that
-  language on this machine. `/voice`'s pinned voice still governs the camera
-  sentences.
+- Each line is read in **its own** language, with the voice chosen for that
+  language on `/models`, or the best match for it on this machine.
 - The mute switch applies to both lines, and so does the browser's own rule that
   nothing may be spoken before the first interaction with the page.
 - A turn that was refused — nothing heard, the wrong language back, an answer too
@@ -161,8 +158,8 @@ A continuous session (`/conference`) shows several languages on one screen at th
 same time, so the page's spoken language cannot decide the voice — the caption
 does.
 
-- A caption is read in the language of **its own variety**, and a pinned voice is
-  not used, exactly as in a conversation. A standard-Arabic caption and an English
+- A caption is read in the language of **its own variety**, with the voice chosen
+  for that language, exactly as in a conversation. A standard-Arabic caption and an English
   caption on the same screen each get a voice that can pronounce them.
 - Only the browser that **follows** that channel and asked for speech says it.
   Both choices live in that browser (`privatic.conference` in `localStorage`), so
@@ -211,11 +208,11 @@ table above is about pictures; hearing and writing a sentence is a different
 job, and on this machine the shipped vision model is measurably bad at it —
 `Eczane nerede?` came back as `أينarmacy؟`.
 
-| Setting (`/talk`) | Environment                    | Job                                                               | Rule                                                                                            |
-| ----------------- | ------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| speech model      | `PRIVATIC_TALK_SPEECH_MODEL`   | reads the microphone into words                                   | it must accept audio, or every press fails                                                      |
-| text model        | `PRIVATIC_TALK_TEXT_MODEL`     | writes the sentence in the other language, and names the language | a model that answers in one language gives one-sided exchanges                                  |
-| language model    | `PRIVATIC_TALK_LANGUAGE_MODEL` | works out which language a spoken sentence is in                  | empty by default, which means the text model does it; a name here is a third model to keep warm |
+| Setting (`/models`) | Environment                    | Job                                                               | Rule                                                                                            |
+| ------------------- | ------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| speech model        | `PRIVATIC_TALK_SPEECH_MODEL`   | reads the microphone into words                                   | it must accept audio, or every press fails                                                      |
+| text model          | `PRIVATIC_TALK_TEXT_MODEL`     | writes the sentence in the other language, and names the language | a model that answers in one language gives one-sided exchanges                                  |
+| language model      | `PRIVATIC_TALK_LANGUAGE_MODEL` | works out which language a spoken sentence is in                  | empty by default, which means the text model does it; a name here is a third model to keep warm |
 
 Both required models default to `gemma4:e4b`, which does both jobs on the four
 languages this build speaks. `/diagnostics` checks the speech model against the
@@ -226,8 +223,7 @@ audio input` for one that cannot.
 Naming the language is worth a model of its own only when the answering model is
 weak at it, because every extra name is a model Ollama may have to load before
 the person hears the first word. One turn is capped at three different names,
-and the web host refuses a fourth with that reason written in the refusal and in
-the field's own help.
+and the web host refuses a fourth with that reason written in the refusal.
 
 An exchange is as wide as the two voices allow: each line is read in its own
 language, so a pair needs a voice for both (sections 3–6).
@@ -235,8 +231,8 @@ language, so a pair needs a voice for both (sections 3–6).
 ### The models of a room
 
 A continuous session uses the same two jobs — hear the audio, then write the
-sentence — with names of their own so a room can be tuned apart from a
-conversation:
+sentence — with choices of their own on `/models`, so a room can be tuned apart
+from a conversation:
 
 | Setting              | Environment                        | Default                      | Job                                           |
 | -------------------- | ---------------------------------- | ---------------------------- | --------------------------------------------- |
@@ -297,9 +293,10 @@ Nothing is downloaded or loaded unless the local engine was chosen, and a
 caption never waits for a load: it takes the fallback while the session is being
 built, and the next one is local. `--doctor` says whether the engine is present.
 
-**The text model (`llm`)** asks `qwen3-vl:4b-instruct` through Ollama, named by
-`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`. That lands around 50–70% of the
-letters voweled and adds about 1–2 s to the sentence. It keeps only the words
+**The text model (`llm`)** asks a model through Ollama, `gemma4:e4b`
+unless another is chosen on `/models` or named by
+`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`. The measured error rates are on
+`/models`. It keeps only the words
 that come back as the same word, and only when they carry more marks than the
 word it replaced — so the pass can add marks but never lose one. A word the
 model rewrites instead of voweling is thrown away, and so is a sentence it
@@ -311,10 +308,9 @@ that fails too the sentence is spoken as the vision model wrote it.
 
 When the text model is the one answering, the first Arabic sentence of a session
 waits longer than the rest, because Ollama unloads a model once it has been idle
-and loading the voweller back costs 3.1–4.3 s against 1.2–3.4 s once it is
-resident. The pass allows 8 s for that, which is what the cold load actually
-needs; a shorter budget does not report a problem, it just speaks the sentence
-without marks.
+and loading `gemma4:e4b` back costs about 3 s. The pass allows 8 s for the load
+and the sentence together; a shorter budget does not report a problem, it just
+speaks the sentence without marks.
 
 Some letters take no short vowel, and marking them would be wrong, so those
 words are left alone: the alef and the hamza carriers, a letter followed by an
@@ -326,18 +322,16 @@ To see it in the web HUD: the host must be rebuilt and restarted after the
 engine changes (`pnpm build`, then restart — a running server keeps the bundle
 it started with), the language must be العربية, since the pass only runs on
 Arabic, and the engine must be present (`--doctor` reports it; for the text
-model that means `ollama pull qwen3-vl:4b-instruct`). A caption that appears in
+model that means `ollama pull gemma4:e4b`). A caption that appears in
 a few hundred milliseconds had every word marked already, or the answer failed
-the fidelity check; a completed one takes about 1–2 s longer when the text model
+the fidelity check; a completed one takes about 1 s longer when the text model
 answers.
 
-**Settings → Arabic pronunciation** shows which engine is doing the work and
-lets you switch it, plus pick the text model from the models Ollama has or type
-another name. Both apply from the next Arabic sentence, with no restart, and the
-page warns when a text model is not in Ollama or when the local engine is not
-installed. Whether the pass runs at all is a start-up setting
-(`PRIVATIC_TASHKEEL`), so the page reports it instead of offering a switch the
-server cannot honour.
+**Arabic tashkeel** on `/models` shows what adds the marks: one list holds Ichkil
+and the models Ollama has, and a second one names the backup for Ichkil. Both
+apply from the next Arabic sentence, with no restart, and the page warns when the
+chosen model is not downloaded or when Ichkil is not installed. The same section
+switches the pass on and off.
 
 The checkers that decide whether a sentence is worth speaking — the framing
 openers ("I see", "The image shows", "أنا جالس") and the non-answers ("nothing",

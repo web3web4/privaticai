@@ -207,10 +207,10 @@ describe('speak', () => {
         { name: 'Alex', lang: 'de-DE' },
       ],
     });
-    speak('x', 'normal', settingsWith({ voice: 'Alex' }), 'en');
+    speak('x', 'normal', settingsWith({ voices: { en: 'Alex' } }), 'en');
     expect(lastUtterance?.voice).toEqual({ name: 'Alex', lang: 'de-DE' });
     // Unknown name, and no voice speaks the caption's language: stay unset.
-    speak('y', 'normal', settingsWith({ voice: 'Nonexistent' }), 'en');
+    speak('y', 'normal', settingsWith({ voices: { en: 'Nonexistent' } }), 'en');
     expect(lastUtterance?.voice).toBeNull();
   });
 
@@ -239,17 +239,19 @@ describe('speak', () => {
     expect(lastUtterance?.lang).toBe('ar-SA');
   });
 
-  it('prefers the chosen voice, even one that speaks another language', () => {
+  it('keeps the voice chosen for one language out of the others', () => {
     installWindow({
       voices: [
         { name: 'Ava', lang: 'en-US' },
+        { name: 'Zoe', lang: 'en-GB' },
         { name: 'Anna', lang: 'de-DE' },
       ],
     });
-    speak('Ein Tisch.', 'normal', settingsWith({ voice: 'Ava' }), 'de');
-    expect(lastUtterance?.voice).toEqual({ name: 'Ava', lang: 'en-US' });
-    // The voice decides the sound, so its own tag is the accurate one.
-    expect(lastUtterance?.lang).toBe('en-US');
+    const settings = settingsWith({ voices: { en: 'Zoe' } });
+    speak('A desk.', 'normal', settings, 'en');
+    expect(lastUtterance?.voice).toEqual({ name: 'Zoe', lang: 'en-GB' });
+    speak('Ein Tisch.', 'normal', settings, 'de');
+    expect(lastUtterance?.voice).toEqual({ name: 'Anna', lang: 'de-DE' });
   });
 });
 
@@ -348,7 +350,7 @@ describe('speech settings persistence', () => {
 
   it('round-trips through localStorage', () => {
     installWindow();
-    const settings = settingsWith({ rate: 1.2, voice: 'Ava' });
+    const settings = settingsWith({ rate: 1.2, voices: { en: 'Ava' } });
     saveSpeechSettings(settings);
     expect(loadSpeechSettings()).toEqual(settings);
   });

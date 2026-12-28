@@ -9,16 +9,14 @@
  */
 'use client';
 
+import Link from 'next/link';
 import { AppShell } from '../app-shell';
 import { LanguagePicker, VoiceSliders } from '../controls';
-import { TashkeelCard } from '../settings-cards';
 import { Note, Section, Switch } from '../ui';
-import { useSources } from '../use-sources';
 import { useHud } from '../use-hud';
 
 export function VoiceBoard() {
   const hud = useHud();
-  const sources = useSources();
 
   return (
     <AppShell hud={hud}>
@@ -26,11 +24,12 @@ export function VoiceBoard() {
         title="Speak in this browser"
         description="The voice is the operating system's, chosen per browser. Nothing here changes the terminal or any other tab."
         aside={
-          <span className="text-micro text-muted">
-            {hud.speechSupported
-              ? `${hud.voices.length} installed voices`
-              : 'no speech engine'}
-          </span>
+          <Link
+            href="/models"
+            className="text-micro underline"
+          >
+            Choose voices and Arabic tashkeel on Models
+          </Link>
         }
       >
         <Switch
@@ -83,11 +82,6 @@ export function VoiceBoard() {
           command line and for every browser that connects to it.
         </Note>
       </Section>
-
-      <TashkeelCard
-        hud={hud}
-        sources={sources}
-      />
     </AppShell>
   );
 }

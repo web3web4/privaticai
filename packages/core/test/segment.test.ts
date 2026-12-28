@@ -176,4 +176,64 @@ describe('cutting a stream into utterances', () => {
     expect(result.segments).toHaveLength(0);
     expect(strict.speaking).toBe(false);
   });
+
+  it('takes a short pause as the end of a long segment only', () => {
+    const segmenter = new SpeechSegmenter();
+    const short = segmenter.push(said(3_000, 300), 0);
+    expect(short.segments).toHaveLength(0);
+
+    const long = segmenter.push(said(8_000, 300), 0);
+    expect(long.segments).toHaveLength(1);
+    expect(long.segments[0]?.forced).toBe(false);
+  });
+
+  it('cuts at the ceiling in the quietest recent moment', () => {
+    const segmenter = new SpeechSegmenter({ maxSpeechMs: 6_000 });
+    const { segments } = segmenter.push(
+      Buffer.concat([tone(4_000, LOUD), tone(150, QUIET), tone(2_500, LOUD)]),
+      0,
+    );
+
+    expect(segments).toHaveLength(1);
+    // Inside the 150 ms dip, not at the six-second ceiling.
+    expect(segments[0]?.samples).toBeGreaterThanOrEqual(4_000 * SPM);
+    expect(segments[0]?.samples).toBeLessThanOrEqual(4_150 * SPM);
+    const rest = segmenter.flush();
+    expect((segments[0]?.samples ?? 0) + (rest?.samples ?? 0)).toBe(
+      6_650 * SPM,
+    );
+  });
+
+  it('keeps the last short words after a forced cut', () => {
+    const segmenter = new SpeechSegmenter({ maxSpeechMs: 1_000 });
+    const { segments } = segmenter.push(said(1_200, 900), 0);
+
+    expect(segments.map((segment) => segment.forced)).toEqual([true, false]);
+    expect(segmenter.discardedSegments).toBe(0);
+  });
+
+  it('finds the pauses in a room with a steady noise', () => {
+    const noise = 500;
+    const segmenter = new SpeechSegmenter();
+    segmenter.push(tone(3_000, noise), 0);
+    const { segments } = segmenter.push(
+      Buffer.concat([tone(1_500, LOUD), tone(900, noise)]),
+      0,
+    );
+
+    expect(segments).toHaveLength(1);
+    expect(segments[0]?.forced).toBe(false);
+  });
+
+  it('hears a quiet speaker in a quiet room', () => {
+    // 200 of 32767 is about 0.006: under the floor a session starts with.
+    const segmenter = new SpeechSegmenter();
+    segmenter.push(tone(1_000, QUIET), 0);
+    const { segments } = segmenter.push(
+      Buffer.concat([tone(1_500, 200), tone(900, QUIET)]),
+      0,
+    );
+
+    expect(segments).toHaveLength(1);
+  });
 });

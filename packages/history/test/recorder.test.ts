@@ -615,9 +615,29 @@ describeSqlite('a file from an earlier schema', () => {
 
     const file = new DatabaseSync(path);
     expect(file.prepare('PRAGMA user_version').get()).toEqual({
-      user_version: 3,
+      user_version: 4,
     });
     file.close();
+  });
+
+  it('adds the caption columns an earlier table lacks', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const path = join(dir, 'v3.db');
+    (await openStore('v3.db')).close();
+    const older = new DatabaseSync(path);
+    older.exec(
+      'ALTER TABLE captions DROP COLUMN untranslated;\nALTER TABLE captions DROP COLUMN warning;',
+    );
+    older.close();
+
+    const store = await openStore('v3.db');
+    const partial = caption({
+      outcome: 'partial',
+      untranslated: 'One sentence.',
+      warning: 'Check the numbers: 62',
+    });
+    expect(store.recordCaption(partial)).toBe(true);
+    expect(store.listCaptions().rows[0]).toEqual(partial);
   });
 });
 

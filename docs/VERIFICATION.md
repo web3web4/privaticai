@@ -2735,9 +2735,6 @@ M4 Pro, warm model, best of 3, 768 px frame, `/api/generate`, `think:false`:
 | qwen3-vl:4b          | 4-13 s                        | frequent overflow | needs reserve             |
 | gemma3:1b            | -                             | -                 | text-only, rejects images |
 
-Cold start (fresh process) reloads the model: ~4 s. Do not compare cross-process
-`--once` timings.
-
 ## 13. Regression probes kept from the earlier pass
 
 Cheap checks that catch the mistakes a "pure refactor" actually makes. Re-run
@@ -2772,4 +2769,82 @@ whenever an entry file, `terminal.ts`, or a source module changes.
    (`ls -l dist/main.js` after `pnpm build`).
 6. **No dead exports.** `grep -rn "export \(function\|const\|get\)" packages/core/src packages/cli/src apps/web/src`
    and count references per name. This is how `stripAnsi()`, `RESET`,
-   `Speech.setVoice()` and five `WebSession` accessors were removed.
+
+## 14. Models per job (the hints on `/models`)
+
+2026-12-28, Apple M1 Max 64 GB, Ollama 0.40.21, `tools/model-bench/`. Speech:
+eight sentences a language, synthesized with macOS `say`. Translation: the same
+sentences, scored with chrF against the parallel sentence. Tashkeel: 40 lines of
+the Fadel test set, through the product's vowel pass. Vision: six demo frames,
+timed only. Times are medians with the model in memory. One run each.
+
+| Speech to text | English | German | Arabic | Turkish | Seconds |
+| -------------- | ------- | ------ | ------ | ------- | ------- |
+| `gemma4:e4b`   | 0%      | 0%     | 0%     | 6%      | 0.35    |
+| `gemma4:e2b`   | 0%      | 3%     | 0%     | 13%     | 0.25    |
+| `gemma4:12b`   | 0%      | 3%     | 2%     | 140%    | 0.73    |
+| `lfm3-omni`    | 0%      | 0%     | 69%    | 75%     | 0.18    |
+| `lfm3-audio`   | 0%      | 0%     | 59%    | 83%     | 0.18    |
+
+Word error rate, lower is better. `lfm3-audio` is not offered.
+
+The speech models the app runs (D54), measured the same way, on the same day:
+
+| Speech to text           | English | German | Arabic | Turkish | Seconds |
+| ------------------------ | ------- | ------ | ------ | ------- | ------- |
+| `cohere-transcribe-2.0`  | 0%      | 0%     | 0%     | 4%      | 0.17    |
+| `whisper-large-v3-turbo` | 0%      | 3%     | 0%     | 4%      | 0.52    |
+| `sirocco-asr-v1`         | 0%      | 0%     | 0%     | 4%      | 0.50    |
+
+Turkish is read by Whisper in all three rows. Cohere is the 8-bit MLX weights,
+Sirocco runs on PyTorch on the GPU. With no language given and a pair of
+candidates (`en,ar` and `de,tr`), the language was right for all 32 clips. The
+process holds about 5 GB, and 9 GB with Sirocco. Silence, pink noise and a hum
+came back empty from all three choices; without the Cohere gate Whisper wrote
+"Thank you." and "Altyazı M.K." for them, with a no-speech score of 0.
+
+Not verified: Gulf, Maghrebi, Yemeni or Levantine speech, code-switching and real
+microphone audio. `say` has one Modern Standard Arabic voice, so the published
+dialect figures are the only evidence for choosing Sirocco.
+
+| Translation          | chrF | Seconds |
+| -------------------- | ---- | ------- |
+| `translategemma:12b` | 86   | 0.92    |
+| `gemma4:26b`         | 85   | 0.38    |
+| `translategemma:4b`  | 84   | 0.32    |
+| `gemma4:e4b`         | 83   | 0.26    |
+| `gemma4:12b`         | 83   | 0.45    |
+| `qwen3.5:9b`         | 82   | 0.39    |
+| `gemma4:e2b`         | 80   | 0.18    |
+| `lfm3-omni`          | 57   | 0.14    |
+| `lfm3-audio`         | 30   | 0.35    |
+
+| Tashkeel               | Marks wrong | Seconds |
+| ---------------------- | ----------- | ------- |
+| Ichkil (local)         | 2.5%        | 0.005   |
+| `gemma4:e4b`           | 4.9%        | 0.88    |
+| `gemma4:12b`           | 5.3%        | 1.48    |
+| `gemma4:26b`           | 5.9%        | 1.01    |
+| `qwen3.5:9b`           | 6.8%        | 1.19    |
+| `qwen3-vl:4b-instruct` | 19.3%       | 1.09    |
+| `gemma4:e2b`           | 75.4%       | 0.57    |
+
+| Vision, a new frame    | Seconds |
+| ---------------------- | ------- |
+| `lfm3-omni`            | 0.40    |
+| `gemma4:e2b`           | 0.57    |
+| `gemma4:e4b`           | 0.85    |
+| `gemma4:26b`           | 1.40    |
+| `qwen3.5:9b`           | 1.51    |
+| `qwen3-vl:2b-instruct` | 1.54    |
+| `gemma4:12b`           | 1.61    |
+| `qwen3-vl:4b-instruct` | 2.40    |
+| `moondream`            | 3.49    |
+
+Found on the way:
+
+- This Ollama loads a model with a context of 262,144 tokens.
+  `qwen3-vl:2b-instruct` then takes 33 GB, against 2.7 GB at 8,192. The time for
+  a later frame is the same; the first one takes about twice as long.
+- A vowel pass on a caption that holds `[` or `]` is always rejected, so the
+  three such lines of the sample are left out.

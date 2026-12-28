@@ -906,9 +906,10 @@ pulled and `descriptions` climbed — while nothing was ever analysed again.
 
 Nothing that can change while the server runs waits for a restart, and none of
 it waits for a page of its own either: each setting sits on the page that shows
-its effect (D40), so `/setup` owns the source, device, model and address,
-`/modes` the interval, the hazard check and the repeat rule, `/voice` the
-language, the voice and the vowelling, `/record` the record. One variable still
+its effect (D40), so `/setup` owns the source, device and address, `/models`
+the models, the vowelling and the voices (D53), `/modes` the interval, the hazard
+check and the repeat rule, `/voice` the language and how fast it is spoken,
+`/record` the record. One variable still
 needs a restart: `PRIVATIC_HISTORY_DB`, the location of the record file. It is a
 machine fact rather than a preference, so it is never stored — see D36.
 
@@ -977,11 +978,11 @@ its own output becomes free without any change here.
 
 **The ceiling has to cover a cold model.** Ollama unloads a model after its
 keep-alive, and the request that reloads it is slower than the request that
-follows: 3.1–4.3 s to load `qwen3-vl:4b-instruct` against 1.2–3.4 s once it is
-resident. A 3 s ceiling therefore aborted the first Arabic sentence of a session
-and any sentence after an idle gap — the caption was spoken with no marks and
-nothing said so, which is what "the UI does not show the tashkeel" looked like
-from the outside. `TASHKEEL_TIMEOUT_MS` is 8 s, and the wait is affordable
+follows: about 3 s to load `gemma4:e4b`, before it starts on the sentence. A
+ceiling shorter than that aborts the first Arabic sentence of a session and any
+sentence after an idle gap — the caption is spoken with no marks and nothing
+says so, which looks from the outside like a pass that does not exist.
+`TASHKEEL_TIMEOUT_MS` is 8 s, and the wait is affordable
 because the pass never sits in front of a hazard warning. Two ways of shortening
 that first wait were measured and rejected: a `keep_alive` request with no
 prompt returns in 6 ms without loading anything, and a token-bearing warm-up
@@ -998,9 +999,11 @@ variant changed letters (`أحْرَمْ` for `أَحْمَر`), so a vote over 
 be gated. Every alternative installed locally — `gpt-oss:20b`, `deepseek-r1:8b`,
 `qwen3-vl:4b` base — answered a bare vowelling request with nothing. A stricter
 "mark every letter" prompt scored lower, not higher. So completeness is a
-property of the voweller, and `--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL`
-with a larger model is the only lever; the pipeline's job is to ask about every
-unfinished word and to never lose what it is given.
+property of the voweller, and the pipeline's job is to ask about every
+unfinished word and to never lose what it is given. The default is the model that
+was measured best, `gemma4:e4b`: 4.9% of the marks wrong against 19.3% for
+`qwen3-vl:4b-instruct` ([VERIFICATION](VERIFICATION.md), section 14).
+`--tashkeel-model` / `PRIVATIC_TASHKEEL_MODEL` names another.
 
 A voweller built for the job rather than a larger general model is the other
 lever, and it is what the local engine in D37 is.
@@ -1103,7 +1106,7 @@ to vowel 62 words, Ichkil changed the letters of none, where unchecked text-mode
 output had already corrupted four of eight in D35's measurement — that is what
 `isFaithful()` exists to catch, and here it has nothing to catch. The failure
 mode moved from "slow and sometimes wrong" to "absent": a machine that has not
-installed the package gets a Voice page that says so with the install command,
+installed the package gets a Models page that says so with the install command,
 a `--doctor` line, and the old behaviour. The engine is therefore stored in the
 settings file like any other choice, and the two engines are the only values —
 never `'off'`, because `PRIVATIC_TASHKEEL` already owns switching, and a setting
@@ -1338,7 +1341,8 @@ collapse.
 
 **Decision.** Split the host by question, not by storage. One route per
 question, in rail order — `/` Live, then `/modes`, `/talk`, `/translate`,
-`/conference`, `/ring`, then `/voice`, `/record`, `/setup`, `/diagnostics` —
+`/conference`, `/ring`, then `/models`, `/voice`, `/record`, `/setup`,
+`/diagnostics` —
 each carrying the settings for what it shows. A setting appears in exactly one
 place: `settings-cards.tsx` holds one card per setting, and the board that owns
 the feature imports it. `/settings` and `/history` are gone rather than aliased,
@@ -1380,7 +1384,7 @@ about one stored row rather than a control.
   running value rather than the startup value.
 - **A chip that reports a setting links to the page that owns it.** "One setting,
   one place" and "I cannot find the control" are both true at once: the value is
-  on the bar, the control is on `/setup` or `/voice`, and nothing joined them.
+  on the bar, the control is on `/setup` or `/models`, and nothing joined them.
   Each setting chip (`source`, `model`, `language`, `mode`, `pace`, `record`,
   `ring`) therefore carries its owner's route in `StatusItem.href`, and the bar
   renders it as a link — marked `aria-disabled` on the page that owns it, where
@@ -1392,8 +1396,8 @@ about one stored row rather than a control.
 - **Each rail group answers one question.** `now` is what is on the screen,
   `doing` is an activity you take through, `this machine` is how this box and
   this browser are set. The question, not the label, decides a page: `/voice`
-  reads like an activity but changes this browser's voices, language and
-  vowelling model, so it sits with the other per-machine settings. The groups are
+  reads like an activity but changes this browser's language and how it speaks,
+  so it sits with the other per-machine settings. The groups are
   a place to find a page and nothing else — no route, no setting and no test
   depends on which group a page is in.
 - **One live region per page.** The notice list belongs to the shell, so a failure
@@ -1657,9 +1661,8 @@ local model for the hearing.
 - The browser still **speaks** with `speechSynthesis`, which is local on every
   current OS. The asymmetry is deliberate: hearing with a browser API sends bytes
   somewhere, speaking with one does not.
-- Each line of an exchange is read in its own language, and a turn does not honour
-  the voice pinned on `/voice`: one pinned voice cannot pronounce both languages.
-  The mute switch still applies to both lines.
+- Each line of an exchange is read in its own language, with the voice chosen for
+  that language on `/models`. The mute switch still applies to both lines.
 - A typed sentence is accepted on the same route, for a browser with no
   microphone, a denied permission, or a person who would rather type.
 
@@ -1723,23 +1726,27 @@ set of partial results to render, and it would not change what a listener reads.
 raw 16 kHz mono PCM stream into utterance-sized pieces, and the session runs the
 existing pipeline once per piece.
 
-- It starts a segment when the level rises above a floor, keeps a four-second
-  lead-in so the first syllable survives, ends it after a silence gap, and
-  force-cuts anything longer than its ceiling. The defaults are the ones the
-  browser recorder already uses for one press, so a sentence is cut the way a
-  press cuts it.
+- It starts a segment when the level rises above a floor, keeps a short lead-in so
+  the first syllable survives, and ends it after a silence gap. After ten seconds a
+  short pause is enough. At the ceiling it cuts at the quietest recent moment
+  rather than inside a word, and what follows the cut starts the next segment.
+- The ceiling is under the 30 s clip Ollama splits longer audio into for Gemma 4,
+  so the server never cuts a segment at a place this code did not choose.
+- The floor follows the room. A fixed floor reads steady noise as endless speech
+  and a quiet, distant speaker as silence.
 - It is pure: it takes samples and a clock, returns whole segments, and holds no
   timer, no I/O and no model. `flush()` ends the last segment when a session stops.
 - A segment that carried no real speech is discarded by the length of the speech
   inside it, not by the length of the buffer — a buffer always carries its
-  lead-in, and a knock would otherwise become a four-second "sentence".
+  lead-in, and a knock would otherwise become a "sentence". The end of a cut
+  sentence is kept however short it is.
 - Silence is normal at a conference. A quiet segment is reported as `nothing said`,
   not as a failure; only a timeout or a model error is a fault.
 
-**Consequences.** Latency is one sentence plus one pipeline pass, and the page says
-so by showing the last part of the room and how long it took. A person who speaks
-without pausing is cut at the ceiling, and the caption says it was cut by the time
-limit rather than pretending the sentence ended there.
+**Consequences.** Latency is at most about twenty seconds of room plus one pipeline
+pass, and the page says so by showing the last part of the room and how long it
+took. A person who speaks without pausing is cut at the ceiling, and the caption
+says it was cut by the time limit rather than pretending the sentence ended there.
 
 ---
 
@@ -1759,18 +1766,19 @@ declare the languages of a conversation. The declaration does two things, and on
 two: it is the `language` the transcription is asked for, and it selects the
 rewrite rule. Nothing else is inferred, and nothing is detected.
 
-- The transcription is asked for the room's variety by name. Without that hint the
-  recogniser answers a dialect in the standard form it was trained to prefer, and
-  the dialect is gone before any rule could see it — so the column that holds the
-  words as heard is only a dialect column because the speech model was told to
-  expect one.
+- The transcription is asked for the room's variety by its own language code
+  (`arz` for Egyptian). Without that hint the recogniser answers a dialect in the
+  standard form it was trained to prefer, and the dialect is gone before any rule
+  could see it — so the column that holds the words as heard is only a dialect
+  column because the speech model was told to expect one.
 - The **source** channel keeps those words exactly as heard and makes no model
   call; a dialect therefore stays visible in its own column. The standardised
   sentence is a **channel of its own** (`ar!`), not a replacement of the room's
   words. For a dialect of the same language that channel costs nothing: the rewrite
   that a translation would have needed has already run for it.
 - The rewrite runs once per segment, not once per channel: two Arabic channels
-  share one standardised sentence.
+  share one standardised sentence. Translations are made from it without the
+  vowel marks, which are added only to what is shown or spoken.
 - The answer is validated before it is shown or spoken (`checkRewrite()`): an
   unchanged answer is accepted and marked unchanged, a refusal is refused, an
   answer in the wrong script is refused, an answer far longer than the source is
@@ -1816,8 +1824,9 @@ variety, and which channels exist.
   a browser that asked for speech, and only when it is the channel's own answer.
   The words-as-heard fallback of a refused translation stay on the screen, where
   their reason is printed.
-- The voice is chosen from the caption's own variety, never from the language pinned
-  on `/voice` — one session shows several languages at once, as a turn does (D46).
+- The voice is the one chosen for the language of the caption's own variety, never
+  for the language of the page — one session shows several languages at once, as a
+  turn does (D46).
 
 **Consequences.** Follow and speech are per tab and per device, which is the
 product's intent, and they do not follow a person to another browser. The change
@@ -1855,3 +1864,109 @@ presenter tab in the background may see the stall note if their browser suspends
 the audio clock — and the note tells them to bring the tab forward, which always
 works. The alternative, stopping the room, could not be acted on at all: it looked
 like a working page that had simply run out of things to say.
+
+---
+
+## D52. A caption is translated sentence by sentence, with the talk behind it
+
+**Context.** A segment of a talk holds several sentences. Translated in one call,
+one refused word — a name left in Latin letters in an Arabic answer — removed the
+whole segment, and an answer longer than the output cap came back as its first half
+and passed the checks. Translated alone, a sentence has no idea who "she" is or
+how this room spells its speakers.
+
+**Decision.**
+
+- Each sentence is translated and checked on its own, and short ones travel with a
+  neighbour. A refused sentence leaves "…" in a `partial` caption, and the room's
+  words for it are shown beside it, never inside it and never spoken.
+- A text pass that reaches its output cap is a failure, not an answer.
+- The translator is given the two sentences before and the presenter's list of
+  names and terms. A model made only for translation translates those notes too, so
+  an answer that carries them, or is far longer than its sentence, is asked for
+  again without them.
+- A number of the source that is not in the translation is a warning under the
+  caption, not a refusal: a model may rightly write a number as a word.
+- With **Keep the audio of this room** on, the host writes each segment and its
+  captions to a folder, readable by its owner only. Core writes nothing; it emits
+  the audio. It is off by default, because it holds people's voices.
+  `tools/conference-eval/` scores models against a folder a person has corrected.
+
+**Consequences.** One call per sentence and channel instead of one per segment and
+channel. Whether a model is better is answered by a report on the room's own audio,
+not by an impression.
+
+## D53. Every model is chosen on one page, and downloaded only when asked
+
+**Context.** A turn, a room and the camera use models for seeing, hearing,
+translating and vowelling. Their controls sat on several pages, the conference
+models only had environment variables, and a missing model meant leaving the app
+for a terminal.
+
+**Decision.**
+
+- `/models` holds every model choice, one section per job, and the voice per
+  language. The pages that use a model name it and link there.
+- A choice is a select that switches at once. It offers the downloaded models that
+  the server says can take the job, and the section says why the others cannot.
+- A download is an Ollama `/api/pull` that the web host runs and reports over the
+  `stats` events. It starts only on a press. It belongs to the server process, so
+  closing the page does not stop it.
+- Each model that was run for a job carries its speed and quality on the page
+  (`apps/web/src/server/model-catalog.ts`). `tools/model-bench/` measures them,
+  and a maker's published figure is shown apart, with its source. Only a model
+  that does the job well enough is offered for download. Any other name can be
+  typed.
+- The local voweller is offered in the same select as the Ollama models that add
+  vowel marks.
+- A conference model left empty follows the conversation's model. A change reaches
+  a running room from its next segment, without a restart of the session.
+- The page shows what Ollama holds in memory, and warns when a model is loaded
+  with a long context. The app does not set the context per request: the
+  transcription route has no field for it, and one model asked for two contexts
+  is reloaded between them.
+
+**Consequences.** A download is the one action that reaches the internet. Nothing
+needs it: the shipped path still works offline with the models already on the
+machine. A voice cannot be downloaded by a page, so the page says where the
+operating system adds one. The figures are from one machine, so the page says
+which, and a new model has none until someone measures it.
+
+## D54. The app runs the speech models Ollama cannot
+
+**Context.** Cohere Transcribe 2.0 reads Arabic, English and German better than
+the audio models Ollama runs, Sirocco reads more Arabic dialects, and neither
+reads Turkish. Ollama cannot run any of them. They need MLX or PyTorch, which
+Node cannot load. The app already runs one model of its own, the local voweller.
+
+**Decision.**
+
+- The web host runs them as it runs the voweller: nothing to start and no address
+  to set. `apps/web/src/server/speech-engine.ts` starts
+  `tools/speech-server/server.py` when one of its models is chosen, and stops it
+  when none is, so their memory is held only while they are wanted.
+- The process answers the OpenAI-compatible route core already calls, on a free
+  port of `127.0.0.1` that it tells its parent, with the model hub switched off.
+  Core keeps one runtime dependency; Python is needed only for someone who wants
+  these models. It exits when its parent's pipe closes, so a killed web server
+  leaves nothing behind.
+- `/models` groups every job's models by what runs them, this app or Ollama,
+  because that decides how a model gets onto the machine: an install command, or
+  a download from the page.
+- The model a request names is the preferred one, and the language decides what
+  reads it: Turkish goes to Whisper, and Sirocco reads only Arabic. Cohere given
+  Turkish writes Japanese letters, so the routing is not optional.
+- Without a language, Whisper detects it. Talk sends the two languages of the
+  pair instead of a hint, because these models obey a hint: told the wrong
+  language, they write words nobody said.
+- Cohere decides whether anyone spoke, whichever model reads. Whisper answers
+  silence with a sentence and scores it as certain speech.
+- Sirocco is CC BY-NC 4.0. It is downloaded only with
+  `pnpm speech:setup --non-commercial`, and must not be in a commercial or paid
+  build. Its repository carries the code that runs it, so its revision is pinned.
+
+**Consequences.** A speech model of this kind holds its memory next to Ollama's.
+It runs on Apple silicon only; another platform needs its own script that answers
+the same names on the same route. Sirocco loads on its first Arabic sentence,
+which therefore takes some seconds longer. `gemma4:e4b` stays the default,
+because it needs nothing but Ollama.

@@ -31,8 +31,12 @@ import type { OllamaTextClient } from './ollama.js';
 import { writeArabic } from './prompts.js';
 import { isFaithful, needsTashkeel, vowelWords } from './tashkeelGuards.js';
 
-/** Text model the mark pass asks, when the host does not name another. */
-export const TASHKEEL_MODEL = 'qwen3-vl:4b-instruct';
+/**
+ * Text model the mark pass asks, when the host does not name another. Of the
+ * models measured for this pass it gets the fewest marks wrong, and it is the
+ * one a conversation already downloads (`docs/VERIFICATION.md`, section 14).
+ */
+export const TASHKEEL_MODEL = 'gemma4:e4b';
 
 /**
  * Which engine adds the marks unless the host names another. The local model
@@ -55,11 +59,10 @@ export function isTashkeelEngine(value: unknown): value is TashkeelEngine {
 
 /**
  * Ceiling on the text-model pass. It must cover a cold model: Ollama unloads a
- * model after its keep-alive, and a request that has to load the voweller first
- * measured 3.1–4.3 s, against 1.2–3.4 s once it is resident. A shorter ceiling
- * does not fail loudly — it aborts, and the caption is spoken as it came.
- * A slow or absent text model must not delay a caption either, which is why the
- * pass is never on the hazard path.
+ * model after its keep-alive, and `gemma4:e4b` takes about 3 s to load again,
+ * before it starts on the sentence. A shorter ceiling does not fail loudly — it
+ * aborts, and the caption is spoken as it came. A slow or absent text model must
+ * not delay a caption either, which is why the pass is never on the hazard path.
  */
 export const TASHKEEL_TIMEOUT_MS = 8_000;
 

@@ -42,7 +42,11 @@ import {
 import { PromptCard } from '../prompt-card';
 import { Note, Pill, Section, Stat, Switch } from '../ui';
 import { MAX_SESSION_CAPTIONS, useHud, type Hud } from '../use-hud';
-import { useRoomAudio } from '../use-room-audio';
+import {
+  DEFAULT_MIC_FILTERS,
+  useRoomAudio,
+  type MicFilters,
+} from '../use-room-audio';
 import {
   MAX_CONFERENCE_CHANNELS,
   type SessionRuntimeDto,
@@ -59,6 +63,9 @@ export function ConferenceBoard() {
   // only thing a rewrite runs on.
   const rewritePrompt = hud.runtime?.prompts.find(
     (prompt) => prompt.kind === 'rewrite',
+  );
+  const glossaryPrompt = hud.runtime?.prompts.find(
+    (prompt) => prompt.kind === 'glossary',
   );
 
   // The room's sound for this session, if this tab is the one sending it. Reading
@@ -119,6 +126,14 @@ export function ConferenceBoard() {
           prompt={rewritePrompt}
           description="What the model is told when the room speaks one variety of a language and the screen should show another — Egyptian Arabic heard, Standard Arabic shown. It runs on the words as they were heard, before any translation, so the row 'As the room said it' is what these rules produce."
           advice="Keep the instruction to keep a sentence that is already standard exactly as it is. The page drops an answer that adds to or answers the room's words, and an answer that is not written in the language named in the rules; both leave the sentence out of the captions rather than showing something invented."
+        />
+      )}
+      {glossaryPrompt && (
+        <PromptCard
+          hud={hud}
+          prompt={glossaryPrompt}
+          description="Speakers' names, places and the words of the subject. The translator reads this list with every sentence, from the next sentence on."
+          advice="Write one a line, with the translation where there is a settled one: 'white cane = Langstock = العصا البيضاء'. It guides the translation; the speech model does not read it."
         />
       )}
       <TheCaptions
@@ -185,6 +200,12 @@ function TheRoom({ hud, session }: { hud: Hud; session: SessionRuntimeDto }) {
           {Math.round(hud.lastSegment.latencyMs / 100) / 10}s.
         </Note>
       )}
+      {session.running && session.keepAudio && (
+        <Note tone="warn">
+          The audio and the words of this room are being kept on this machine.
+          Tell the people in it.
+        </Note>
+      )}
       {session.lastError && <Note tone="warn">{session.lastError}</Note>}
     </Section>
   );
@@ -224,6 +245,7 @@ function PresentTheRoom({
     session.channels.map((channel) => channel.id),
   );
   const [roomPick, setRoomPick] = useState<VarietyId>(session.variety);
+  const [filters, setFilters] = useState<MicFilters>(DEFAULT_MIC_FILTERS);
 
   // Follow the server whenever its answer changes, so a box this page ticked and
   // the server refused is unticked again rather than left showing a language that
@@ -268,7 +290,7 @@ function PresentTheRoom({
     // button, and a browser that refuses is answered below, not with silence.
     if (capture.canCapture) {
       setSending(true);
-      capture.start();
+      capture.start(filters);
     }
   };
 
@@ -365,6 +387,49 @@ function PresentTheRoom({
           )}
         </fieldset>
 
+        <div className="stack gap-2">
+          <Switch
+            checked={session.keepAudio}
+            onChange={hud.setSessionKeepAudio}
+            label="Keep the audio of this room"
+          />
+          <Note>
+            Each part of the room is saved as audio, with the words heard and
+            every caption, in a new folder per session under {session.audioDir}.
+            Use it to check the captions and to compare models. It holds voices:
+            tell the people in the room, and delete what you do not need.
+          </Note>
+        </div>
+
+        <details>
+          <summary className="cursor-pointer text-micro font-semibold">
+            Microphone filters
+          </summary>
+          <div className="stack mt-2 gap-1">
+            {MIC_FILTER_LABELS.map(([key, label]) => (
+              <label
+                key={key}
+                className="flex min-h-control cursor-pointer items-center gap-2 text-meta"
+              >
+                <input
+                  type="checkbox"
+                  checked={filters[key]}
+                  disabled={sending}
+                  onChange={(event) =>
+                    setFilters({ ...filters, [key]: event.target.checked })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+            <Note>
+              The browser makes these for calls. If a speaker far from this
+              device is missed, try with them off. They apply the next time the
+              microphone opens.
+            </Note>
+          </div>
+        </details>
+
         <div className="inline-wrap items-center gap-3 border-t border-line pt-4">
           {session.running ? (
             <button
@@ -389,7 +454,7 @@ function PresentTheRoom({
               checked={sending}
               onChange={(on) => {
                 setSending(on);
-                if (on) capture.start();
+                if (on) capture.start(filters);
                 else capture.stop();
               }}
               label="This tab sends the room"
@@ -400,6 +465,16 @@ function PresentTheRoom({
         {session.refusal && !session.running && (
           <Note tone="warn">{session.refusal}</Note>
         )}
+        <Note>
+          {session.speechModel} hears the room and {session.textModel} answers
+          each language.{' '}
+          <Link
+            href="/models"
+            className="underline"
+          >
+            Change models
+          </Link>
+        </Note>
         {sending && (
           <div className="inline-wrap items-center gap-3">
             <span
@@ -665,6 +740,12 @@ function TheCaptions({
 const HEAD_CELL =
   'border-b border-line px-2 py-2 align-bottom text-micro font-semibold text-muted';
 
+const MIC_FILTER_LABELS = [
+  ['echoCancellation', 'Echo cancellation'],
+  ['noiseSuppression', 'Noise suppression'],
+  ['autoGainControl', 'Automatic volume'],
+] as const satisfies readonly (readonly [keyof MicFilters, string])[];
+
 function CaptionRowView({
   row,
   columns,
@@ -706,6 +787,17 @@ function CaptionRowView({
                 Not a translation — the answer was refused
                 {caption.rule ? `: ${caption.rule}` : ''}. These are the room’s
                 own words.
+              </p>
+            )}
+            {caption.outcome === 'partial' && (
+              <p className="mt-2 mb-0 text-micro text-warn">
+                Not translated{caption.rule ? ` (${caption.rule})` : ''}:{' '}
+                <bdi>{caption.untranslated}</bdi>
+              </p>
+            )}
+            {caption.warning && (
+              <p className="mt-2 mb-0 text-micro text-warn">
+                {caption.warning}
               </p>
             )}
           </td>

@@ -84,6 +84,7 @@ function runtime(over: Partial<RuntimeDto> = {}): RuntimeDto {
       loading: false,
       detail: '',
     },
+    speechEngine: { state: 'off', detail: '' },
     dedup: true,
     recording: false,
     tashkeel: false,
@@ -114,11 +115,16 @@ function runtime(over: Partial<RuntimeDto> = {}): RuntimeDto {
       refusal: null,
       speechModel: 'gemma4:e4b',
       textModel: 'gemma4:e4b',
+      speechChoice: '',
+      textChoice: '',
       speakDefault: true,
       storedCaptions: null,
+      keepAudio: false,
+      audioDir: '/tmp/conference-audio',
     },
     prompts: [],
     settingsFile: '/home/tester/.privatic/settings.db',
+    downloads: [],
     ...over,
   };
 }
@@ -200,6 +206,7 @@ describe('nav', () => {
     '/translate',
     '/conference',
     '/ring',
+    '/models',
     '/voice',
     '/record',
     '/setup',
@@ -289,7 +296,7 @@ describe('nav', () => {
     expect(byGroup).toEqual({
       now: ['/'],
       doing: ['/modes', '/talk', '/translate', '/conference', '/ring'],
-      machine: ['/voice', '/record', '/setup', '/diagnostics'],
+      machine: ['/models', '/voice', '/record', '/setup', '/diagnostics'],
     });
   });
 
@@ -398,7 +405,7 @@ describe('status bar', () => {
     ).toEqual({
       mode: '/modes',
       source: '/setup',
-      model: '/setup',
+      model: '/models',
       language: '/voice',
       pace: '/modes',
       record: '/record',

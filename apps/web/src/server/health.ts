@@ -12,6 +12,11 @@
 import { checkEnvironment, type HealthReport } from '@web3web4/privatic-core';
 import type { HealthDto } from '../shared/protocol';
 import { HEALTH_TTL_MS, type WebSettings } from './settings';
+import {
+  installedSpeechModels,
+  onSpeechEngine,
+  speechInstallCommand,
+} from './speech-engine';
 
 let cached: HealthReport | null = null;
 let cachedAt = 0;
@@ -53,11 +58,37 @@ export function flattenHealth(
   };
 }
 
+/** The check core cannot make: the speech model is not one of Ollama's. */
+async function withSpeechEngine(
+  report: HealthReport,
+  settings: WebSettings,
+): Promise<HealthReport> {
+  const model = settings.talkSpeechModel;
+  const installed = await installedSpeechModels();
+  const ok = installed.some((entry) => entry.name === model);
+  const item: HealthReport['items'][number] = ok
+    ? {
+        status: 'ok',
+        group: 'conversation',
+        text: `speech model ${model} is installed for this app to run`,
+      }
+    : {
+        status: 'problem',
+        group: 'conversation',
+        text: `speech model ${model} is not installed`,
+        hint: speechInstallCommand(model),
+      };
+  return {
+    ...report,
+    items: [...report.items, item],
+    problems: report.problems + (ok ? 0 : 1),
+  };
+}
+
 /**
  * Run (or reuse) the health check. Concurrent callers share one in-flight run
  * so a page that loads three panels at once does not spawn ffmpeg three times.
- */
-export async function getHealth(
+ */ export async function getHealth(
   settings: WebSettings,
   force = false,
 ): Promise<HealthDto> {
@@ -69,6 +100,7 @@ export async function getHealth(
 
   inflight = (async () => {
     try {
+      const inApp = onSpeechEngine(settings.talkSpeechModel);
       const report = await checkEnvironment({
         ollamaUrl: settings.ollamaUrl,
         authorization: settings.authorization || undefined,
@@ -76,12 +108,12 @@ export async function getHealth(
         // The conversation hears speech through a model of its own, and a model
         // that cannot take audio answers every press with an error, so the page
         // has to be able to say so before someone presses the button.
-        speechModel: settings.talkSpeechModel,
+        speechModel: inApp ? undefined : settings.talkSpeechModel,
         devices: false, // probing capture devices is slow and rarely the web app's problem
       });
-      cached = report;
+      cached = inApp ? await withSpeechEngine(report, settings) : report;
       cachedAt = Date.now();
-      return flattenHealth(report, false);
+      return flattenHealth(cached, false);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return {

@@ -148,12 +148,13 @@ export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
       };
     }
     try {
-      // The hint is the page's own language. A wrong hint costs an accuracy
-      // point and not the turn: the language is settled again by the stage
-      // that works out the language, from what actually arrived. The audio
-      // client keeps the timeout it was built with — `transcribe()` has no
-      // per-call budget, and a client the host owns is not rewritten in the
-      // middle of a turn.
+      // The hint is the page's own language, and either person may be speaking.
+      // Ollama's audio models read it as a hint; a client for a model that
+      // obeys it is built with candidates, which replace it. The language is
+      // settled by the stage that works it out, from what actually arrived.
+      // The audio client keeps the timeout it was built with — `transcribe()`
+      // has no per-call budget, and a client the host owns is not rewritten in
+      // the middle of a turn.
       turn.raw = await speech.transcribe(input.audio, turn.first);
       return { kind: 'ok' };
     } catch (e) {

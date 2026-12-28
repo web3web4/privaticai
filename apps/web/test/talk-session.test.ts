@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConversationTurn } from '@web3web4/privatic-core/types';
 import { WebSession } from '../src/server/session.js';
+import { HostTranscriber, SpeechEngine } from '../src/server/speech-engine.js';
 import type { ServerEvent } from '../src/shared/protocol.js';
 
 /** Everything the fake conversation records, and the behaviour the test chooses. */
@@ -186,6 +187,28 @@ describe('who may start a turn', () => {
     expect(talk.state.said).toHaveLength(1);
     finish();
     await expect(first).resolves.toMatchObject({ state: 'failed' });
+    await session.close();
+  });
+});
+
+describe('a speech model this app runs', () => {
+  it('is told both languages of the pair', async () => {
+    const start = vi
+      .spyOn(SpeechEngine.prototype, 'url')
+      .mockResolvedValue('http://127.0.0.1:9999');
+    process.env.PRIVATIC_TALK_SPEECH_MODEL = 'cohere-transcribe-2.0';
+    const session = new WebSession();
+    await session.setTalk(true);
+    // Loaded at once, so the first sentence does not wait for it.
+    expect(start).toHaveBeenCalled();
+    await session.talkTurn({ text: 'Where is the door?' });
+
+    const [built] = talk.state.built as { speech: unknown }[];
+    expect(built?.speech).toBeInstanceOf(HostTranscriber);
+    expect((built?.speech as { cfg: unknown }).cfg).toMatchObject({
+      candidates: ['ar', 'en'],
+    });
+    start.mockRestore();
     await session.close();
   });
 });

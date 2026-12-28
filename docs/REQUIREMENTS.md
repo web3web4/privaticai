@@ -20,8 +20,12 @@ Camera-scope change (X1): 2026-11-26. Web feature-parity change (X3): 2026-12-07
 ### R1 — Local vision only
 
 - Local-**first**, not local-only: the shipped path works offline with no cloud
-  API, no account and no telemetry. Frames never leave the machine.
+  API, no account and no telemetry. Frames never leave the machine. A model
+  download reaches the internet, and only when a person asks for one.
 - Ollama over plain HTTP at `http://127.0.0.1:11434` (overridable).
+- A speech model Ollama cannot run is run by the app itself, in a process it
+  starts and stops (`tools/speech-server/`, D54). It is optional, and no audio
+  leaves the machine.
 - Default model `qwen3-vl:2b-instruct`: non-thinking (latency floor stays low),
   image-capable, ~1.9 GB.
 - "No cloud" constrains the _product behaviour_, not the engineering stack. The
@@ -198,7 +202,10 @@ any future source. The original bullets:
 - A session is a module beside the engine with its own settings keys and its own
   events, not an assist mode (D47), and one session per process: the room belongs
   to the place, not to the tab.
-- Reasoning and consequences: `DESIGN-DECISIONS.md` D47–D50.
+- The audio and text of a session can be kept in a folder, to check the captions
+  and to compare models on them. Off unless someone switches it on, and the page
+  says while it is on (D52).
+- Reasoning and consequences: `DESIGN-DECISIONS.md` D47–D52.
 
 ### Acceptance criteria (original)
 
@@ -338,7 +345,7 @@ These were repeated by the user across turns and outrank convenience.
   having run it. Prefer the smallest command that actually exercises the change,
   then re-check with the real thing (a browser, a live webcam frame).
 - **S2 — Shut down everything you start.** After any run:
-  `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+  `ps -eo pid,etime,command | grep -E "dist/main|next-server|speech-server|ffmpeg|/usr/bin/say" | grep -v grep`
   must be empty. Kill by PID; **never** `killall`/`pkill` by name — it silences
   VoiceOver and other apps, which the user complained about specifically.
 - **S3 — Nothing the model "thinks" may ever be spoken.** Chain-of-thought must

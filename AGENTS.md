@@ -80,7 +80,7 @@ Read a file only when your task matches its line.
 2. **Keep the core runtime dependency count at 1** (`sharp`), and the `packages/history` and `packages/settings` counts at **0** — both files are written through `node:sqlite`, never an npm SQLite driver. Those numbers are what make the mobile port a port instead of a rewrite (D14, D32, D36). Do not add a dependency to a host without saying so. The counts bind the library packages, not a future hosted web service built on the engine — such a service can use the org stack (Supabase, Next.js, Vercel) while the local path stays offline-capable.
 3. **Core owns no process concerns.** No `process.exit`, no signal handlers, no stdout writing, no `console.log` in `packages/core/src` (only `logger.ts`'s default sink). Hosts install their own shutdown: the CLI in `main.ts`, the web app via `apps/web/src/instrumentation.ts` → `server/shutdown.ts`.
 4. **Shut down everything you start.** After any run, check
-   `ps -eo pid,etime,command | grep -E "dist/main|next-server|ffmpeg|/usr/bin/say" | grep -v grep`
+   `ps -eo pid,etime,command | grep -E "dist/main|next-server|speech-server|ffmpeg|/usr/bin/say" | grep -v grep`
    and clean up your own PIDs. A leftover `ffmpeg` holds the FaceTime camera and makes the next run hang silently; a leftover `/usr/bin/say` keeps talking out loud. **Never `killall say` / `killall espeak-ng` / `pkill`** — that silences other apps, including VoiceOver. Kill by PID and let `packages/core/src/audio/speech.ts` own its children.
 
 ## AI Agent Workflow (The "task-plans" system)

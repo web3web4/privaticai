@@ -319,6 +319,111 @@ describe("a channel failure stays that channel's problem", () => {
 });
 
 /* ------------------------------------------------------------------------ *
+ * Sentence by sentence
+ * ------------------------------------------------------------------------ */
+
+describe('a segment is translated sentence by sentence', () => {
+  const first = 'The doctor arrives at 9 today.';
+  const second = 'Her study followed 62 people closely.';
+  const heard = `${first} ${second}`;
+  const german = { channels: [CHANNELS[1]!] };
+
+  async function caption(
+    reply: (prompt: string) => string | Error,
+    over: Partial<SessionSettings> = {},
+  ) {
+    const run = running({
+      heard,
+      reply: (_kind, prompt) => reply(prompt),
+      settings: { ...german, ...over },
+    });
+    run.session.pushSegment(segment(pcm()));
+    await run.session.settled();
+    run.session.stop();
+    return { ...run, caption: run.captions[0] };
+  }
+
+  it('keeps the good sentences when one is refused', async () => {
+    const { caption: result } = await caption((prompt) =>
+      prompt === second ? prompt : 'Die Ärztin kommt heute um 9.',
+    );
+    expect(result?.outcome).toBe('partial');
+    expect(result?.text).toBe('Die Ärztin kommt heute um 9. …');
+    expect(result?.untranslated).toBe(second);
+    expect(result?.rule).toBe('unchanged');
+  });
+
+  it('warns about a number the translation lost', async () => {
+    const { caption: result } = await caption((prompt) =>
+      prompt === first
+        ? 'Die Ärztin kommt heute um 9.'
+        : 'Ihre Studie begleitete 26 Personen.',
+    );
+    expect(result?.outcome).toBe('ok');
+    expect(result?.warning).toContain('62');
+  });
+
+  it('gives the translator the glossary and the sentence before', async () => {
+    const { text } = await caption(() => 'Ein anderer Satz.', {
+      glossary: 'Weber = Weber',
+    });
+    expect(text.calls.map((call) => call.prompt)).toEqual([first, second]);
+    expect(text.calls[0]?.system).toContain('Weber = Weber');
+    expect(text.calls[0]?.system).not.toContain(second);
+    expect(text.calls[1]?.system).toContain(first);
+  });
+
+  it('asks again without the notes when the reply carries them', async () => {
+    const run = running({
+      heard,
+      reply: (_kind, prompt, system) =>
+        prompt === second && system.includes(first)
+          ? `"""\n${first}\n"""\nIhre Studie begleitete 62 Personen.`
+          : prompt === first
+            ? 'Die Ärztin kommt heute um 9.'
+            : 'Ihre Studie begleitete 62 Personen.',
+      settings: german,
+    });
+    run.session.pushSegment(segment(pcm()));
+    await run.session.settled();
+    run.session.stop();
+
+    expect(run.captions[0]?.text).toBe(
+      'Die Ärztin kommt heute um 9. Ihre Studie begleitete 62 Personen.',
+    );
+    expect(run.text.countOf('translate')).toBe(3);
+  });
+
+  it('warns when an English room is written down in another script', async () => {
+    const run = running({ heard: 'डॉक्टर वेबर आज नौ बजे आएंगे।', settings: german });
+    run.session.pushSegment(segment(pcm()));
+    await run.session.settled();
+    run.session.stop();
+    expect(run.captions[0]?.warning).toContain('script');
+  });
+
+  it('asks no further once a call has failed', async () => {
+    const { text, caption: result } = await caption(
+      () => new Error('server is down'),
+    );
+    expect(text.calls).toHaveLength(1);
+    expect(result?.outcome).toBe('source-only');
+  });
+
+  it('hands a host the audio and the words as they arrived', async () => {
+    const run = running({ heard, settings: german });
+    const audio: { segment: number; text: string; bytes: number }[] = [];
+    run.session.on('heard', (h) =>
+      audio.push({ segment: h.segment, text: h.text, bytes: h.wav.length }),
+    );
+    run.session.pushSegment(segment(pcm()));
+    await run.session.settled();
+    run.session.stop();
+    expect(audio).toEqual([{ segment: 1, text: heard, bytes: 32_044 }]);
+  });
+});
+
+/* ------------------------------------------------------------------------ *
  * The dialect rewrite
  * ------------------------------------------------------------------------ */
 
@@ -670,7 +775,7 @@ describe('the rules in force', () => {
     session.pushSegment(segment(pcm(2)));
     await session.settled();
     session.stop();
-    expect(speech.transcribe).toHaveBeenCalledWith(expect.anything(), 'ar');
+    expect(speech.transcribe).toHaveBeenCalledWith(expect.anything(), 'arz');
   });
 
   it('gives the speech model no hint for a room whose language needs none', async () => {

@@ -36,6 +36,11 @@ export interface Variety {
   /** The language its words are written and spoken in. */
   language: SpokenLanguage;
   /**
+   * What the speech model is told it will hear, when that is narrower than
+   * `language`: told only "Arabic", it writes a dialect down as Standard Arabic.
+   */
+  speechHint?: string;
+  /**
    * The variety this one is rewritten into. A standard variety names itself, which
    * is how a host knows there is nothing to rewrite.
    */
@@ -87,6 +92,7 @@ export const VARIETIES: Record<VarietyId, Variety> = {
     name: 'Egyptian Arabic',
     nativeName: 'المصرية',
     language: 'ar',
+    speechHint: 'arz',
     standard: 'ar',
     promptName: 'Egyptian Arabic (Ammiya)',
   },

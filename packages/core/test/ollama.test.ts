@@ -24,6 +24,7 @@ import {
 import {
   OllamaVision,
   PREFERRED_MODEL,
+  TruncatedAnswerError,
   type OllamaConfig,
 } from '../src/vision/ollama.js';
 import {
@@ -218,6 +219,33 @@ afterEach(async () => {
 
 afterAll(() => {
   setLogSink(previousSink.current);
+});
+
+/* ------------------------------------------------------------------------ *
+ * Request shape
+ * ------------------------------------------------------------------------ */
+
+describe('textPass', () => {
+  const pass = (prompt: string) =>
+    client().textPass({
+      system: 'sys',
+      prompt,
+      model: 'test-llm',
+      timeoutMs: 5_000,
+    });
+
+  it('throws on an answer the cap cut off instead of returning half of it', async () => {
+    stub.answer('Der erste Satz und', { done_reason: 'length' });
+    await expect(pass('The first sentence.')).rejects.toThrow(
+      TruncatedAnswerError,
+    );
+  });
+
+  it('allows a long input a longer answer', async () => {
+    stub.answer('ok', { done_reason: 'stop' });
+    await pass('word '.repeat(1_000));
+    expect(stub.lastGenerate().options?.num_predict).toBeGreaterThan(5_000);
+  });
 });
 
 /* ------------------------------------------------------------------------ *
@@ -517,6 +545,7 @@ describe('listModels', () => {
         models: [
           {
             name: 'qwen3-vl:2b-instruct',
+            size: 1_900_000_000,
             capabilities: ['completion', 'vision'],
           },
           {
@@ -528,16 +557,40 @@ describe('listModels', () => {
       },
     });
     expect(await client().listModels()).toEqual([
-      { name: 'qwen3-vl:2b-instruct', vision: true, audio: false },
-      { name: 'gemma4:e4b', vision: true, audio: true },
-      { name: 'aya-expanse:8b', vision: false, audio: false },
+      {
+        name: 'qwen3-vl:2b-instruct',
+        vision: true,
+        audio: false,
+        text: true,
+        sizeBytes: 1_900_000_000,
+      },
+      {
+        name: 'gemma4:e4b',
+        vision: true,
+        audio: true,
+        text: true,
+        sizeBytes: null,
+      },
+      {
+        name: 'aya-expanse:8b',
+        vision: false,
+        audio: false,
+        text: true,
+        sizeBytes: null,
+      },
     ]);
   });
 
   it("reports an unknown vision flag when the server omits the server's capabilities", async () => {
     stub.queue({ body: { models: [{ name: 'llama3.2:3b' }] } });
     expect(await client().listModels()).toEqual([
-      { name: 'llama3.2:3b', vision: null, audio: null },
+      {
+        name: 'llama3.2:3b',
+        vision: null,
+        audio: null,
+        text: null,
+        sizeBytes: null,
+      },
     ]);
   });
 
@@ -556,13 +609,34 @@ describe('listModels', () => {
       },
     });
     expect(await client().listModels()).toEqual([
-      { name: 'llava:7b', vision: true, audio: false },
+      {
+        name: 'llava:7b',
+        vision: true,
+        audio: false,
+        text: false,
+        sizeBytes: null,
+      },
     ]);
   });
 
   it('fails loudly on an error status', async () => {
     stub.queue({ status: 503, body: 'unavailable' });
     await expect(client().listModels()).rejects.toThrow(/^Ollama 503$/);
+  });
+
+  it('reads what is held in memory, with the context it was loaded with', async () => {
+    stub.queue({
+      body: {
+        models: [
+          { name: 'm:1b', size: 33_000_000_000, context_length: 262_144 },
+          { name: 'old:1b' },
+        ],
+      },
+    });
+    expect(await client().listLoadedModels()).toEqual([
+      { name: 'm:1b', bytes: 33_000_000_000, contextLength: 262_144 },
+      { name: 'old:1b', bytes: null, contextLength: null },
+    ]);
   });
 });
 

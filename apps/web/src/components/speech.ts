@@ -21,15 +21,15 @@ export interface SpeechSettings {
   speak: boolean;
   rate: number;
   pitch: number;
-  /** Voice name; empty means the default voice for the current language. */
-  voice: string;
+  /** Voice name per language; a language without one gets its default voice. */
+  voices: Partial<Record<SpokenLanguage, string>>;
 }
 
 export const DEFAULT_SPEECH: SpeechSettings = {
   speak: false,
   rate: 1,
   pitch: 1,
-  voice: '',
+  voices: {},
 };
 
 /** A speech voice narrowed to what the language logic reads. */
@@ -47,7 +47,13 @@ export function loadSpeechSettings(): SpeechSettings {
     // indices would be spread in as settings keys.
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       return DEFAULT_SPEECH;
-    return { ...DEFAULT_SPEECH, ...(parsed as Partial<SpeechSettings>) };
+    const stored = parsed as Partial<SpeechSettings>;
+    return {
+      ...DEFAULT_SPEECH,
+      ...stored,
+      voices:
+        stored.voices && typeof stored.voices === 'object' ? stored.voices : {},
+    };
   } catch {
     return DEFAULT_SPEECH;
   }
@@ -125,7 +131,11 @@ export function speak(
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = settings.rate;
   utterance.pitch = settings.pitch;
-  const voice = resolveVoice(listVoices(), settings.voice, language);
+  const voice = resolveVoice(
+    listVoices(),
+    settings.voices[language] ?? '',
+    language,
+  );
   // A voice speaks its own language, so its own tag is the accurate one.
   utterance.lang = voice?.lang || languageTag(language);
   if (voice) utterance.voice = voice;
@@ -154,9 +164,8 @@ export function turnSpeech(
 }
 
 /**
- * Which voice to speak with: the one the user picked, else one that speaks the
- * language, else the browser default. A chosen voice wins even when it speaks
- * another language — it is the sound the user picked.
+ * Which voice to speak with: the one chosen for this language, else one that
+ * speaks it, else the browser default.
  */
 function resolveVoice<T extends WebVoice>(
   voices: readonly T[],
@@ -178,6 +187,14 @@ function voiceForLanguage<T extends WebVoice>(
     voices.find((v) => normalizeTag(v.lang) === tag) ??
     voices.find((v) => primarySub(v.lang) === language)
   );
+}
+
+/** The installed voices that speak `language`. */
+export function voicesFor<T extends WebVoice>(
+  voices: readonly T[],
+  language: SpokenLanguage,
+): T[] {
+  return voices.filter((v) => primarySub(v.lang) === language);
 }
 
 /** BCP-47 tag for a language; mirrors the table in core's language list. */
@@ -252,7 +269,8 @@ export function resumeSpeech(): void {
  *   the room's words, shown because the answer was refused; reading it out with
  *   the channel's voice and the channel's language tag would speak words nobody
  *   translated as if somebody had. It stays on the screen, where its reason is
- *   printed next to it.
+ *   printed next to it. A `partial` caption is read: every word in it is the
+ *   channel's own answer.
  *
  * The language comes from the caption's own variety, not from the page's spoken
  * language: one session shows several languages at once, and the voice has to
@@ -265,7 +283,7 @@ export function captionSpeech(
 ): { text: string; language: SpokenLanguage } | null {
   if (!choice.speak) return null;
   if (choice.channel === '' || caption.channel !== choice.channel) return null;
-  if (caption.outcome !== 'ok') return null;
+  if (caption.outcome === 'source-only') return null;
   const variety = varieties.find((row) => row.id === caption.variety);
   if (!variety || !caption.text.trim()) return null;
   return { text: caption.text, language: variety.language };

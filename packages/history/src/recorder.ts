@@ -218,9 +218,8 @@ export function defaultHistoryPath(): string {
  * missing.
  *
  * `user_version` is the revision the file is on: 1 is the frame table, 2 adds
- * the conversation turns, 3 adds the session captions. Nothing in the earlier
- * tables changes between the three, so an older file needs the new table and no
- * data migration.
+ * the conversation turns, 3 adds the session captions, 4 adds two columns to
+ * them, which `addCaptionColumns` puts into an older file.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS records (
@@ -275,11 +274,13 @@ CREATE TABLE IF NOT EXISTS captions (
   rule             TEXT,
   latency_ms       INTEGER NOT NULL DEFAULT 0,
   transcribe_model TEXT    NOT NULL DEFAULT '',
-  translate_model  TEXT    NOT NULL DEFAULT ''
+  translate_model  TEXT    NOT NULL DEFAULT '',
+  untranslated     TEXT,
+  warning          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_captions_time ON captions (said_at DESC);
 CREATE INDEX IF NOT EXISTS idx_captions_channel ON captions (channel);
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 `;
 
 /**
@@ -313,9 +314,24 @@ async function openDatabase(
     const db = new mod.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec(SCHEMA);
+    addCaptionColumns(db);
     return db;
   } catch (err) {
     return { reason: `could not open ${(err as Error).message}` };
+  }
+}
+
+/** A `captions` table made by revision 3 lacks these two. */
+function addCaptionColumns(db: SqliteDatabase): void {
+  const held = new Set(
+    db
+      .prepare('PRAGMA table_info(captions)')
+      .all()
+      .map((row) => row.name),
+  );
+  for (const column of ['untranslated', 'warning']) {
+    if (!held.has(column))
+      db.exec(`ALTER TABLE captions ADD COLUMN ${column} TEXT`);
   }
 }
 
@@ -395,7 +411,7 @@ const TURN_COLUMNS = `seq, said_at, speaker, text, translation, heard, answer, l
   transcribe_model, translate_model, speak, outcome, via`;
 
 const CAPTION_COLUMNS = `seq, said_at, segment, channel, variety, room_variety, source, text,
-  rewritten, outcome, rule, latency_ms, transcribe_model, translate_model`;
+  rewritten, outcome, rule, latency_ms, transcribe_model, translate_model, untranslated, warning`;
 
 /**
  * Shared WHERE builder for the rows and the total of `listCaptions`. `limit` and
@@ -430,6 +446,8 @@ function captionFilters(query: CaptionQuery): {
  */
 function toCaption(row: Record<string, unknown>): CaptionRecord {
   const rule = textOrNull(row, 'rule');
+  const untranslated = textOrNull(row, 'untranslated');
+  const warning = textOrNull(row, 'warning');
   return {
     seq: num(row, 'seq'),
     segment: num(row, 'segment'),
@@ -442,6 +460,8 @@ function toCaption(row: Record<string, unknown>): CaptionRecord {
     rewritten: num(row, 'rewritten') !== 0,
     outcome: str(row, 'outcome') as CaptionOutcome,
     ...(rule === null ? {} : { rule }),
+    ...(untranslated === null ? {} : { untranslated }),
+    ...(warning === null ? {} : { warning }),
     latencyMs: num(row, 'latency_ms'),
     transcribeModel: str(row, 'transcribe_model'),
     translateModel: str(row, 'translate_model'),
@@ -761,8 +781,9 @@ class SqliteHistory implements HistoryStore {
       this.db
         .prepare(
           `INSERT INTO captions (seq, said_at, segment, channel, variety, room_variety, source, text,
-             rewritten, outcome, rule, latency_ms, transcribe_model, translate_model)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             rewritten, outcome, rule, latency_ms, transcribe_model, translate_model,
+             untranslated, warning)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           caption.seq,
@@ -779,6 +800,8 @@ class SqliteHistory implements HistoryStore {
           caption.latencyMs,
           caption.transcribeModel,
           caption.translateModel,
+          caption.untranslated ?? null,
+          caption.warning ?? null,
         );
       this.db
         .prepare(
