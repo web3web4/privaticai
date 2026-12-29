@@ -241,6 +241,19 @@ describe('textPass', () => {
     );
   });
 
+  it('reports how long the server took to load the model', async () => {
+    stub.answer('ok', { done_reason: 'stop', load_duration: 1_500_000_000 });
+    const loads: number[] = [];
+    await client().textPass({
+      system: 'sys',
+      prompt: 'p',
+      model: 'test-llm',
+      timeoutMs: 5_000,
+      onLoad: (ms) => loads.push(ms),
+    });
+    expect(loads).toEqual([1_500]);
+  });
+
   it('allows a long input a longer answer', async () => {
     stub.answer('ok', { done_reason: 'stop' });
     await pass('word '.repeat(1_000));

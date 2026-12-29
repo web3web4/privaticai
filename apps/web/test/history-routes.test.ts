@@ -56,6 +56,7 @@ const detail: HistoryDetailDto = {
   ...entry,
   system: 'You are a guide for a blind person.',
   prompt: 'Describe what is directly in front of the camera.',
+  steps: [],
 };
 
 function request(url: string): Request {

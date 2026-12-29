@@ -49,9 +49,13 @@ const talk = vi.hoisted(() => {
   return { state, FakeConversation };
 });
 
+const warm = vi.hoisted(() => vi.fn(async () => true));
+
 vi.mock('@web3web4/privatic-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@web3web4/privatic-core')>()),
   Conversation: talk.FakeConversation,
+  // The real one loads a model, which a test never does.
+  warmTashkeelEngine: warm,
 }));
 
 async function sqliteAvailable(): Promise<boolean> {
@@ -73,6 +77,7 @@ const turn = (over: Partial<ConversationTurn> = {}): ConversationTurn => ({
   heard: 'ar',
   answer: 'en',
   latencyMs: 900,
+  steps: [],
   transcribeModel: 'gemma4:e4b',
   translateModel: 'gemma4:e4b',
   speak: true,
@@ -230,6 +235,33 @@ describe('what a turn does to the machine', () => {
     ]);
     // The two sentences are not in the POST body, so this is the only copy.
     expect(talk.state.said).toEqual([{ text: 'أين الباب؟' }]);
+    stop();
+    await session.close();
+  });
+
+  it('loads the local voweller for a conversation with Arabic', async () => {
+    warm.mockClear();
+    const session = new WebSession();
+    await session.setTalk(true);
+    expect(warm).toHaveBeenCalled();
+    await session.close();
+  });
+
+  it('takes back the early words when no turn follows them', async () => {
+    talk.state.say = async () => {
+      talk.state.handlers
+        .get('heard')
+        ?.forEach((fn) => fn({ seq: 1, text: 'أين الباب؟' }));
+    };
+    const session = new WebSession();
+    const { events, stop } = subscribe(session);
+    await session.setTalk(true);
+    await session.talkTurn({ text: 'أين الباب؟' });
+
+    expect(events.filter((event) => event.type === 'heard')).toEqual([
+      { type: 'heard', heard: { seq: 1, text: 'أين الباب؟' } },
+      { type: 'heard', heard: null },
+    ]);
     stop();
     await session.close();
   });

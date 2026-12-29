@@ -207,6 +207,7 @@ const sentence: Description = {
   capturedAt: 1,
   spokenAt: 2,
   latencyMs: 900,
+  steps: [],
   model: 'test-model',
   mode: 'guide',
   priority: 'normal',

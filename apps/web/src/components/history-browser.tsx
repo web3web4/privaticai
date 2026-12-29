@@ -8,7 +8,7 @@
  */
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MODES, MODE_ORDER } from '@web3web4/privatic-core/modes';
 import type { HistoryDetailDto, HistoryEntryDto } from '../shared/protocol';
 import { fetchHistoryDetail } from './history-api';
@@ -26,6 +26,7 @@ import {
   useHistoryBrowser,
   type HistoryFilters,
 } from './use-history';
+import { StepTimes } from './step-times';
 
 /** Same 16:9 thumb the HUD panel uses, so the two agree. */
 const THUMB_STYLE = { width: 148, height: 83 } as const;
@@ -271,7 +272,12 @@ function HistoryRow({
                 />
                 <DetailTerm
                   label="Latency"
-                  value={`${detail.latencyMs} ms`}
+                  value={
+                    <StepTimes
+                      latencyMs={detail.latencyMs}
+                      steps={detail.steps}
+                    />
+                  }
                 />
               </dl>
             </>
@@ -295,7 +301,7 @@ function PromptBlock({ label, text }: { label: string; text: string }) {
   );
 }
 
-function DetailTerm({ label, value }: { label: string; value: string }) {
+function DetailTerm({ label, value }: { label: string; value: ReactNode }) {
   return (
     <>
       <dt className="text-muted">{label}</dt>

@@ -411,13 +411,38 @@ still joins the conversation — the page takes the sentence as written text.
 With recording switched on (`PRIVATIC_RECORD=1`, or **/record**) each exchange is kept
 as a row of its own table, so what two people said can be read back later; closing the
 record never erases it, and clearing the conversation leaves the frame records alone.
-A spoken sentence takes about 0.9 s end to end on an M4 Pro once the model is warm; the
-first one after the model has left memory pays the load, about 5 s.
+The models' work on a spoken sentence takes about 0.9 s on an M4 Pro once they are warm.
+The time on the page is longer, because it also counts the quiet that ends the sentence,
+the upload and the audio conversion. The first sentence after a model has left memory
+pays the load, about 5 s.
 
 The ring's front circle (`O` `G`) is this button on the page: one press opens the
 microphone, the next sends what was heard. In the terminal the same press is
 refused with a reason, because a browser has to hold the microphone.
 [docs/RING-MAP.md](docs/RING-MAP.md) is the whole map.
+
+### How long each step took
+
+Each exchange, vision sentence and room caption shows its total time, and
+**details** under it opens with that total, then lists the steps: for example
+speech to text, translation and vowel marks, each with the model that did it, and
+the time Ollama spent loading that model. Every listed step is its own time,
+measured from the end of the step before it, and the total is the sum of the
+steps listed, so nothing is counted that the reader cannot see. The total of an
+exchange and of the room's own column starts when the speaker stopped. A
+translation column starts when the words were known, so its total leaves out the
+silence, the upload and the shared transcription; it is printed beside the step
+that closed it, and **details** ends with the full wait since the speaker
+stopped.
+
+An exchange also shows how long the recording was, and when its answer was ready.
+A row of the conference table shows the length of its slice of the room and the
+silence that ended it, which every column shares, and **details** says when each
+caption was ready. The words a turn heard appear on the page before their
+translation, and the room's own words before the dialect rewrite. The record keeps
+the step times, the audio length and the ready time; the time the voice took to
+start is shown only in the tab that speaks. The record also keeps the end-to-end
+time of a caption.
 
 ### Speech models this app runs
 
@@ -485,7 +510,7 @@ A dialect is a **declared** rewrite, never a detected language. Declaring the ro
 rewrite rule is chosen. Nothing is guessed.
 
 Two columns come out of that. The room's column keeps the words **exactly as heard**,
-dialect and all, and costs no model call. The **Standard Arabic** column is a channel
+dialect and all, costs no model call and does not wait for the rewrite. The **Standard Arabic** column is a channel
 of its own (`ar!`): the session rewrites what it heard into Modern Standard Arabic,
 once per sentence, and every other language is answered from that. So a bad rewrite is
 visible next to the words it came from, and the record still holds what was actually

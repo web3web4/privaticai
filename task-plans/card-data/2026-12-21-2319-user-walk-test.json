@@ -1,5 +1,6 @@
 {
   "priority": "critical",
+  "rank": 2000,
   "blocked": "needs a blind companion — a person, not a machine",
   "moves": [
     {

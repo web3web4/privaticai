@@ -9,6 +9,8 @@
 'use client';
 
 import type { CaptionDto, ModeDto } from '../shared/protocol';
+import { clockTime } from './labels';
+import { StepTimes } from './step-times';
 
 interface Props {
   caption: CaptionDto | null;
@@ -61,13 +63,17 @@ export function CaptionCard({
       </p>
 
       {caption ? (
-        <p className="mt-3 mb-0 font-mono text-micro text-muted">
-          {model} · {Math.round(caption.latencyMs)} ms · frame #
-          {caption.frameSeq} ·{' '}
+        <div className="mt-3 mb-0 font-mono text-micro text-muted">
+          {model} · {clockTime(caption.spokenAt)} · frame #{caption.frameSeq} ·{' '}
           {caption.priority === 'high'
             ? 'high priority'
-            : `${caption.priority} priority`}
-        </p>
+            : `${caption.priority} priority`}{' '}
+          ·{' '}
+          <StepTimes
+            latencyMs={caption.latencyMs}
+            steps={caption.steps}
+          />
+        </div>
       ) : null}
     </section>
   );

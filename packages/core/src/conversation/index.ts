@@ -16,9 +16,12 @@ import { EventEmitter } from 'node:events';
 import { createLogger } from '../logger.js';
 import type {
   ConversationTurn,
+  HeardTurn,
   SpokenLanguage,
+  StepTiming,
   TashkeelEngine,
 } from '../types.js';
+import { stepMeter } from '../timing.js';
 import type { OllamaTextClient } from '../vision/ollama.js';
 import type { OllamaTranscriber } from '../llm/transcribe.js';
 import {
@@ -145,6 +148,11 @@ export interface ConversationEvents {
    * the record, both of which show every turn.
    */
   turn: (turn: ConversationTurn) => void;
+  /**
+   * The words of a turn that is about to be answered. A `turn` or an `error`
+   * with the same `seq` follows.
+   */
+  heard: (heard: HeardTurn) => void;
   /** A press that heard no words. */
   silent: (info: SilentTurn) => void;
   /** A model call failed. */
@@ -161,6 +169,10 @@ export interface TurnInput {
   text?: string;
   /** Who spoke, as the page should name them. Defaults to the language they used. */
   speaker?: string;
+  /** What the host spent between the end of the sentence and this call. */
+  waits?: StepTiming[];
+  /** How long the recording is. */
+  audioMs?: number;
 }
 
 export class Conversation extends EventEmitter {
@@ -223,7 +235,9 @@ export class Conversation extends EventEmitter {
     const [first, second] = settings.languages;
     const started = Date.now();
     const turn: TurnState = {
-      seq: ++this.seq,
+      // From the clock, so no later conversation or process reuses a number the
+      // record already holds.
+      seq: (this.seq = Math.max(this.seq + 1, started)),
       saidAt: started,
       started,
       via: input.text !== undefined ? 'text' : 'voice',
@@ -266,6 +280,9 @@ export class Conversation extends EventEmitter {
     };
 
     const deadline = turnDeadlineMs(settings.timeoutMs);
+    const steps: StepTiming[] = [...(input.waits ?? [])];
+    const waitedMs = steps.reduce((sum, wait) => sum + wait.ms, 0);
+    let announced = false;
     for (const step of STAGE_ORDER) {
       const spec = TRANSLATE_STAGES[step];
       const budgetMs = stageBudgetMs(
@@ -286,14 +303,16 @@ export class Conversation extends EventEmitter {
           ),
         };
       } else {
+        const meter = stepMeter(spec.timed);
         try {
           outcome = await STAGE_RUNNERS[step]({
             budgetMs,
             settings,
             speech: this.opts.speech,
-            text: this.opts.text,
+            text: this.opts.text && meter.client(this.opts.text),
             input,
             turn,
+            meter,
           });
         } catch (e) {
           outcome = {
@@ -301,9 +320,25 @@ export class Conversation extends EventEmitter {
             error: e instanceof Error ? e : new Error(String(e)),
           };
         }
+        meter.into(steps);
       }
 
-      if (outcome.kind === 'ok') continue;
+      if (outcome.kind === 'ok') {
+        // The words are worth showing as soon as they are clean: the answer is
+        // the slow part.
+        if (!announced && turn.source) {
+          announced = true;
+          this.emit('heard', {
+            seq: turn.seq,
+            saidAt: turn.saidAt,
+            text: turn.source,
+            heard: turn.heard,
+            answer: turn.answer,
+            via: turn.via,
+          });
+        }
+        continue;
+      }
       if (outcome.kind === 'silent') {
         quiet(outcome.latencyMs ?? Date.now() - started);
         return;
@@ -342,7 +377,10 @@ export class Conversation extends EventEmitter {
       translation: spoken ? turn.translation : null,
       heard: turn.heard,
       answer: turn.answer,
-      latencyMs: Date.now() - started,
+      latencyMs: waitedMs + (Date.now() - started),
+      steps,
+      readyAt: Date.now(),
+      ...(input.audioMs !== undefined ? { audioMs: input.audioMs } : {}),
       transcribeModel: this.opts.speech?.model ?? '',
       translateModel: settings.translateModel,
       speak: spoken,

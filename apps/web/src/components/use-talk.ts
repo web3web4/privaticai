@@ -59,7 +59,8 @@ export function browserCanRecord(): boolean {
 
 /** Where one press ended up, as the recording reports it. */
 type Pressed =
-  | { kind: 'recorded'; blob: Blob }
+  /** `waitedMs` is the silence between the last words and the end of the press. */
+  | { kind: 'recorded'; blob: Blob; waitedMs: number }
   /** A recording with no speech in it. */
   | { kind: 'quiet' }
   /** A press the person ended on purpose: it explains nothing. */
@@ -155,6 +156,7 @@ export function useTalk(options: { on: boolean }): Talk {
     setPhase('sending');
     const body = new FormData();
     body.append('audio', outcome.blob, 'turn');
+    body.append('waitedMs', String(outcome.waitedMs));
     void postTurn(body).then((reason) => {
       if (!mounted.current) return;
       setError(reason);
@@ -293,7 +295,11 @@ function listen(
       handlers.onPress({ kind: 'quiet' });
       return;
     }
-    handlers.onPress({ kind: 'recorded', blob: new Blob(chunks) });
+    handlers.onPress({
+      kind: 'recorded',
+      blob: new Blob(chunks),
+      waitedMs: Math.round(performance.now() - lastVoiceAt),
+    });
   };
 
   const end = (discard: boolean) => {

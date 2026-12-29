@@ -10,11 +10,59 @@
 import type {
   CaptionOutcome,
   ConversationTurn,
+  PipelineStep,
   SegmentInfo,
   SessionGap,
   SpokenLanguage,
+  StepTiming,
 } from '@web3web4/privatic-core/types';
 import { SOURCE_PENDING, type StatsDto } from '../shared/protocol';
+
+const STEP_NAMES: Record<PipelineStep, string> = {
+  'end-of-speech': 'wait for quiet',
+  upload: 'upload',
+  decode: 'convert recording',
+  queue: 'wait in line',
+  look: 'vision model',
+  repair: 'second try (mixed scripts)',
+  hear: 'speech to text',
+  language: 'find the language',
+  rewrite: 'dialect rewrite',
+  answer: 'translation',
+  vowelling: 'vowel marks',
+  'speech-start': 'voice start',
+};
+
+export function spanLabel(ms: number): string {
+  return ms < 100 ? 'under 0.1 s' : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** How much was said: the length of the audio, not of the work on it. */
+export function audioLabel(ms: number): string {
+  return `${spanLabel(ms)} of audio`;
+}
+
+/** A load shorter than this is the server answering, not a model being loaded. */
+const NOTABLE_LOAD_MS = 100;
+
+/**
+ * One step's own time, with the time inside it when there is one.
+ *
+ * The model is left out: the place that names the step without naming who did
+ * it is a summary, and a summary already carries more numbers than a reader
+ * came for.
+ */
+export function stepTimeLabel(step: StepTiming): string {
+  const load =
+    step.loadMs !== undefined && step.loadMs >= NOTABLE_LOAD_MS
+      ? ` (model load ${spanLabel(step.loadMs)})`
+      : '';
+  return `${STEP_NAMES[step.step]} ${spanLabel(step.ms)}${load}`;
+}
+
+export function stepLabel(step: StepTiming): string {
+  return [stepTimeLabel(step), ...(step.model ? [step.model] : [])].join(' · ');
+}
 
 /**
  * Re-exported so components can import all of their labels from one place. The

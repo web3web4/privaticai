@@ -14,9 +14,11 @@ import type {
   AssistMode,
   CaptionRecord,
   ConversationTurn,
+  HeardTurn,
   SegmentInfo,
   SessionGap,
   SpokenLanguage,
+  StepTiming,
   TashkeelEngine,
   VarietyId,
 } from '@web3web4/privatic-core/types';
@@ -85,6 +87,30 @@ export const MAX_SESSION_CAPTIONS = 80;
 /** Announced holes in the transcript, newest last. */
 const MAX_SESSION_GAPS = 20;
 
+/** A callback for when the voice starts, told how long that took. */
+function whenVoiced(add: (ms: number) => void): () => void {
+  const asked = performance.now();
+  return () => add(Math.round(performance.now() - asked));
+}
+
+/** `output` with the time its voice took to start counted in. */
+function voiced<
+  T extends {
+    latencyMs: number;
+    steps: StepTiming[];
+    postTranscriptionMs?: number;
+  },
+>(output: T, ms: number): T {
+  return {
+    ...output,
+    latencyMs: output.latencyMs + ms,
+    ...(output.postTranscriptionMs === undefined
+      ? {}
+      : { postTranscriptionMs: output.postTranscriptionMs + ms }),
+    steps: [...output.steps, { step: 'speech-start', ms }],
+  };
+}
+
 export function useHud() {
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<StateDto | null>(null);
@@ -112,6 +138,8 @@ export function useHud() {
    * show what was last said, and so a tab opened after the press is not empty.
    */
   const [lastTurn, setLastTurn] = useState<ConversationTurn | null>(null);
+  /** The words of the exchange being answered, until it arrives. */
+  const [heard, setHeard] = useState<HeardTurn | null>(null);
   /**
    * Captions of the continuous session this tab has seen, oldest first.
    *
@@ -252,6 +280,7 @@ export function useHud() {
           // A page opened after the press still shows what was last said. A turn
           // this tab has already heard is the newer of the two.
           setLastTurn((prev) => prev ?? event.state.lastTurn);
+          setHeard(null);
           // Same for the room: a tab opened in the middle of a talk shows the
           // sentence the room is on instead of a blank panel. Captions this tab
           // has already heard are newer than anything in a snapshot.
@@ -288,6 +317,9 @@ export function useHud() {
             event.caption.priority,
             speechRef.current,
             languageRef.current,
+            whenVoiced((ms) =>
+              setCaption((c) => (c === event.caption ? voiced(c, ms) : c)),
+            ),
           );
           break;
         case 'frame':
@@ -326,14 +358,30 @@ export function useHud() {
           if (event.level === 'error' || event.level === 'warn')
             notice(event.text);
           break;
-        case 'turn':
+        case 'turn': {
           // The sentences of an exchange arrive here and nowhere else, so a second
           // tab hears them at the same moment as the page that pressed. A turn the
           // engine refused carries nothing to speak.
-          setLastTurn(event.turn);
-          for (const line of turnSpeech(event.turn, speakTheirsRef.current)) {
-            speak(line.text, 'normal', speechRef.current, line.language);
-          }
+          const { turn } = event;
+          setHeard(null);
+          setLastTurn(turn);
+          turnSpeech(turn, speakTheirsRef.current).forEach((line, index) => {
+            speak(
+              line.text,
+              'normal',
+              speechRef.current,
+              line.language,
+              index === 0
+                ? whenVoiced((ms) =>
+                    setLastTurn((t) => (t === turn ? voiced(t, ms) : t)),
+                  )
+                : undefined,
+            );
+          });
+          break;
+        }
+        case 'heard':
+          setHeard(event.heard);
           break;
         case 'sessionCaption':
           // One caption of one segment in one channel. Two channels of the same
@@ -357,7 +405,19 @@ export function useHud() {
               varietiesRef.current,
             );
             if (line) {
-              speak(line.text, 'normal', speechRef.current, line.language);
+              speak(
+                line.text,
+                'normal',
+                speechRef.current,
+                line.language,
+                whenVoiced((ms) =>
+                  setSessionCaptions((rows) =>
+                    rows.map((row) =>
+                      row === event.caption ? voiced(row, ms) : row,
+                    ),
+                  ),
+                ),
+              );
             }
           }
           break;
@@ -985,6 +1045,7 @@ export function useHud() {
     setHistoryLimit,
     /** The conversation: the last exchange, and everything the page can change. */
     lastTurn,
+    heard,
     /** The microphone, and whether this page may open one now. See `use-talk.ts`. */
     mic,
     canListen,

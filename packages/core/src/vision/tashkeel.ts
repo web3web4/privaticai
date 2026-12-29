@@ -26,6 +26,7 @@
 
 import { createLogger } from '../logger.js';
 import type { TashkeelEngine } from '../types.js';
+import type { StepMeter } from '../timing.js';
 import { vowelLocally } from './ichkilTashkeel.js';
 import type { OllamaTextClient } from './ollama.js';
 import { writeArabic } from './prompts.js';
@@ -125,18 +126,26 @@ export async function addTashkeel(
   model: string,
   timeoutMs: number = TASHKEEL_TIMEOUT_MS,
   engine: TashkeelEngine = TASHKEEL_ENGINE,
+  meter?: StepMeter,
 ): Promise<string> {
   const text = caption.trim();
   if (!text || !needsTashkeel(text)) return caption;
-  const withModel = (): Promise<string | null> =>
-    vowelWithModel(text, textModel, model, timeoutMs);
-  const withLocal = (): Promise<string | null> => vowelLocally(text);
+  const client = meter ? meter.client(textModel) : textModel;
+  const withModel = {
+    name: model,
+    run: () => vowelWithModel(text, client, model, timeoutMs),
+  };
+  const withLocal = { name: 'ichkil', run: () => vowelLocally(text) };
   const attempts =
     engine === 'ichkil' ? [withLocal, withModel] : [withModel, withLocal];
   for (const attempt of attempts) {
-    const voweled = await attempt();
-    if (voweled) return voweled;
+    const voweled = await attempt.run();
+    if (voweled) {
+      meter?.asked(attempt.name);
+      return voweled;
+    }
   }
+  meter?.asked();
   return caption;
 }
 

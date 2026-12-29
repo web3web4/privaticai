@@ -11,6 +11,7 @@ import type {
   CaptionRecord,
   ConversationTurn,
   DiscardedInfo,
+  HeardTurn,
   LanguageOption,
   LoadedModel,
   ModelInfo,
@@ -19,6 +20,7 @@ import type {
   SessionChannel,
   SessionGap,
   SpokenLanguage,
+  StepTiming,
   TashkeelEngine,
   VarietyId,
 } from '@web3web4/privatic-core/types';
@@ -59,6 +61,7 @@ export interface CaptionDto {
   capturedAt: number;
   spokenAt: number;
   latencyMs: number;
+  steps: StepTiming[];
   model: string;
   priority: Priority;
 }
@@ -442,6 +445,7 @@ export interface HistoryDetailDto extends HistoryEntryDto {
   system: string;
   /** User prompt handed to the model, verbatim. */
   prompt: string;
+  steps: StepTiming[];
 }
 
 /** A page of stored analyses, newest first. */
@@ -574,6 +578,11 @@ export type ServerEvent =
    * the reason in `outcome`; a press that heard no words arrives as `silent`.
    */
   | { type: 'turn'; turn: ConversationTurn }
+  /**
+   * The words of the turn being answered, shown until it arrives. `null` means
+   * no turn is coming. Never spoken.
+   */
+  | { type: 'heard'; heard: HeardTurn | null }
   /**
    * One caption of the continuous session: one segment of the room, in one
    * channel. The channel is named on the caption, so a listener who follows one

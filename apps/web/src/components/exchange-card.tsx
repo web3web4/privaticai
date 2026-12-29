@@ -9,15 +9,21 @@
  * An exchange that produced nothing says so plainly. An empty box would read as a
  * sentence nobody spoke, which is the one thing this page must never suggest.
  */
-import type { ConversationTurn } from '@web3web4/privatic-core/types';
+import type {
+  ConversationTurn,
+  HeardTurn,
+} from '@web3web4/privatic-core/types';
 import {
+  audioLabel,
   clockTime,
   lineOrder,
+  rowTextTag,
   speakerLabel,
   turnLines,
   turnOutcomeLabel,
   type LanguageDirections,
 } from './labels';
+import { StepTimes } from './step-times';
 import { Pill } from './ui';
 
 export function ExchangeCard({
@@ -54,7 +60,10 @@ export function ExchangeCard({
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-micro text-muted">
         <span>
           {speakerLabel(turn.heard, myLanguage)} ·{' '}
-          {turn.via === 'voice' ? 'spoken' : 'typed'} · {clockTime(turn.saidAt)}
+          {turn.via === 'voice' ? 'spoken' : 'typed'}
+          {turn.audioMs !== undefined
+            ? ` · ${audioLabel(turn.audioMs)}`
+            : ''} · {clockTime(turn.readyAt ?? turn.saidAt)}
         </span>
         <Pill tone={turn.speak ? 'ok' : 'warn'}>
           {turnOutcomeLabel(turn.outcome)}
@@ -84,11 +93,38 @@ export function ExchangeCard({
         </ol>
       )}
 
-      <p className="mt-2 mb-0 text-micro text-muted">
-        {turn.latencyMs < 100
-          ? 'under 0.1 s'
-          : `${(turn.latencyMs / 1000).toFixed(1)} s`}{' '}
-        · {turn.transcribeModel} → {turn.translateModel}
+      <div className="mt-2 mb-0 text-micro text-muted">
+        {turn.transcribeModel} → {turn.translateModel} ·{' '}
+        <StepTimes
+          latencyMs={turn.latencyMs}
+          steps={turn.steps}
+        />
+      </div>
+    </article>
+  );
+}
+
+/** The words of the turn being answered, until the turn itself arrives. */
+export function HeardCard({
+  heard,
+  directions,
+  myLanguage,
+}: {
+  heard: HeardTurn;
+  directions: LanguageDirections;
+  myLanguage?: string;
+}) {
+  return (
+    <article className="rounded-card border border-dashed border-line bg-bg p-4">
+      <div className="mb-2 text-micro text-muted">
+        {speakerLabel(heard.heard, myLanguage)} · {clockTime(heard.saidAt)} ·
+        translating…
+      </div>
+      <p
+        className="m-0 text-lead"
+        {...rowTextTag(heard.heard, directions)}
+      >
+        {heard.text}
       </p>
     </article>
   );

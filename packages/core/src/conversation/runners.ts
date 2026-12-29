@@ -24,6 +24,7 @@ import { detectLanguage } from './language.js';
 import { checkTranslation, translateSystem } from './translate.js';
 import type { ConversationSettings, TurnInput } from './index.js';
 import type { CheckRule, TranslateStage } from './stages.js';
+import type { StepMeter } from '../timing.js';
 
 /** The turn as it is being built. Stages fill it in as the run goes along. */
 export interface TurnState {
@@ -84,6 +85,8 @@ export interface StageCall {
   text: OllamaTextClient | null;
   input: TurnInput;
   turn: TurnState;
+  /** The stopwatch of this stage. `text` already reports to it. */
+  meter: StepMeter;
 }
 
 export type StageRunner = (
@@ -133,7 +136,7 @@ function writer(call: StageCall): OllamaTextClient | null {
  * its row explains why.
  */
 export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
-  async hear({ speech, input, turn }) {
+  async hear({ speech, input, turn, meter }) {
     if (input.text !== undefined) {
       turn.raw = input.text;
       return { kind: 'ok' };
@@ -155,6 +158,7 @@ export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
       // The audio client keeps the timeout it was built with — `transcribe()`
       // has no per-call budget, and a client the host owns is not rewritten in
       // the middle of a turn.
+      meter.asked(speech.model);
       turn.raw = await speech.transcribe(input.audio, turn.first);
       return { kind: 'ok' };
     } catch (e) {
@@ -269,6 +273,7 @@ export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
       settings.tashkeelModel,
       call.budgetMs,
       settings.tashkeelEngine,
+      call.meter,
     );
     return { kind: 'ok' };
   },

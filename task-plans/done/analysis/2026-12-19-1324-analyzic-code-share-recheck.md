@@ -121,7 +121,7 @@ think of it.
 ### 4. The upload hook is worth reading later, and it cannot be lifted
 
 `shared-platform/src/hooks/useImageUpload.ts` (256 lines) stays the right thing to read when phase
-6 of `task-plans/doing/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md` starts,
+6 of `task-plans/todo/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md` starts,
 and "do not copy it now" holds. Add the reasons the old pass did not check:
 
 - Its size caps (10 MB / 50 MB) are browser-only, which the server-side-caps rule here already

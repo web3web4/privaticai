@@ -35,6 +35,7 @@ function turn(over: Partial<ConversationTurn> = {}): ConversationTurn {
     heard: 'ar',
     answer: 'en',
     latencyMs: 940,
+    steps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     speak: true,
@@ -89,6 +90,29 @@ describe('POST /api/talk', () => {
     expect(Buffer.isBuffer(sent.audio)).toBe(true);
     expect([...(sent.audio ?? [])]).toEqual([1, 2, 3, 4]);
     expect(sent.text).toBeUndefined();
+  });
+
+  it('counts the silence and the upload of a recording as waits', async () => {
+    const form = new FormData();
+    form.append('audio', new Blob([new Uint8Array([1])]), 'take.webm');
+    form.append('waitedMs', '700');
+    await POST(new Request(`${HERE}/api/talk`, { method: 'POST', body: form }));
+    const [sent] = session.talkTurn.mock.calls[0] as [
+      { waits?: { step: string; ms: number }[] },
+    ];
+    expect(sent.waits?.map((w) => w.step)).toEqual(['end-of-speech', 'upload']);
+    expect(sent.waits?.[0]?.ms).toBe(700);
+  });
+
+  it('refuses a wait that is not a number of milliseconds', async () => {
+    const form = new FormData();
+    form.append('text', 'Where is the door?');
+    form.append('waitedMs', 'soon');
+    const res = await POST(
+      new Request(`${HERE}/api/talk`, { method: 'POST', body: form }),
+    );
+    expect(res.status).toBe(400);
+    expect(session.talkTurn).not.toHaveBeenCalled();
   });
 
   it('refuses a request from another site before it reads the body', async () => {

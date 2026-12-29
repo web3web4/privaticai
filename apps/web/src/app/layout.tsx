@@ -28,7 +28,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    // Browser extensions add attributes to <html> before React loads. This
+    // silences the mismatch on this element only, not on anything inside it.
+    <html
+      lang="en"
+      suppressHydrationWarning
+    >
       <body>{children}</body>
     </html>
   );

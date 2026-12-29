@@ -36,6 +36,7 @@ function record(over: Partial<AnalysisRecord> = {}): AnalysisRecord {
     frameSeq: 1,
     capturedAt: 1_700_000_000_000,
     latencyMs: 421,
+    steps: [],
     text: 'A mug sits on the desk',
     error: '',
     spokenAt: 1_700_000_000_500,

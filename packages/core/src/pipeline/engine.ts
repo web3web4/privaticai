@@ -38,8 +38,10 @@ import type {
   FrameSource,
   Priority,
   SpokenLanguage,
+  StepTiming,
   TashkeelEngine,
 } from '../types.js';
+import { stepMeter } from '../timing.js';
 
 const log = createLogger('engine');
 
@@ -438,6 +440,8 @@ export class Engine extends EventEmitter {
       this.opts.question ?? '',
       this.currentLanguage,
     );
+    const steps: StepTiming[] = [];
+    const look = stepMeter('look');
     const record = (
       outcome: AnalysisRecord['outcome'],
       over: Partial<AnalysisRecord> = {},
@@ -454,6 +458,7 @@ export class Engine extends EventEmitter {
         frameSeq: frame.seq,
         capturedAt: frame.capturedAt,
         latencyMs: Date.now() - started,
+        steps,
         text: '',
         error: '',
         spokenAt: 0,
@@ -463,11 +468,15 @@ export class Engine extends EventEmitter {
     };
     let raw: string;
     try {
-      ({ text: raw } = await this.vision.describe({
-        system,
-        prompt,
-        jpeg: frame.jpeg,
-      }));
+      look.asked(this.vision.model);
+      ({ text: raw } = await this.vision
+        .describe({
+          system,
+          prompt,
+          jpeg: frame.jpeg,
+          onLoad: look.loaded,
+        })
+        .finally(() => look.into(steps)));
     } catch (err) {
       const e = err as Error;
       // A model that cannot accept images is a configuration mistake, not a
@@ -519,6 +528,7 @@ export class Engine extends EventEmitter {
             prompt,
             raw: plain,
             firstMs: visionMs,
+            steps,
           })
         : plain;
     // The reject floor is checked again rather than trusted from the repair: an
@@ -550,7 +560,7 @@ export class Engine extends EventEmitter {
     }
     // The marks are added to a sentence that is already worth speaking: they
     // cost a second model call, and "nothing to report" needs no good diction.
-    const text = await this.markArabic(answer, spec.priority);
+    const text = await this.markArabic(answer, spec.priority, steps);
     const latencyMs = Date.now() - started;
     // Hazard wording legitimately changes as an obstacle moves, so hazards
     // are dropped only on an exact repeat; other modes may be reworded loops.
@@ -570,6 +580,7 @@ export class Engine extends EventEmitter {
       capturedAt: frame.capturedAt,
       spokenAt,
       latencyMs,
+      steps,
       model: this.vision.model,
       mode,
       priority: spec.priority,
@@ -597,8 +608,9 @@ export class Engine extends EventEmitter {
     prompt: string;
     raw: string;
     firstMs: number;
+    steps: StepTiming[];
   }): Promise<string> {
-    const { frame, mode, system, prompt, raw, firstMs } = opts;
+    const { frame, mode, system, prompt, raw, firstMs, steps } = opts;
     const spec = MODES[mode];
     const started = Date.now();
     let spoken: string | null = null;
@@ -607,12 +619,17 @@ export class Engine extends EventEmitter {
       // Best-effort on purpose: a retry that fails or comes back contaminated has
       // lost nothing the first answer had either, so it must not reach the error
       // path, and a late one is treated the same way as a missing one.
+      const repair = stepMeter('repair');
       try {
-        const again = await this.vision.describe({
-          system,
-          prompt,
-          jpeg: frame.jpeg,
-        });
+        repair.asked(this.vision.model);
+        const again = await this.vision
+          .describe({
+            system,
+            prompt,
+            jpeg: frame.jpeg,
+            onLoad: repair.loaded,
+          })
+          .finally(() => repair.into(steps));
         const clean = normalize(again.text, this.currentLanguage);
         if (clean && !isScriptContaminated(clean, this.currentLanguage, mode)) {
           spoken = clean;
@@ -655,17 +672,25 @@ export class Engine extends EventEmitter {
    * warning is worth more a second early than a second better spoken.
    * `addTashkeel` skips the call itself when no word is left unmarked.
    */
-  private async markArabic(text: string, priority: Priority): Promise<string> {
+  private async markArabic(
+    text: string,
+    priority: Priority,
+    steps: StepTiming[],
+  ): Promise<string> {
     if (this.opts.tashkeel === false) return text;
     if (this.currentLanguage !== 'ar') return text;
     if (priority === 'high') return text;
-    return addTashkeel(
+    const vowelling = stepMeter('vowelling');
+    const marked = await addTashkeel(
       text,
       this.vision,
       this.opts.tashkeelModel ?? TASHKEEL_MODEL,
       undefined,
       this.opts.tashkeelEngine ?? TASHKEEL_ENGINE,
+      vowelling,
     );
+    vowelling.into(steps);
+    return marked;
   }
 
   /** Best-effort archival copy; awaited off the hot path on purpose. */

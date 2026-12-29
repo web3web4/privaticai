@@ -41,6 +41,7 @@
  */
 
 import { TASHKEEL_TIMEOUT_MS } from '../vision/tashkeel.js';
+import type { PipelineStep } from '../types.js';
 import type { ConversationSettings } from './index.js';
 
 /** One step of a spoken turn. The order is the order they run. */
@@ -121,6 +122,8 @@ export interface TranslateStageSpec {
   secondEngine: boolean;
   /** The stage the host is told about when this one fails. */
   raises: 'transcribe' | 'translate';
+  /** The name its time is listed under, or `null` for a stage that asks nothing. */
+  timed: PipelineStep | null;
 }
 
 /**
@@ -144,6 +147,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'fail',
     secondEngine: false,
     raises: 'transcribe',
+    timed: 'hear',
   },
   'quiet-test': {
     label: 'Check that anyone spoke',
@@ -154,6 +158,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'silence',
     secondEngine: false,
     raises: 'transcribe',
+    timed: null,
   },
   language: {
     label: 'Work out which language was spoken',
@@ -171,6 +176,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'fail',
     secondEngine: false,
     raises: 'translate',
+    timed: 'language',
   },
   clean: {
     label: 'Clean the words for a voice',
@@ -180,6 +186,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'silence',
     secondEngine: false,
     raises: 'translate',
+    timed: null,
   },
   answer: {
     label: 'Answer in the other language',
@@ -190,6 +197,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'fail',
     secondEngine: false,
     raises: 'translate',
+    timed: 'answer',
   },
   check: {
     label: 'Check the answer is safe to speak',
@@ -201,6 +209,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'unsaid',
     secondEngine: false,
     raises: 'translate',
+    timed: null,
   },
   vowelling: {
     label: 'Put the vowel marks on the answer',
@@ -213,6 +222,7 @@ export const TRANSLATE_STAGES: Record<TranslateStage, TranslateStageSpec> = {
     fallback: 'source',
     secondEngine: true,
     raises: 'translate',
+    timed: 'vowelling',
   },
 };
 

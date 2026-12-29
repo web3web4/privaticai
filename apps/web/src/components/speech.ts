@@ -123,12 +123,14 @@ export function speak(
   priority: Priority,
   settings: SpeechSettings,
   language: SpokenLanguage,
+  onStart?: () => void,
 ): void {
   if (!settings.speak || !speechSupported() || !text.trim()) return;
   const synth = window.speechSynthesis;
   if (priority === 'high') synth.cancel();
 
   const utterance = new SpeechSynthesisUtterance(text);
+  if (onStart) utterance.onstart = onStart;
   utterance.rate = settings.rate;
   utterance.pitch = settings.pitch;
   const voice = resolveVoice(

@@ -41,6 +41,7 @@ describe('cutting a stream into utterances', () => {
     expect(segment?.startedAt).toBe(at);
     // 1.2 s of speech plus the 0.7 s of silence that closed it.
     expect(segment?.samples).toBeCloseTo(1900 * SPM, -2);
+    expect(segment?.quietMs).toBeCloseTo(700, -2);
     expect(result.received).toBe((1200 + 900) * SPM);
     expect(segmenter.speaking).toBe(false);
   });

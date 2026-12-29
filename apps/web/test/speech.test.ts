@@ -431,6 +431,7 @@ describe('what an exchange says out loud', () => {
     heard: 'ar',
     answer: 'en',
     latencyMs: 900,
+    steps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     speak: true,
@@ -505,6 +506,7 @@ const caption: CaptionRecord = {
   rewritten: true,
   outcome: 'ok',
   latencyMs: 900,
+  steps: [],
   transcribeModel: 'a',
   translateModel: 'b',
 };

@@ -21,7 +21,9 @@ import type {
   CaptionOutcome,
   CaptionRecord,
   ConversationTurn,
+  PipelineStep,
   SpokenLanguage,
+  StepTiming,
   TurnOutcome,
 } from '@web3web4/privatic-core/types';
 
@@ -74,6 +76,7 @@ export interface HistoryEntry {
 export interface HistoryDetail extends HistoryEntry {
   system: string;
   prompt: string;
+  steps: StepTiming[];
 }
 
 /** Filter for {@link HistoryStore.list}. */
@@ -219,7 +222,9 @@ export function defaultHistoryPath(): string {
  *
  * `user_version` is the revision the file is on: 1 is the frame table, 2 adds
  * the conversation turns, 3 adds the session captions, 4 adds two columns to
- * them, which `addCaptionColumns` puts into an older file.
+ * them, 5 adds the step times to all three, and the audio length and ready time
+ * to turns and captions. `addMissingColumns` puts the later columns into an
+ * older file.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS records (
@@ -238,7 +243,8 @@ CREATE TABLE IF NOT EXISTS records (
   error         TEXT    NOT NULL,
   latency_ms    INTEGER NOT NULL,
   image         BLOB,
-  display       BLOB
+  display       BLOB,
+  steps         TEXT
 );
 CREATE INDEX IF NOT EXISTS records_captured_at ON records (captured_at DESC);
 CREATE INDEX IF NOT EXISTS records_mode ON records (mode);
@@ -256,7 +262,10 @@ CREATE TABLE IF NOT EXISTS turns (
   translate_model  TEXT    NOT NULL DEFAULT '',
   speak            INTEGER NOT NULL DEFAULT 1,
   outcome          TEXT    NOT NULL,
-  via              TEXT    NOT NULL DEFAULT 'voice'
+  via              TEXT    NOT NULL DEFAULT 'voice',
+  steps            TEXT,
+  audio_ms         INTEGER,
+  ready_at         INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_turns_time ON turns (said_at DESC);
 CREATE TABLE IF NOT EXISTS captions (
@@ -276,11 +285,15 @@ CREATE TABLE IF NOT EXISTS captions (
   transcribe_model TEXT    NOT NULL DEFAULT '',
   translate_model  TEXT    NOT NULL DEFAULT '',
   untranslated     TEXT,
-  warning          TEXT
+  warning          TEXT,
+  steps            TEXT,
+  audio_ms         INTEGER,
+  ready_at         INTEGER,
+  post_transcription_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_captions_time ON captions (said_at DESC);
 CREATE INDEX IF NOT EXISTS idx_captions_channel ON captions (channel);
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 `;
 
 /**
@@ -314,24 +327,81 @@ async function openDatabase(
     const db = new mod.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec(SCHEMA);
-    addCaptionColumns(db);
+    addMissingColumns(db);
     return db;
   } catch (err) {
     return { reason: `could not open ${(err as Error).message}` };
   }
 }
 
-/** A `captions` table made by revision 3 lacks these two. */
-function addCaptionColumns(db: SqliteDatabase): void {
-  const held = new Set(
-    db
-      .prepare('PRAGMA table_info(captions)')
-      .all()
-      .map((row) => row.name),
+/** Columns a table made by an earlier revision lacks. All are nullable. */
+const LATER_COLUMNS = {
+  records: ['steps TEXT'],
+  turns: ['steps TEXT', 'audio_ms INTEGER', 'ready_at INTEGER'],
+  captions: [
+    'untranslated TEXT',
+    'warning TEXT',
+    'steps TEXT',
+    'audio_ms INTEGER',
+    'ready_at INTEGER',
+    'post_transcription_ms INTEGER',
+  ],
+};
+
+function addMissingColumns(db: SqliteDatabase): void {
+  for (const [table, columns] of Object.entries(LATER_COLUMNS)) {
+    const held = new Set(
+      db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((row) => row.name),
+    );
+    for (const column of columns) {
+      if (!held.has(column.split(' ')[0]))
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+    }
+  }
+}
+
+/** Every step name, checked against the type so a new one cannot be forgotten. */
+const PIPELINE_STEPS: Record<PipelineStep, true> = {
+  'end-of-speech': true,
+  upload: true,
+  decode: true,
+  queue: true,
+  look: true,
+  repair: true,
+  hear: true,
+  language: true,
+  rewrite: true,
+  answer: true,
+  vowelling: true,
+  'speech-start': true,
+};
+
+function isStepTiming(value: unknown): value is StepTiming {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'step' in value &&
+    typeof value.step === 'string' &&
+    Object.hasOwn(PIPELINE_STEPS, value.step) &&
+    'ms' in value &&
+    typeof value.ms === 'number' &&
+    (!('loadMs' in value) || typeof value.loadMs === 'number') &&
+    (!('model' in value) || typeof value.model === 'string')
   );
-  for (const column of ['untranslated', 'warning']) {
-    if (!held.has(column))
-      db.exec(`ALTER TABLE captions ADD COLUMN ${column} TEXT`);
+}
+
+/** A row without step times, or with a value that is not a list of them, has none. */
+function steps(row: Record<string, unknown>): StepTiming[] {
+  const v = row['steps'];
+  if (typeof v !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(v);
+    return Array.isArray(parsed) ? parsed.filter(isStepTiming) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -357,6 +427,17 @@ function blob(row: Record<string, unknown>, key: string): Buffer | null {
 function textOrNull(row: Record<string, unknown>, key: string): string | null {
   const v = row[key];
   return typeof v === 'string' ? v : null;
+}
+
+/** The audio length and ready time, absent where the row has none. */
+function audioAndReady(row: Record<string, unknown>): {
+  audioMs?: number;
+  readyAt?: number;
+} {
+  return {
+    ...(row['audio_ms'] == null ? {} : { audioMs: num(row, 'audio_ms') }),
+    ...(row['ready_at'] == null ? {} : { readyAt: num(row, 'ready_at') }),
+  };
 }
 
 const LIST_COLUMNS = `id, captured_at, spoken_at, source, mode, question, model, language,
@@ -408,10 +489,11 @@ function toEntry(row: Record<string, unknown>): HistoryEntry {
 }
 
 const TURN_COLUMNS = `seq, said_at, speaker, text, translation, heard, answer, latency_ms,
-  transcribe_model, translate_model, speak, outcome, via`;
+  transcribe_model, translate_model, speak, outcome, via, steps, audio_ms, ready_at`;
 
 const CAPTION_COLUMNS = `seq, said_at, segment, channel, variety, room_variety, source, text,
-  rewritten, outcome, rule, latency_ms, transcribe_model, translate_model, untranslated, warning`;
+  rewritten, outcome, rule, latency_ms, transcribe_model, translate_model, untranslated, warning,
+  steps, audio_ms, ready_at, post_transcription_ms`;
 
 /**
  * Shared WHERE builder for the rows and the total of `listCaptions`. `limit` and
@@ -463,6 +545,11 @@ function toCaption(row: Record<string, unknown>): CaptionRecord {
     ...(untranslated === null ? {} : { untranslated }),
     ...(warning === null ? {} : { warning }),
     latencyMs: num(row, 'latency_ms'),
+    ...(row['post_transcription_ms'] == null
+      ? {}
+      : { postTranscriptionMs: num(row, 'post_transcription_ms') }),
+    steps: steps(row),
+    ...audioAndReady(row),
     transcribeModel: str(row, 'transcribe_model'),
     translateModel: str(row, 'translate_model'),
   };
@@ -503,6 +590,8 @@ function toTurn(row: Record<string, unknown>): ConversationTurn {
     heard: str(row, 'heard') as SpokenLanguage,
     answer: str(row, 'answer') as SpokenLanguage,
     latencyMs: num(row, 'latency_ms'),
+    steps: steps(row),
+    ...audioAndReady(row),
     transcribeModel: str(row, 'transcribe_model'),
     translateModel: str(row, 'translate_model'),
     speak: num(row, 'speak') !== 0,
@@ -610,8 +699,8 @@ class SqliteHistory implements HistoryStore {
       this.db
         .prepare(
           `INSERT INTO records (captured_at, spoken_at, source, mode, question, model, language,
-             system_prompt, prompt, outcome, text, error, latency_ms, image, display)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             system_prompt, prompt, outcome, text, error, latency_ms, image, display, steps)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           record.capturedAt,
@@ -629,6 +718,7 @@ class SqliteHistory implements HistoryStore {
           record.latencyMs,
           image,
           display,
+          JSON.stringify(record.steps),
         );
       this.db
         .prepare(
@@ -661,7 +751,7 @@ class SqliteHistory implements HistoryStore {
     const row = await this.serial(() =>
       this.db
         .prepare(
-          `SELECT ${LIST_COLUMNS}, system_prompt, prompt FROM records WHERE id = ?`,
+          `SELECT ${LIST_COLUMNS}, system_prompt, prompt, steps FROM records WHERE id = ?`,
         )
         .get(id),
     );
@@ -670,6 +760,7 @@ class SqliteHistory implements HistoryStore {
       ...toEntry(row),
       system: str(row, 'system_prompt'),
       prompt: str(row, 'prompt'),
+      steps: steps(row),
     };
   }
 
@@ -716,8 +807,8 @@ class SqliteHistory implements HistoryStore {
       this.db
         .prepare(
           `INSERT INTO turns (seq, said_at, speaker, text, translation, heard, answer, latency_ms,
-             transcribe_model, translate_model, speak, outcome, via)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             transcribe_model, translate_model, speak, outcome, via, steps, audio_ms, ready_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           turn.seq,
@@ -733,6 +824,9 @@ class SqliteHistory implements HistoryStore {
           turn.speak ? 1 : 0,
           turn.outcome,
           turn.via,
+          JSON.stringify(turn.steps),
+          turn.audioMs ?? null,
+          turn.readyAt ?? null,
         );
       // Trimmed here, on every insert, and never once per session: a host can
       // lose its timer or die mid-conversation, and a cap only a running timer
@@ -782,8 +876,8 @@ class SqliteHistory implements HistoryStore {
         .prepare(
           `INSERT INTO captions (seq, said_at, segment, channel, variety, room_variety, source, text,
              rewritten, outcome, rule, latency_ms, transcribe_model, translate_model,
-             untranslated, warning)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             untranslated, warning, steps, audio_ms, ready_at, post_transcription_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           caption.seq,
@@ -802,6 +896,10 @@ class SqliteHistory implements HistoryStore {
           caption.translateModel,
           caption.untranslated ?? null,
           caption.warning ?? null,
+          JSON.stringify(caption.steps),
+          caption.audioMs ?? null,
+          caption.readyAt ?? null,
+          caption.postTranscriptionMs ?? null,
         );
       this.db
         .prepare(

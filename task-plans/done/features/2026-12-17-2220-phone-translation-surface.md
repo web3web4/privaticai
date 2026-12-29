@@ -65,7 +65,7 @@ fixed by this artifact:
 
 - `getUserMedia` exists only in a secure context, so `http://<lan-ip>:3000` has no
   microphone even when the page loads. Recorded in
-  `../../doing/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md`,
+  `../../todo/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md`,
   rationale 12 and Phase 6.
 - the host binds `127.0.0.1` and has no auth (D25), so a phone cannot reach the page at
   all. Lifting that is that artifact's Phase 3 and Phase 4, not this task's.
@@ -193,7 +193,7 @@ installed voice on this machine. That is the first `[P0]` item of `../scratch.md
 before building the second half of this page.
 
 **Depends on:** nothing, to be built and verified at loopback. The phone arrives with Phase
-4 of `../../doing/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md`.
+4 of `../../todo/analysis/2026-12-07-1012-deploy-online-bring-your-own-local-ai.md`.
 
 ---
 

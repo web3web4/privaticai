@@ -130,6 +130,8 @@ export interface OllamaTextClient {
     model: string;
     timeoutMs: number;
     numPredict?: number;
+    /** Told how long the model took to load, when the server says. */
+    onLoad?: (ms: number) => void;
   }): Promise<string>;
 }
 
@@ -149,6 +151,15 @@ interface GenerateResponse {
   response?: string;
   thinking?: string;
   done_reason?: string;
+  /** Nanoseconds. */
+  load_duration?: number;
+}
+
+function reportLoad(
+  data: GenerateResponse,
+  onLoad: ((ms: number) => void) | undefined,
+): void {
+  if (data?.load_duration) onLoad?.(data.load_duration / 1_000_000);
 }
 
 export class OllamaVision implements OllamaTextClient {
@@ -262,6 +273,7 @@ export class OllamaVision implements OllamaTextClient {
     prompt: string;
     jpeg: Buffer;
     maxTokens?: number;
+    onLoad?: (ms: number) => void;
   }): Promise<{ text: string; latencyMs: number }> {
     const t0 = Date.now();
     const deadline = t0 + this.cfg.timeoutMs;
@@ -282,6 +294,7 @@ export class OllamaVision implements OllamaTextClient {
           numPredict,
           reserve,
           deadline,
+          opts.onLoad,
         );
         return { text, latencyMs: Date.now() - t0 };
       } catch (e) {
@@ -325,6 +338,7 @@ export class OllamaVision implements OllamaTextClient {
      * {@link TruncatedAnswerError}. A caller that names a cap gets what fitted.
      */
     numPredict?: number;
+    onLoad?: (ms: number) => void;
   }): Promise<string> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), Math.max(0, opts.timeoutMs));
@@ -354,6 +368,7 @@ export class OllamaVision implements OllamaTextClient {
       });
       if (!res.ok) throw await httpError(res);
       const data = (await res.json()) as GenerateResponse;
+      reportLoad(data, opts.onLoad);
       if (opts.numPredict === undefined && data?.done_reason === 'length')
         throw new TruncatedAnswerError('the answer was cut off before its end');
       // Never return chain-of-thought, same rule as the vision path.
@@ -382,6 +397,7 @@ export class OllamaVision implements OllamaTextClient {
     numPredict: number,
     reserve: number,
     deadlineAt: number,
+    onLoad?: (ms: number) => void,
   ): Promise<string> {
     const budget = this.cfg.thinkingBudget ?? 0;
     const ctrl = new AbortController();
@@ -415,6 +431,7 @@ export class OllamaVision implements OllamaTextClient {
       });
       if (!res.ok) throw await httpError(res);
       const data = (await res.json()) as GenerateResponse;
+      reportLoad(data, onLoad);
       const answer = (data?.response ?? '').trim();
       const thought = (data?.thinking ?? '').trim();
       if (answer) {

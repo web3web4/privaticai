@@ -139,7 +139,10 @@ export interface PullProgress {
  * name the languages, and the two are never the same on a turn that worked.
  */
 export interface ConversationTurn {
-  /** Monotonic sequence number for this conversation, so a host can sort and de-duplicate. */
+  /**
+   * Increasing, and not reused by a later conversation or process, so a record
+   * can key on it and a host can sort and de-duplicate.
+   */
   seq: number;
   /** When the input was finished (ms since epoch). */
   saidAt: number;
@@ -153,8 +156,19 @@ export interface ConversationTurn {
   heard: SpokenLanguage;
   /** The language the answer is in. */
   answer: SpokenLanguage;
-  /** Milliseconds from the end of the input to the finished answer. */
+  /**
+   * Milliseconds from the end of the sentence to the finished answer: the host's
+   * waits before the turn, and the turn itself.
+   */
   latencyMs: number;
+  steps: StepTiming[];
+  /**
+   * The length of the audio a person said: the slice of the room, or one press.
+   * Absent for typed words.
+   */
+  audioMs?: number;
+  /** When the answer was ready, which is when a page could show it. */
+  readyAt?: number;
   /** The model that read the audio, and the one that rewrote the sentence. */
   transcribeModel: string;
   translateModel: string;
@@ -213,8 +227,15 @@ export interface CaptionRecord {
   untranslated?: string;
   /** Something a reader should doubt, such as a number missing from the caption. */
   warning?: string;
-  /** Milliseconds from the segment being picked up to this caption. */
+  /** Milliseconds from the speaker's pause that ended the segment to this caption. */
   latencyMs: number;
+  /** For a dialect room's Standard Arabic form, time since transcription finished. */
+  postTranscriptionMs?: number;
+  steps: StepTiming[];
+  /** Length of the slice of audio the caption was made from. */
+  audioMs?: number;
+  /** When the caption was ready, which is when a page could show it. */
+  readyAt?: number;
   transcribeModel: string;
   translateModel: string;
 }
@@ -318,8 +339,55 @@ export type TurnOutcome =
   /** A model call failed: the server was gone, or the model is not installed. */
   | 'error';
 
+/**
+ * One step a person waited for, on the way to an output.
+ *
+ * `end-of-speech`, `upload`, `decode` and `speech-start` happen in a host; the
+ * others happen in core. `queue` is a segment waiting for the one before it.
+ */
+export type PipelineStep =
+  | 'end-of-speech'
+  | 'upload'
+  | 'decode'
+  | 'queue'
+  | 'look'
+  | 'repair'
+  | 'hear'
+  | 'language'
+  | 'rewrite'
+  | 'answer'
+  | 'vowelling'
+  | 'speech-start';
+
+/**
+ * How long one step of one output took. A step that did not run has no entry, and
+ * the channels of a session overlap, so entries are never a total.
+ */
+export interface StepTiming {
+  step: PipelineStep;
+  ms: number;
+  /** The part of `ms` the model server spent loading the model. */
+  loadMs?: number;
+  /** The model or engine that was asked, when the step asks one. */
+  model?: string;
+}
+
+/**
+ * What one person said, before it is answered. A host may show it at once; it is
+ * never spoken, because the {@link ConversationTurn} that follows decides that.
+ */
+export interface HeardTurn {
+  seq: number;
+  saidAt: number;
+  text: string;
+  heard: SpokenLanguage;
+  answer: SpokenLanguage;
+  via: 'voice' | 'text';
+}
+
 /** A description produced by the vision model for one frame. */
 export interface Description {
+  steps: StepTiming[];
   text: string;
   frameSeq: number;
   capturedAt: number;
@@ -414,6 +482,7 @@ export interface AnalysisRecord {
   capturedAt: number;
   /** Milliseconds the model call took, measured up to the failure. */
   latencyMs: number;
+  steps: StepTiming[];
   /** Model output after normalisation, `''` for `error`. */
   text: string;
   /** Failure message, `''` unless the outcome is `error`. */

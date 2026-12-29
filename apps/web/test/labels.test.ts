@@ -21,6 +21,8 @@ import {
   SOURCE_PENDING,
   sourceLabel,
   spokenTime,
+  stepLabel,
+  stepTimeLabel,
   turnLines,
   turnOutcomeLabel,
   varietyDirections,
@@ -100,6 +102,31 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
     ...over,
   };
 }
+
+describe('stepLabel', () => {
+  it('names the model, and its load only when a model was really loaded', () => {
+    expect(
+      stepLabel({ step: 'answer', ms: 2_600, loadMs: 900, model: 'qwen3:4b' }),
+    ).toBe('translation 2.6 s (model load 0.9 s) · qwen3:4b');
+    expect(stepLabel({ step: 'upload', ms: 12, loadMs: 40 })).toBe(
+      'upload under 0.1 s',
+    );
+  });
+
+  it('leaves the model out of the short form a summary uses', () => {
+    expect(
+      stepTimeLabel({
+        step: 'answer',
+        ms: 2_600,
+        loadMs: 900,
+        model: 'qwen3:4b',
+      }),
+    ).toBe('translation 2.6 s (model load 0.9 s)');
+    expect(stepTimeLabel({ step: 'speech-start', ms: 100 })).toBe(
+      'voice start 0.1 s',
+    );
+  });
+});
 
 describe('sourceLabel', () => {
   it('uses the live source from stats', () => {
@@ -193,6 +220,7 @@ describe('an exchange', () => {
     heard: 'ar',
     answer: 'en',
     latencyMs: 900,
+    steps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     speak: true,

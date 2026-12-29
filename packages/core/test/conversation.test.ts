@@ -403,7 +403,7 @@ describe('Conversation', () => {
     expect(turn.outcome).toBe('ok');
     expect(turn.transcribeModel).toBe('gemma4:e4b');
     expect(turn.translateModel).toBe('gemma4:e4b');
-    expect(turn.seq).toBe(1);
+    expect(turn.seq).toBeGreaterThanOrEqual(turn.saidAt);
     expect(t.silent).toEqual([]);
     expect(t.errors).toEqual([]);
     // The page has to show this exchange before the next one arrives.
@@ -488,13 +488,19 @@ describe('Conversation', () => {
     });
   });
 
-  it('numbers turns and keeps the last one', async () => {
+  it('numbers turns upward, past what an earlier conversation used', async () => {
     const t = talking({ replies: { ask: 'German', translate: 'Thank you' } });
     await t.conversation.say({ text: 'Danke' });
     await t.conversation.say({ text: 'Bitte' });
+    const later = talking({ replies: { ask: 'German', translate: 'Hello' } });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000);
+    await later.conversation.say({ text: 'Hallo' });
+    vi.mocked(Date.now).mockRestore();
 
-    expect(t.turns.map((turn) => turn.seq)).toEqual([1, 2]);
-    expect(t.conversation.lastTurn?.seq).toBe(2);
+    const [first, second] = t.turns.map((turn) => turn.seq);
+    expect(second).toBeGreaterThan(first!);
+    expect(later.turns[0]!.seq).toBeGreaterThan(second!);
+    expect(t.conversation.lastTurn?.seq).toBe(second);
   });
 
   it('retunes the conversation for the next turn', async () => {
@@ -735,10 +741,12 @@ describe('ConversationTurn', () => {
         'heard',
         'latencyMs',
         'outcome',
+        'readyAt',
         'saidAt',
         'seq',
         'speak',
         'speaker',
+        'steps',
         'text',
         'translateModel',
         'transcribeModel',
@@ -746,6 +754,41 @@ describe('ConversationTurn', () => {
         'via',
       ].sort(),
     );
+  });
+
+  it('lists only the stages that asked a model, after the waits of the host', async () => {
+    const t = talking({
+      heard: 'Merhaba',
+      replies: { ask: 'Turkish', translate: 'Hallo' },
+      settings: { languages: ['de', 'tr'] },
+    });
+    await t.conversation.say({
+      audio: Buffer.from('wav'),
+      waits: [{ step: 'end-of-speech', ms: 700 }],
+    });
+    const turn = t.turns[0]!;
+
+    expect(turn.steps.map((s) => [s.step, s.model])).toEqual([
+      ['end-of-speech', undefined],
+      ['hear', 'gemma4:e4b'],
+      ['language', 'gemma4:e4b'],
+      ['answer', 'gemma4:e4b'],
+    ]);
+    expect(turn.latencyMs).toBeGreaterThanOrEqual(700);
+  });
+
+  it('gives the heard words before it asks for the answer', async () => {
+    const t = talking({
+      replies: { translate: new Error('gone') },
+      settings: { languages: ['ar', 'de'] },
+    });
+    const heard: [string, number][] = [];
+    t.conversation.on('heard', (h) =>
+      heard.push([h.text, t.text.callsOf('translate').length]),
+    );
+    await t.conversation.say({ text: 'مرحبا' });
+    expect(heard).toEqual([['مرحبا', 0]]);
+    expect(t.turns).toEqual([]);
   });
 });
 

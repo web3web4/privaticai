@@ -29,7 +29,11 @@ export type {
   ModelInfo,
   LoadedModel,
   PullProgress,
+  PipelineStep,
+  StepTiming,
+  HeardTurn,
 } from './types.js';
+export { stepMeter, type StepMeter } from './timing.js';
 
 /* ----- host seam --------------------------------------------------------- */
 export {

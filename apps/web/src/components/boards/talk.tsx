@@ -15,9 +15,9 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import type { SpokenLanguage } from '@web3web4/privatic-core/types';
+import type { HeardTurn, SpokenLanguage } from '@web3web4/privatic-core/types';
 import { AppShell } from '../app-shell';
-import { ExchangeCard } from '../exchange-card';
+import { ExchangeCard, HeardCard } from '../exchange-card';
 import { useTranscript } from '../use-transcript';
 import { Note, Pill, Section, Switch, field } from '../ui';
 import { useHud } from '../use-hud';
@@ -230,6 +230,7 @@ export function TalkBoard() {
 
           <Transcript
             transcript={transcript}
+            heard={hud.heard}
             directions={directions}
             myLanguage={talk.my}
             onClear={() => void hud.clearTurns()}
@@ -283,11 +284,13 @@ function LanguageSelect({
 /** Everything said, newest first, with the line that says why it may be empty. */
 function Transcript({
   transcript,
+  heard,
   directions,
   myLanguage,
   onClear,
 }: {
   transcript: ReturnType<typeof useTranscript>;
+  heard: HeardTurn | null;
   directions: LanguageDirections;
   myLanguage: string;
   onClear: () => void;
@@ -312,7 +315,14 @@ function Transcript({
       }
     >
       <div className="stack gap-2">
-        {transcript.turns.length === 0 && (
+        {heard && (
+          <HeardCard
+            heard={heard}
+            directions={directions}
+            myLanguage={myLanguage}
+          />
+        )}
+        {transcript.turns.length === 0 && !heard && (
           <Note>Nothing has been said yet.</Note>
         )}
         {transcript.turns.map((turn) => (

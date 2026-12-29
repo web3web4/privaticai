@@ -8,10 +8,17 @@
  * as a sentence nobody said.
  */
 import { describe, it, expect } from 'vitest';
-import type { CaptionRecord, SessionGap } from '@web3web4/privatic-core/types';
+import type {
+  CaptionRecord,
+  SessionChannel,
+  SessionGap,
+} from '@web3web4/privatic-core/types';
 import {
   buildCaptionLines,
   captionColumns,
+  columnSteps,
+  columnTiming,
+  rowWaitQuiet,
 } from '../src/components/caption-lines.js';
 
 const ROOM_START = 1_700_000_000_000;
@@ -29,6 +36,7 @@ function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     rewritten: true,
     outcome: 'ok',
     latencyMs: 900,
+    steps: [],
     transcribeModel: 'qwen3-vl:2b-instruct',
     translateModel: 'qwen3-vl:2b-instruct',
     ...over,
@@ -138,6 +146,126 @@ describe('the caption table columns', () => {
         { id: 'tr!', mode: 'target' },
       ]).map((channel) => channel.id),
     ).toEqual(['ar', 'de!', 'tr!']);
+  });
+
+  describe('a column’s own steps', () => {
+    const source: SessionChannel = {
+      id: 'ar-eg',
+      variety: 'ar-eg',
+      mode: 'source',
+    };
+    const translation: SessionChannel = {
+      id: 'de!',
+      variety: 'de',
+      mode: 'target',
+    };
+    const standard: SessionChannel = {
+      id: 'ar!',
+      variety: 'ar',
+      mode: 'target',
+    };
+    const timed = caption({
+      channel: 'ar!',
+      variety: 'ar',
+      postTranscriptionMs: 350,
+      steps: [
+        { step: 'upload', ms: 30 },
+        { step: 'end-of-speech', ms: 700 },
+        { step: 'queue', ms: 20 },
+        { step: 'hear', ms: 900 },
+        { step: 'rewrite', ms: 300 },
+        { step: 'vowelling', ms: 50 },
+        { step: 'speech-start', ms: 100 },
+      ],
+    });
+
+    it('gives a translation only the work after the words were known', () => {
+      expect(columnSteps(timed, translation).map((step) => step.step)).toEqual([
+        'rewrite',
+        'vowelling',
+        'speech-start',
+      ]);
+      expect(columnSteps(timed, standard).map((step) => step.step)).toEqual([
+        'rewrite',
+        'vowelling',
+        'speech-start',
+      ]);
+    });
+
+    it('keeps the recording steps in the room’s own column', () => {
+      expect(columnSteps(timed, source).map((step) => step.step)).toEqual([
+        'upload',
+        'queue',
+        'hear',
+        'rewrite',
+        'vowelling',
+        'speech-start',
+      ]);
+    });
+
+    it('still hides the shared waits when no hearing step was recorded', () => {
+      const withoutHearing = {
+        ...timed,
+        steps: timed.steps.filter((step) => step.step !== 'hear'),
+      };
+      expect(
+        columnSteps(withoutHearing, translation).map((step) => step.step),
+      ).toEqual(['rewrite', 'vowelling', 'speech-start']);
+    });
+
+    it('adds up its own steps, and names the one that closed it', () => {
+      const timing = columnTiming(timed, translation);
+      // 300 + 50 + 100, not the 900 the engine stored for the whole sentence.
+      expect(timing.totalMs).toBe(450);
+      expect(timing.last?.step).toBe('speech-start');
+      // The listener's wait is the stored end-to-end number, kept beside it.
+      expect(timing.sinceStartMs).toBe(900);
+      expect(timed.steps).toHaveLength(7);
+    });
+
+    it('counts the recording steps in the room’s own total', () => {
+      // 30 + 20 + 900 + 300 + 50 + 100: its own work, without the wait for quiet.
+      expect(columnTiming(timed, source).totalMs).toBe(1_400);
+      expect(columnTiming(timed, source).sinceStartMs).toBe(900);
+    });
+
+    it('falls back to the stored post-transcription time with no steps', () => {
+      const timing = columnTiming({ ...timed, steps: [] }, standard);
+      expect(timing.steps).toEqual([]);
+      expect(timing.totalMs).toBe(350);
+      expect(timing.last).toBeUndefined();
+      expect(timing.sinceStartMs).toBe(900);
+    });
+
+    it('gives the room’s own column one number when it has no steps', () => {
+      const { postTranscriptionMs: _missing, ...older } = timed;
+      const timing = columnTiming({ ...older, steps: [] }, source);
+      // Its own span is the end-to-end one, so there is nothing second to show.
+      expect(timing.totalMs).toBe(older.latencyMs);
+      expect(timing.sinceStartMs).toBe(older.latencyMs);
+    });
+
+    it('does not pass an end-to-end time off as a translation’s own', () => {
+      const { postTranscriptionMs: _missing, ...older } = timed;
+      expect(columnTiming({ ...older, steps: [] }, standard).totalMs).toBe(
+        undefined,
+      );
+      // The room's own column starts at the speaker's pause, so the stored
+      // end-to-end time is its own span.
+      expect(columnTiming({ ...older, steps: [] }, source).totalMs).toBe(
+        older.latencyMs,
+      );
+    });
+
+    it('hands the wait for quiet to the row, from whichever cell has it', () => {
+      const translationCell = caption({
+        channel: 'de!',
+        steps: [{ step: 'speech-start', ms: 100 }],
+      });
+      const sourceCell = caption({ ...timed, channel: 'ar-eg' });
+      expect(rowWaitQuiet([translationCell, sourceCell])?.ms).toBe(700);
+      expect(rowWaitQuiet([translationCell])).toBeUndefined();
+    });
   });
 
   it('leaves a one-column room alone', () => {

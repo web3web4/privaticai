@@ -1,10 +1,47 @@
 {
   "priority": "medium",
+  "owner": "Copilot",
+  "ownerSession": "e63365f5-7baa-4abf-ac1d-1a7b50ef4ead",
   "moves": [
     {
       "at": "2026-12-22 10:08",
       "to": "todo",
       "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-29 19:32",
+      "from": "todo",
+      "to": "doing",
+      "by": "Copilot",
+      "session": "e63365f5-7baa-4abf-ac1d-1a7b50ef4ead"
+    },
+    {
+      "at": "2026-12-29 19:34",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot",
+      "session": "e63365f5-7baa-4abf-ac1d-1a7b50ef4ead"
+    },
+    {
+      "at": "2026-12-29 20:00",
+      "from": "review",
+      "to": "doing",
+      "by": "Copilot (Copilot SDK in VS Code)",
+      "session": "a0ecd8fa-68e0-4d64-a92c-0171e824b620"
+    },
+    {
+      "at": "2026-12-29 22:31",
+      "from": "doing",
+      "to": "review",
+      "by": "Muhammad-Altabba",
+      "session": "e63365f5-7baa-4abf-ac1d-1a7b50ef4ead"
+    },
+    {
+      "at": "2026-12-29 22:31",
+      "from": "review",
+      "to": "done",
+      "by": "Muhammad-Altabba",
+      "session": "e63365f5-7baa-4abf-ac1d-1a7b50ef4ead"
     }
   ]
 }

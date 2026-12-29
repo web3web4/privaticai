@@ -54,12 +54,12 @@ export function useTranscript(live: ConversationTurn | null) {
     void reload();
   }, [reload]);
 
-  // `lastTurn` is one value, so the same exchange is pushed twice when a page
-  // re-renders it; the sequence is what makes a turn unique.
-  const lastSeq = useRef(-1);
+  // The same exchange is pushed again when a page re-renders it, and again with
+  // its voice start counted in; only a new object is new.
+  const lastLive = useRef<ConversationTurn | null>(null);
   useEffect(() => {
-    if (!live || live.seq === lastSeq.current) return;
-    lastSeq.current = live.seq;
+    if (!live || live === lastLive.current) return;
+    lastLive.current = live;
     setWitnessed((prev) =>
       [live, ...prev.filter((turn) => turn.seq !== live.seq)].slice(0, PAGE),
     );

@@ -30,6 +30,8 @@ import {
   VARIETY_ORDER,
   varietyById,
   decodeToWav16kMono,
+  speechDurationSeconds,
+  warmTashkeelEngine,
   type OllamaTranscriberConfig,
   OllamaVision,
   isTashkeelEngine,
@@ -73,6 +75,7 @@ import type {
   ModelInfo,
   SegmentInfo,
   SessionGap,
+  StepTiming,
 } from '@web3web4/privatic-core/types';
 import {
   DEFAULT_LIST_LIMIT,
@@ -152,6 +155,7 @@ export function toCaption(d: Description): CaptionDto {
     capturedAt: d.capturedAt,
     spokenAt: d.spokenAt,
     latencyMs: d.latencyMs,
+    steps: d.steps,
     model: d.model,
     priority: d.priority,
   };
@@ -1375,6 +1379,8 @@ export class WebSession {
   async talkTurn(input: {
     audio?: Buffer;
     text?: string;
+    /** What the recording waited for before it got here. */
+    waits?: StepTiming[];
   }): Promise<TalkResult> {
     if (this.turnBusy) return { state: 'busy' };
     const conversation = this.conversationFor();
@@ -1388,6 +1394,8 @@ export class WebSession {
     // The browser records Opus or AAC; the speech model is measured on 16 kHz
     // mono PCM, and a recording that is already that shape needs no helper.
     let audio: Buffer | undefined;
+    let audioMs: number | undefined;
+    const waits = [...(input.waits ?? [])];
     if (input.audio) {
       const ffmpeg = await this.ffmpegPath();
       if (!ffmpeg) {
@@ -1397,7 +1405,14 @@ export class WebSession {
         };
       }
       try {
-        audio = (await decodeToWav16kMono(input.audio, ffmpeg)).wav;
+        const decoding = performance.now();
+        const decoded = await decodeToWav16kMono(input.audio, ffmpeg);
+        audio = decoded.wav;
+        audioMs = Math.round(speechDurationSeconds(decoded.samples) * 1_000);
+        waits.push({
+          step: 'decode',
+          ms: Math.round(performance.now() - decoding),
+        });
       } catch (err) {
         return {
           state: 'refused',
@@ -1410,9 +1425,17 @@ export class WebSession {
     const before = { ...this.talkEvents };
     this.lastTalkError = '';
     try {
-      await conversation.say({ audio, text: input.text });
+      await conversation.say({
+        audio,
+        text: input.text,
+        ...(waits.length > 0 ? { waits } : {}),
+        ...(audioMs !== undefined ? { audioMs } : {}),
+      });
     } finally {
       this.turnBusy = false;
+      // A turn that failed after its words were shown must not leave them there.
+      if (this.talkEvents.turns === before.turns)
+        this.broadcast({ type: 'heard', heard: null });
     }
 
     if (this.talkEvents.turns > before.turns && this.lastTurn) {
@@ -1903,6 +1926,7 @@ export class WebSession {
     this.live.talkOn = on;
     if (on && onSpeechEngine(this.live.talkSpeechModel))
       this.syncSpeechEngine();
+    this.warmTalkVowels();
     await this.persistBool('talkEnabled', on);
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
@@ -1914,6 +1938,7 @@ export class WebSession {
     if (my === this.live.talkMy && their === this.live.talkTheir) return;
     this.live.talkMy = my;
     this.live.talkTheir = their;
+    this.warmTalkVowels();
     await Promise.all([
       this.persist('talkMyLanguage', my),
       this.persist('talkTheirLanguage', their),
@@ -2118,15 +2143,18 @@ export class WebSession {
       text: new OllamaVision(this.visionCfg),
       settings,
     });
+    conversation.on('heard', (heard) =>
+      this.broadcast({ type: 'heard', heard }),
+    );
     conversation.on('turn', (turn) => {
       this.lastTurn = turn;
       this.talkEvents.turns += 1;
       this.broadcast({ type: 'turn', turn });
       void this.recordTurn(turn);
     });
-    conversation.on('silent', (info) => {
+    conversation.on('silent', () => {
       this.talkEvents.silent += 1;
-      this.pushLog('info', `heard no words (${info.seq})`);
+      this.pushLog('info', 'heard no words');
     });
     conversation.on('error', (err, ctx) => {
       // Named by the stage that broke, in the words the table carries, so a
@@ -2139,7 +2167,18 @@ export class WebSession {
     conversation.on('status', (message) => this.pushLog('info', message));
     this.conversation = conversation;
     this.conversationKey = key;
+    this.warmTalkVowels();
     return conversation;
+  }
+
+  /**
+   * Load the local voweller before the first Arabic answer of a conversation,
+   * or every answer goes to a text model, which is far slower.
+   */
+  private warmTalkVowels(): void {
+    const { talkOn, talkMy, talkTheir, tashkeelEngine } = this.live;
+    if (!talkOn || tashkeelEngine !== 'ichkil') return;
+    if (talkMy === 'ar' || talkTheir === 'ar') void warmTashkeelEngine();
   }
 
   /**
@@ -2152,7 +2191,8 @@ export class WebSession {
     const store = await this.openRecord();
     if (!store) return;
     try {
-      store.recordTurn(turn);
+      if (!store.recordTurn(turn))
+        this.pushLog('warn', 'turn not stored (the record refused the row)');
     } catch (err) {
       this.pushLog('warn', `turn not stored (${this.reason(err)})`);
     }
@@ -2200,7 +2240,12 @@ export class WebSession {
   async historyDetail(id: number): Promise<HistoryDetailDto | null> {
     const row = await (await this.openRecord())?.get(id);
     if (!row) return null;
-    return { ...toEntryDto(row), system: row.system, prompt: row.prompt };
+    return {
+      ...toEntryDto(row),
+      system: row.system,
+      prompt: row.prompt,
+      steps: row.steps,
+    };
   }
 
   /** Picture of a stored analysis, small copy preferred. */

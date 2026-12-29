@@ -1,4 +1,6 @@
 {
+  "priority": "critical",
+  "rank": 1000,
   "owner": "Copilot (Copilot SDK in VS Code)",
   "ownerSession": "98d9c973-9df9-4a09-876b-a86b96d0c3ac",
   "moves": [
@@ -7,6 +9,12 @@
       "to": "doing",
       "by": "Copilot (Copilot SDK in VS Code)",
       "session": "98d9c973-9df9-4a09-876b-a86b96d0c3ac"
+    },
+    {
+      "at": "2026-12-29 23:27",
+      "from": "doing",
+      "to": "todo",
+      "by": "Muhammad Altabba"
     }
   ]
 }

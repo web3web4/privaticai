@@ -15,7 +15,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppShell } from '../app-shell';
-import { ExchangeCard } from '../exchange-card';
+import { ExchangeCard, HeardCard } from '../exchange-card';
 import { languageDirections, speakerLabel } from '../labels';
 import {
   READ_WAIT_MS,
@@ -213,29 +213,39 @@ function TypedSentence({ mic }: { mic: Hud['mic'] }) {
 function TheExchange({ hud, talk }: { hud: Hud; talk: TalkRuntimeDto }) {
   const directions = languageDirections(hud.languageChoices);
   const turn = hud.lastTurn;
+  const latest = hud.heard ?? turn;
   return (
     <Section
       title="The exchange"
       description="What was said, and what it came back as."
       aside={
-        turn ? (
+        latest ? (
           <button
             type="button"
             onClick={() => void hud.setTalkPair(talk.their, talk.my)}
           >
-            {`${speakerLabel(turn.heard, talk.my)} spoke last — swap languages`}
+            {`${speakerLabel(latest.heard, talk.my)} spoke last — swap languages`}
           </button>
         ) : null
       }
     >
-      {turn ? (
+      {turn && (
         <ExchangeCard
           turn={turn}
           directions={directions}
           myLanguage={talk.my}
           farFirst
         />
-      ) : (
+      )}
+      {/* Below the last exchange, so the sentence being read does not move. */}
+      {hud.heard && (
+        <HeardCard
+          heard={hud.heard}
+          directions={directions}
+          myLanguage={talk.my}
+        />
+      )}
+      {!latest && (
         <p className="m-0 text-body text-muted">
           Nothing has been said yet. Press the button above, or write a
           sentence.

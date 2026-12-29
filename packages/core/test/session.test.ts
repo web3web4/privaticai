@@ -153,6 +153,23 @@ function running(opts: {
  * ------------------------------------------------------------------------ */
 
 describe('one segment, every channel', () => {
+  it('lists what each caption waited for, from the pause that ended it', async () => {
+    const { session, captions } = running({ heard: 'hello there' });
+    session.pushSegment({ ...segment(pcm()), quietMs: 700 });
+    await session.settled();
+    session.stop();
+
+    const german = captions.find((c) => c.channel === 'de')!;
+    expect(german.steps.map((s) => s.step)).toEqual([
+      'end-of-speech',
+      'hear',
+      'answer',
+    ]);
+    expect(german.latencyMs).toBeGreaterThanOrEqual(700);
+    const english = captions.find((c) => c.channel === 'en')!;
+    expect(english.steps.map((s) => s.step)).toEqual(['end-of-speech', 'hear']);
+  });
+
   it('answers every channel once per segment, in order', async () => {
     const { session, captions, segments } = running({ heard: 'hello there' });
     session.pushSegment(segment(pcm()));
@@ -481,6 +498,99 @@ describe('a declared dialect is rewritten once for the room', () => {
     expect(text.countOf('rewrite')).toBe(1);
     expect(text.countOf('translate')).toBe(0);
   });
+
+  it('sends the room’s own words before the rewrite, without its steps', async () => {
+    const standard = 'أنا ذاهب إلى السوق الآن';
+    const t = running({
+      heard: egyptian,
+      reply: (kind) => (kind === 'rewrite' ? standard : 'أَنَا'),
+      settings: {
+        variety: 'ar-eg',
+        channels: [
+          { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
+          { id: 'en', variety: 'en', mode: 'target' },
+          { id: 'ar!', variety: 'ar', mode: 'target' },
+        ],
+      },
+    });
+    const rewritesBefore: number[] = [];
+    t.session.on('caption', () =>
+      rewritesBefore.push(t.text.countOf('rewrite')),
+    );
+    t.session.pushSegment(segment(pcm(2)));
+    await t.session.settled();
+    t.session.stop();
+
+    const by = (id: string) => t.captions.find((c) => c.channel === id)!;
+    const steps = (id: string) => by(id).steps.map((s) => s.step);
+    expect(rewritesBefore[0]).toBe(0);
+    expect(steps('ar-eg')).toEqual(['hear']);
+    expect(by('ar-eg').audioMs).toBe(2_000);
+    // A translation is made from the sentence without the marks, so only the
+    // column that shows them lists them.
+    expect(steps('en')).not.toContain('vowelling');
+    expect(steps('ar!')).toContain('vowelling');
+  });
+
+  it.each([
+    { refused: false, standardMs: 500 },
+    { refused: true, standardMs: 300 },
+  ])(
+    'times Standard Arabic after transcription when rewrite refused: $refused',
+    async ({ refused, standardMs }) => {
+      let now = 10_000;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      try {
+        const standard = 'أنا ذاهب إلى السوق الآن';
+        const run = running({
+          heard: () => {
+            now += 5_000;
+            return egyptian;
+          },
+          reply: (kind) => {
+            if (kind === 'rewrite') {
+              now += 300;
+              return refused ? 'I cannot rewrite this' : standard;
+            }
+            if (kind === 'vowel') {
+              now += 200;
+              return standard;
+            }
+            return 'I am going to the market now';
+          },
+          settings: {
+            variety: 'ar-eg',
+            channels: [
+              { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
+              { id: 'ar!', variety: 'ar', mode: 'target' },
+              { id: 'en!', variety: 'en', mode: 'target' },
+            ],
+          },
+        });
+        run.session.pushSegment({ ...segment(pcm(2)), quietMs: 700 });
+        await run.session.settled();
+        run.session.stop();
+
+        const source = run.captions.find(
+          (caption) => caption.channel === 'ar-eg',
+        );
+        const arabic = run.captions.find(
+          (caption) => caption.channel === 'ar!',
+        );
+        const english = run.captions.find(
+          (caption) => caption.channel === 'en!',
+        );
+        expect(source?.latencyMs).toBe(5_700);
+        expect(arabic?.latencyMs).toBe(5_700 + standardMs);
+        expect(arabic?.postTranscriptionMs).toBe(standardMs);
+        expect(source?.postTranscriptionMs).toBeUndefined();
+        expect(english?.postTranscriptionMs).toBeUndefined();
+        expect(english?.latencyMs).toBe(5_700 + standardMs);
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 
   it('calls no rewrite for a room that speaks a standard variety', async () => {
     const { session, text } = running({

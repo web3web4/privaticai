@@ -3,8 +3,10 @@
  *
  * A press of Talk. The body is `multipart/form-data` with an `audio` file (any
  * shape the browser records — Opus, AAC, WAV), or a `text` field for the same
- * sentence typed instead. The server turns the recording into 16 kHz mono PCM,
- * reads it with the speech model, and answers in the other language.
+ * sentence typed instead. A recording may carry `waitedMs`, how long the browser
+ * listened to silence before it ended the press. The server turns the recording
+ * into 16 kHz mono PCM, reads it with the speech model, and answers in the other
+ * language.
  *
  * The two sentences are **not** in this response. They arrive as a `turn` event
  * on /api/events, which is how a second tab hears the exchange too. The response
@@ -16,6 +18,8 @@
  * is off or another recording is being read, 413 a recording over the cap,
  * 502 a model failed.
  */
+import { z } from 'zod';
+import type { StepTiming } from '@web3web4/privatic-core/types';
 import {
   badRequest,
   crossOrigin,
@@ -50,6 +54,8 @@ const BODY_ERROR =
   'Send an "audio" file, or a non-empty "text" field, as multipart/form-data.';
 const TOO_LONG = 'The recording is too long.';
 
+const WAITED = z.coerce.number().int().min(0).max(60_000);
+
 /** A declared size over the cap, or null when nothing usable was declared. */
 function declaredTooLong(req: Request): boolean {
   const raw = req.headers.get('content-length');
@@ -72,16 +78,21 @@ export async function POST(req: Request): Promise<Response> {
   if (declaredTooLong(req)) return json({ error: TOO_LONG }, { status: 413 });
 
   let form: FormData;
+  const receiving = performance.now();
   try {
     form = await req.formData();
   } catch {
     return badRequest(BODY_ERROR);
   }
+  const uploadMs = Math.round(performance.now() - receiving);
 
   const audio = form.get('audio');
   const rawText = form.get('text');
   const text =
     typeof rawText === 'string' ? rawText.trim().slice(0, MAX_TEXT_CHARS) : '';
+  const waited = WAITED.safeParse(form.get('waitedMs') ?? 0);
+  if (!waited.success)
+    return badRequest('"waitedMs" must be a number of milliseconds.');
 
   if (audio instanceof Blob) {
     if (text)
@@ -96,10 +107,13 @@ export async function POST(req: Request): Promise<Response> {
 
   const session = getSession();
   await session.ready();
+  const waits: StepTiming[] = [];
+  if (waited.data > 0) waits.push({ step: 'end-of-speech', ms: waited.data });
+  waits.push({ step: 'upload', ms: uploadMs });
   try {
     const result = await session.talkTurn({
       ...(audio instanceof Blob
-        ? { audio: Buffer.from(await audio.arrayBuffer()) }
+        ? { audio: Buffer.from(await audio.arrayBuffer()), waits }
         : {}),
       ...(text ? { text } : {}),
     });

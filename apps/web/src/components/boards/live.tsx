@@ -14,7 +14,7 @@ import { AppShell } from '../app-shell';
 import { AskBox } from '../controls';
 import { CaptionCard } from '../caption-card';
 import { DiscardedCard } from '../discarded-card';
-import { ExchangeCard } from '../exchange-card';
+import { ExchangeCard, HeardCard } from '../exchange-card';
 import { FrameView } from '../frame-view';
 import { HistoryPanel } from '../history-panel';
 import { PitchStrip } from '../pitch-strip';
@@ -55,7 +55,7 @@ export function LiveBoard() {
             language={hud.language}
             rtl={hud.languageRtl}
           />
-          {hud.lastTurn && (
+          {(hud.heard ?? hud.lastTurn) && (
             <Section
               title="Last exchange"
               description="The last sentence that was said here, and what it came back as."
@@ -68,11 +68,20 @@ export function LiveBoard() {
                 </Link>
               }
             >
-              <ExchangeCard
-                turn={hud.lastTurn}
-                directions={directions}
-                myLanguage={hud.runtime?.talk.my}
-              />
+              {hud.lastTurn && (
+                <ExchangeCard
+                  turn={hud.lastTurn}
+                  directions={directions}
+                  myLanguage={hud.runtime?.talk.my}
+                />
+              )}
+              {hud.heard && (
+                <HeardCard
+                  heard={hud.heard}
+                  directions={directions}
+                  myLanguage={hud.runtime?.talk.my}
+                />
+              )}
             </Section>
           )}
         </div>

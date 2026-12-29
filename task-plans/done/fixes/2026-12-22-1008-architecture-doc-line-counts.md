@@ -20,18 +20,34 @@ responsible for.
 
 ## Plan
 
-- [ ] Remove the `Lines` column from every module-map table and the counts from the section
+- [x] Remove the `Lines` column from every module-map table and the counts from the section
       preamble and the per-tree headings. Keep the sentence that there is one row per
       source file, and the pointer to `VERIFICATION.md` §1 for tests.
-- [ ] Remove the line count after `types.ts` in section 2 (about line 135) and any other
+- [x] Remove the line count after `types.ts` in section 2 (about line 135) and any other
       count of lines or files in `docs/` and `README.md`: search for `lines` and `files`
       next to a digit.
-- [ ] Run `pnpm format` (prettier owns table padding) and `pnpm lint:md`.
-- [ ] Check nothing reads the column: search `tools/`, `.github/` and the tests for
+- [x] Run `pnpm format` (prettier owns table padding) and `pnpm lint:md`.
+- [x] Check nothing reads the column: search `tools/`, `.github/` and the tests for
       `ARCHITECTURE.md`.
+- [x] Remove the remaining measured source-size sentence from docs/DESIGN-DECISIONS.md, then repeat the live-doc count search and Markdown lint.
 
 ---
 
 ## Outcome
 
-[What was done and why, concisely. Filled before the work moves to review/]
+Removed the measured line and file counts from the live architecture module map:
+the preamble, per-tree headings, `Lines` table columns and per-file numeric cells
+are gone. The types contract no longer carries a measured size. Dated verification
+counts remain in `docs/VERIFICATION.md`.
+
+Removed two other live source-size measurements in `docs/DESIGN-DECISIONS.md`.
+Verified formatting and Markdown lint, searched the tools and workflow paths for
+references to the removed column, and ran the workspace quality gates. The
+end-to-end demo smoke exited successfully.
+
+### Review
+
+2026-12-29 — Muhammad-Altabba — accepted.
+
+- Removed the remaining "~110 fewer lines" source-size measurement.
+- The live documentation search and Markdown lint pass.

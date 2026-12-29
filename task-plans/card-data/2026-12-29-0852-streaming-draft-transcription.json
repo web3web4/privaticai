@@ -1,0 +1,19 @@
+{
+  "owner": "Copilot (Copilot SDK in VS Code)",
+  "ownerSession": "7123df6d-163e-44de-a8e4-891258ea699b",
+  "moves": [
+    {
+      "at": "2026-12-29 08:52",
+      "to": "doing",
+      "by": "Copilot (Copilot SDK in VS Code)",
+      "session": "7123df6d-163e-44de-a8e4-891258ea699b"
+    },
+    {
+      "at": "2026-12-29 22:58",
+      "from": "doing",
+      "to": "todo",
+      "by": "Copilot (Copilot SDK in VS Code)",
+      "session": "7123df6d-163e-44de-a8e4-891258ea699b"
+    }
+  ]
+}

@@ -458,7 +458,7 @@ kill the server process.
 **Decision.** `packages/core/src/tools/health.ts` exports
 `checkEnvironment(opts?): Promise<HealthReport>`: `{ ok, checkedAt, items[], notes[], problems }`,
 where each item is `{ status: 'ok'|'warn'|'problem', group, text, hint? }`. The
-CLI's `doctor.ts` is a ~55-line renderer over that report. The web app caches it
+CLI's `doctor.ts` renders that report. The web app caches it
 (`HEALTH_TTL_MS = 15_000`), flattens it to `HealthDto`, and adds one note of its
 own about who is speaking.
 
@@ -674,10 +674,10 @@ the v4l2 `-input_format mjpeg` grab are unrelated to IP cameras and were kept.
 Users who really want a network feed still have two honest routes: point ffmpeg
 at it themselves and pipe, or implement a `FrameSource` subclass — that is exactly
 what §7 of `ARCHITECTURE.md` is for. What was lost: no camera sits on a tripod
-away from the machine, and no multi-camera setup. What was gained: ~110 fewer
-lines of source code, no credential handling to get wrong (D18), nothing on the
-LAN listening or dialing out, and every source in the repo is now one that was
-actually run against real hardware.
+away from the machine, and no multi-camera setup. What was gained: less source
+code, no credential handling to get wrong (D18), nothing on the LAN listening
+or dialing out, and every source in the repo is now one that was actually run
+against real hardware.
 
 ## D29. Org engineering standards adopted in full; the org cloud stack stays out
 
@@ -694,8 +694,8 @@ shell environment still wins, a missing file is tolerated. ESLint 9 flat config
 and Prettier live at the root as the shared config — the org does not publish an
 ESLint preset to import — plus markdownlint and a `ci.yml` quality
 matrix (build · typecheck · lint · format:check · lint:md · test). Zod validates env
-input in both hosts and the web `command` body. The web HUD's 500-line
-hand-written stylesheet became Tailwind v4 utilities over a `@theme` token set.
+input in both hosts and the web `command` body. The web HUD's hand-written
+stylesheet became Tailwind v4 utilities over a `@theme` token set.
 Zod and Tailwind went to the **hosts** only — core keeps exactly one runtime
 dependency (S4).
 
@@ -1970,3 +1970,48 @@ It runs on Apple silicon only; another platform needs its own script that answer
 the same names on the same route. Sirocco loads on its first Arabic sentence,
 which therefore takes some seconds longer. `gemma4:e4b` stays the default,
 because it needs nothing but Ollama.
+
+---
+
+## D55. Every output carries the time of the steps behind it
+
+**Decision.** A turn, a caption, a description and an analysis record carry
+`steps`: one entry per step that asked a model or an engine, or that a person
+waited for. Core measures its own steps. A host adds the waits core cannot see:
+the silence that ended a recording, the upload, the audio conversion and the
+start of the voice.
+
+**Why.** One total cannot say whether a slow answer was a cold model, the
+translation or the vowel marks.
+
+- The total of an exchange and of the room's own column starts when the speaker
+  stopped, because that is the delay a listener feels. A translation column's
+  total starts when the words were known: the silence, the upload and the shared
+  transcription belong to the row, not to each language. A turn and a caption
+  also carry the length of their audio and the moment they were ready.
+- A step that did not run has no entry. The meter wraps the text client, so a
+  stage that found nothing to do lists nothing.
+- A caption lists only what it waited for. The room's own words are sent before
+  the dialect rewrite, and only the column that shows the standard form waits for
+  its vowel marks.
+- Each listed step is measured from the end of the step before it, and a column's
+  total is the sum of the steps it lists, so a detail never repeats a running
+  total and a total never counts a step the reader cannot see.
+- The opened detail leads with that sum, which is the delay this language caused,
+  and ends with the end-to-end time the record kept, which is the delay the
+  listener felt. They differ whenever a column shares work with its row, and
+  neither is a correction of the other, so both are named.
+- The silence that ends a sentence is shared by every column, so the conference
+  table shows it once, in the row.
+- Model load time is listed apart, from Ollama's `load_duration`. The
+  transcription route reports none, so a cold speech model is inside `hear`.
+- The channels of a room run side by side, so the steps of two columns are never
+  added together.
+- The vision total starts when the frame is picked up.
+- The words of a turn are sent to the page before the answer is asked for
+  (`heard`). Nothing speaks them.
+
+**Consequences.** The record keeps the steps as one JSON column per table, so
+models can be compared over many runs, with the end-to-end total and the
+post-transcription time beside them. The voice start is known only to the tab
+that speaks, and it is not recorded.

@@ -1256,6 +1256,15 @@ describe('Engine Arabic tashkeel pass', () => {
     expect(events.records[0]!.text).toBe(VOWELED);
   });
 
+  it('lists the vision call and the vowel pass with the model each asked', async () => {
+    const { engine, events } = arabic();
+    await engine.describeNow();
+    const steps = events.descriptions[0]!.steps;
+    expect(steps.map((s) => s.step)).toEqual(['look', 'vowelling']);
+    expect(steps[1]!.model).toBe(TASHKEEL_MODEL);
+    expect(events.records[0]!.steps).toEqual(steps);
+  });
+
   it('asks the model the host named', async () => {
     const { engine, vision } = arabic({ tashkeelModel: 'other-text-model' });
     await engine.describeNow();
@@ -1383,7 +1392,12 @@ describe('Engine mixed-script answers', () => {
     const { engine, vision } = mixed();
     vision.replies.push({ text: MIXED }, { text: CLEAN });
     await engine.describeNow();
-    expect(vision.calls[1]).toEqual(vision.calls[0]);
+    const sent = vision.calls.map(({ system, prompt, jpeg }) => ({
+      system,
+      prompt,
+      jpeg,
+    }));
+    expect(sent[1]).toEqual(sent[0]);
   });
 
   it('drops the mixed clause when the second answer is mixed too', async () => {

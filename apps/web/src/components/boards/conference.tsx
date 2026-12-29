@@ -25,10 +25,13 @@ import type {
 } from '@web3web4/privatic-core/types';
 import { AppShell } from '../app-shell';
 import {
+  audioLabel,
   clockTime,
   gapReasonLabel,
   rowTextTag,
   segmentOutcomeLabel,
+  spanLabel,
+  stepTimeLabel,
   varietyDirections,
   varietyOf,
   type LanguageDirections,
@@ -37,9 +40,12 @@ import { channelKind, channelOptions, nameOf } from '../conference-channels';
 import {
   buildCaptionLines,
   captionColumns,
+  columnTiming,
+  rowWaitQuiet,
   type CaptionRowData,
 } from '../caption-lines';
 import { PromptCard } from '../prompt-card';
+import { StepTimes } from '../step-times';
 import { Note, Pill, Section, Stat, Switch } from '../ui';
 import { MAX_SESSION_CAPTIONS, useHud, type Hud } from '../use-hud';
 import {
@@ -197,7 +203,8 @@ function TheRoom({ hud, session }: { hud: Hud; session: SessionRuntimeDto }) {
         <Note>
           Last part of the room: {segmentOutcomeLabel(hud.lastSegment.outcome)}
           {hud.lastSegment.forced ? ', cut by the time limit' : ''} —{' '}
-          {Math.round(hud.lastSegment.latencyMs / 100) / 10}s.
+          {audioLabel(hud.lastSegment.durationMs)}, read in{' '}
+          {spanLabel(hud.lastSegment.latencyMs)}.
         </Note>
       )}
       {session.running && session.keepAudio && (
@@ -755,6 +762,7 @@ function CaptionRowView({
   columns: readonly SessionChannel[];
   directions: LanguageDirections;
 }) {
+  const wait = rowWaitQuiet(row.cells.values());
   return (
     <tr className="align-top">
       <th
@@ -762,6 +770,14 @@ function CaptionRowView({
         className="border-b border-line/60 px-2 py-2 text-left font-mono text-micro font-normal tabular-nums text-muted"
       >
         {clockTime(row.saidAt)}
+        {row.audioMs !== undefined && (
+          <span className="block">{audioLabel(row.audioMs)}</span>
+        )}
+        {/* The wait for quiet ends the sentence before any language has started
+            work on it, so it is the row's, not each column's. */}
+        {wait !== undefined && (
+          <span className="block">{stepTimeLabel(wait)}</span>
+        )}
       </th>
       {columns.map((channel) => {
         const caption = row.cells.get(channel.id);
@@ -775,6 +791,7 @@ function CaptionRowView({
             </td>
           );
         }
+        const timing = columnTiming(caption, channel);
         return (
           <td
             key={channel.id}
@@ -782,6 +799,19 @@ function CaptionRowView({
             className="border-b border-line/60 px-2 py-2"
           >
             <p className="m-0 text-body">{caption.text}</p>
+            <div
+              className="mt-1 text-micro text-muted"
+              lang="en"
+              dir="ltr"
+            >
+              <StepTimes
+                latencyMs={timing.totalMs}
+                steps={timing.steps}
+                readyAt={caption.readyAt}
+                last={timing.last}
+                sinceStartMs={timing.sinceStartMs}
+              />
+            </div>
             {caption.outcome === 'source-only' && (
               <p className="mt-2 mb-0 text-micro text-warn">
                 Not a translation — the answer was refused

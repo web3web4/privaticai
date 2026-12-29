@@ -50,6 +50,7 @@ function record(over: Partial<AnalysisRecord> = {}): AnalysisRecord {
     frameSeq: 1,
     capturedAt: 1_700_000_000_000,
     latencyMs: 421,
+    steps: [{ step: 'look', ms: 400, loadMs: 120, model: 'qwen3-vl:2b' }],
     text: 'A mug sits on the desk',
     error: '',
     spokenAt: 1_700_000_000_500,
@@ -68,6 +69,7 @@ function turn(over: Partial<ConversationTurn> = {}): ConversationTurn {
     heard: 'de',
     answer: 'en',
     latencyMs: 940,
+    steps: [{ step: 'answer', ms: 900, model: 'qwen3:4b' }],
     transcribeModel: 'whisper',
     translateModel: 'qwen3:4b',
     speak: true,
@@ -615,7 +617,7 @@ describeSqlite('a file from an earlier schema', () => {
 
     const file = new DatabaseSync(path);
     expect(file.prepare('PRAGMA user_version').get()).toEqual({
-      user_version: 4,
+      user_version: 5,
     });
     file.close();
   });
@@ -623,15 +625,32 @@ describeSqlite('a file from an earlier schema', () => {
   it('adds the caption columns an earlier table lacks', async () => {
     const { DatabaseSync } = await import('node:sqlite');
     const path = join(dir, 'v3.db');
-    (await openStore('v3.db')).close();
+    const original = await openStore('v3.db');
+    expect(original.recordCaption(caption())).toBe(true);
+    original.close();
     const older = new DatabaseSync(path);
     older.exec(
-      'ALTER TABLE captions DROP COLUMN untranslated;\nALTER TABLE captions DROP COLUMN warning;',
+      'ALTER TABLE captions DROP COLUMN untranslated;\nALTER TABLE captions DROP COLUMN warning;\n' +
+        'ALTER TABLE captions DROP COLUMN steps;\nALTER TABLE turns DROP COLUMN steps;\n' +
+        'ALTER TABLE captions DROP COLUMN audio_ms;\nALTER TABLE turns DROP COLUMN audio_ms;\n' +
+        'ALTER TABLE captions DROP COLUMN ready_at;\nALTER TABLE turns DROP COLUMN ready_at;\n' +
+        'ALTER TABLE captions DROP COLUMN post_transcription_ms;\n' +
+        'ALTER TABLE records DROP COLUMN steps;',
     );
     older.close();
 
     const store = await openStore('v3.db');
+    expect(store.listCaptions().rows[0]?.postTranscriptionMs).toBeUndefined();
+    await store.record(record());
+    expect((await store.get(1))?.steps).toEqual(record().steps);
+    const timed = turn({ audioMs: 3_200, readyAt: 1_700_000_011_000 });
+    expect(store.recordTurn(timed)).toBe(true);
+    expect(store.listTurns().rows[0]).toEqual(timed);
     const partial = caption({
+      seq: 2,
+      audioMs: 3_500,
+      readyAt: 1_700_000_021_000,
+      postTranscriptionMs: 0,
       outcome: 'partial',
       untranslated: 'One sentence.',
       warning: 'Check the numbers: 62',
@@ -658,6 +677,7 @@ function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     rewritten: true,
     outcome: 'ok',
     latencyMs: 810,
+    steps: [{ step: 'queue', ms: 40 }],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'qwen3:4b',
     ...over,

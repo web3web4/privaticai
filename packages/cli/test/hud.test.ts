@@ -201,6 +201,7 @@ describe('Hud.recorded', () => {
       frameSeq: 4,
       capturedAt: 1_700_000_000_000,
       latencyMs: 900,
+      steps: [],
       text: '',
       error: '',
       spokenAt: 0,

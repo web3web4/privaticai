@@ -79,6 +79,8 @@ export interface SpeechSegment {
   samples: number;
   /** True when the segment hit the ceiling rather than a silence gap. */
   forced: boolean;
+  /** Silence at the end of the segment: the wait that closed it. */
+  quietMs?: number;
 }
 
 export interface SegmenterOptions {
@@ -432,6 +434,9 @@ export class SpeechSegmenter {
       startedAt,
       samples,
       forced,
+      quietMs: Math.round(
+        (Math.max(0, samples - this.speechEnd) * 1_000) / this.sampleRate,
+      ),
     };
   }
 }
