@@ -2,6 +2,7 @@
  * Compare models on the audio a conference kept.
  *
  *   node tools/conference-eval/run.mjs [folder] [--speech a,b] [--text c,d]
+ *     [--prompt file] [--no-tashkeel]
  *
  * The folder is one run written by the conference page's "Keep the audio of this
  * room" (default: the newest one). Add the text a person would have written to
@@ -32,6 +33,7 @@ const { values, positionals } = parseArgs({
     speech: { type: 'string' },
     text: { type: 'string' },
     prompt: { type: 'string' },
+    'no-tashkeel': { type: 'boolean' },
     ollama: { type: 'string', default: 'http://127.0.0.1:11434' },
   },
 });
@@ -159,6 +161,7 @@ async function translate(model, inputs) {
       translateModel: model,
       tashkeelModel: model,
       tashkeelEngine: 'ichkil',
+      tashkeel: !values['no-tashkeel'],
       glossary: run.glossary,
       translatePrompt,
       timeoutMs: TIMEOUT_MS,
@@ -235,7 +238,7 @@ for (const model of textModels) {
 const report = [
   `# Conference evaluation`,
   '',
-  `Room: ${run.variety}. Segments: ${segments.length}. ${new Date().toISOString()}`,
+  `Room: ${run.variety}. Segments: ${segments.length}. Vowel marks: ${values['no-tashkeel'] ? 'off' : 'on'}. ${new Date().toISOString()}`,
   '',
   '## Speech',
   '',
@@ -269,20 +272,21 @@ const report = [
     ...text.flatMap((t) =>
       t.rows[i].captions.map(
         (c) =>
-          `- ${t.model} → ${c.channel}: ${c.text}${c.outcome === 'ok' ? '' : ` _(${c.outcome}: ${c.rule})_`}`,
+          `- ${t.model} → ${c.channel}: ${c.text}${c.outcome === 'ok' ? '' : ` _(${c.outcome}: ${c.rule})_`}${c.standardRule ? ` _(no standard form: ${c.standardRule})_` : ''}`,
       ),
     ),
   ]),
   '',
 ].join('\n');
 
-await writeFile(join(folder, 'report.md'), report, { mode: 0o600 });
+const reportName = values['no-tashkeel'] ? 'report-no-tashkeel' : 'report';
+await writeFile(join(folder, `${reportName}.md`), report, { mode: 0o600 });
 await writeFile(
-  join(folder, 'report.json'),
+  join(folder, `${reportName}.json`),
   `${JSON.stringify({ run, speech, text }, null, 2)}\n`,
   { mode: 0o600 },
 );
 console.log(`\n${report.split('## Side by side')[0]}`);
-console.log(`Report: ${join(folder, 'report.md')}`);
+console.log(`Report: ${join(folder, `${reportName}.md`)}`);
 for (const t of text)
   if (t.failure) console.log(`${t.model}: last failure — ${t.failure}`);

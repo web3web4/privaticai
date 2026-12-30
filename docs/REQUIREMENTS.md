@@ -196,8 +196,9 @@ any future source. The original bullets:
   credentials, nothing new to install.
 - A dialect is a **variety**, not a language: it is declared in one table with the
   standard form it maps to, and turning it is a stated rewrite with its own
-  checks — not a translation, so the language table is untouched. A rewrite that
-  fails its check is shown as the reason, never as if it were the standard form.
+  checks — not a translation, so the language table is untouched. The rewrite,
+  check and any language finishing step run once per segment. A rewrite that
+  fails is shown as `source-only` with its named rule, never as the standard form.
   Reasoning: D49.
 - A session is a module beside the engine with its own settings keys and its own
   events, not an assist mode (D47), and one session per process: the room belongs
@@ -209,28 +210,28 @@ any future source. The original bullets:
 
 ### Acceptance criteria (original)
 
-| #   | Check                                                                                                         | Status                                                                           |
-| --- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                       | ✅                                                                               |
-| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                             | ✅                                                                               |
-| A3  | `pnpm check` reports the whole environment in one screen                                                      | ✅                                                                               |
-| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                     | ✅                                                                               |
-| A5  | Modes switch live; hazard interrupts                                                                          | ✅ (interrupt ladder unit-tested)                                                |
-| A6  | Nothing the model "thinks" can be spoken                                                                      | ✅ (D3/D4, `ollama.test.ts`)                                                     |
-| A7  | Repeated identical frames produce one sentence, not a loop                                                    | ✅                                                                               |
-| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                                                 | ✅                                                                               |
-| A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output         | ✅ (`--record` + `--history-list`; newest rows on `/`, the browser on `/record`) |
-| A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list            | ✅ (both hosts)                                                                  |
-| A11 | The web app switches to the real camera while running, and a camera that will not open still demos            | ✅ (D34, `VERIFICATION.md`)                                                      |
-| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only     | ✅ (the pages in `README.md`, `VERIFICATION.md`)                                 |
-| A13 | One person speaks and the **same sentence** arrives in the other language, in both directions                 | ✅ (D42–D46, `conversation/*.test.ts`, `VERIFICATION.md`)                        |
-| A14 | The whole conversation is on one page newest-first and the last exchange is on Live                           | ✅ (`/talk`, `state.lastTurn`, `VERIFICATION.md`)                                |
-| A15 | Nothing of a turn leaves the machine: the browser records, a local model hears, a local model answers         | ✅ (`getUserMedia`, `POST /v1/audio/transcriptions`, no new dependency)          |
-| A16 | An answer that was not really produced — nothing heard, wrong script, not a translation — is never read aloud | ✅ (`speak: false` + the reason, `translate.test.ts`)                            |
-| A17 | One recording of the room yields one caption per utterance, with no button per sentence                       | ✅ (D47/D48, `segment.test.ts`, `session.test.ts`)                               |
-| A18 | Each listener follows their own channel and decides on their own whether it is read aloud                     | ✅ (D50, `/conference`, `conference-settings.test.ts`)                           |
-| A19 | A declared dialect comes out as the standard variety, and a rewrite that fails its check is never passed off  | ✅ (D49, `variety.test.ts`)                                                      |
-| A20 | A silence is explained: a dropped chunk, an over-budget stage and a refused rewrite each name their reason    | ✅ (`sessionGap`, `sessionSegment`, `session-routes.test.ts`)                    |
+| #   | Check                                                                                                           | Status                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A1  | `pnpm demo` narrates synthetic frames with no camera and no permissions                                         | ✅                                                                               |
+| A2  | `pnpm run once -- --plain --mute` prints one sentence and exits 0                                               | ✅                                                                               |
+| A3  | `pnpm check` reports the whole environment in one screen                                                        | ✅                                                                               |
+| A4  | Live webcam run produces spoken sentences and quits cleanly, leaving no orphaned `ffmpeg`                       | ✅                                                                               |
+| A5  | Modes switch live; hazard interrupts                                                                            | ✅ (interrupt ladder unit-tested)                                                |
+| A6  | Nothing the model "thinks" can be spoken                                                                        | ✅ (D3/D4, `ollama.test.ts`)                                                     |
+| A7  | Repeated identical frames produce one sentence, not a loop                                                      | ✅                                                                               |
+| A8  | Bad flags exit 2 with generated help; runtime failure exits 1                                                   | ✅                                                                               |
+| A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output           | ✅ (`--record` + `--history-list`; newest rows on `/`, the browser on `/record`) |
+| A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list              | ✅ (both hosts)                                                                  |
+| A11 | The web app switches to the real camera while running, and a camera that will not open still demos              | ✅ (D34, `VERIFICATION.md`)                                                      |
+| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only       | ✅ (the pages in `README.md`, `VERIFICATION.md`)                                 |
+| A13 | One person speaks and the **same sentence** arrives in the other language, in both directions                   | ✅ (D42–D46, `conversation/*.test.ts`, `VERIFICATION.md`)                        |
+| A14 | The whole conversation is on one page newest-first and the last exchange is on Live                             | ✅ (`/talk`, `state.lastTurn`, `VERIFICATION.md`)                                |
+| A15 | Nothing of a turn leaves the machine: the browser records, a local model hears, a local model answers           | ✅ (`getUserMedia`, `POST /v1/audio/transcriptions`, no new dependency)          |
+| A16 | An answer that was not really produced — nothing heard, wrong script, not a translation — is never read aloud   | ✅ (`speak: false` + the reason, `translate.test.ts`)                            |
+| A17 | One recording of the room yields one caption per utterance, with no button per sentence                         | ✅ (D47/D48, `segment.test.ts`, `session.test.ts`)                               |
+| A18 | Each listener follows their own channel and decides on their own whether it is read aloud                       | ✅ (D50, `/conference`, `conference-settings.test.ts`)                           |
+| A19 | A declared dialect runs one standard-form stage per segment; a refusal is never passed off as the standard form | ✅ (D49, `variety.test.ts`, `session.test.ts`)                                   |
+| A20 | A silence is explained: a dropped chunk, an over-budget stage and a refused rewrite each name their reason      | ✅ (`sessionGap`, `sessionSegment`, `session-routes.test.ts`)                    |
 
 ---
 

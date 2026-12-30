@@ -67,7 +67,9 @@ import {
 } from './translate.js';
 import {
   checkRewrite,
+  FINISHING_STEP,
   needsRewrite,
+  REWRITE_RULES,
   varietyById,
   VARIETIES,
   rewriteSystem,
@@ -152,6 +154,8 @@ export interface SessionSettings {
   tashkeelModel: string;
   /** Which vowel engine is tried first. */
   tashkeelEngine: TashkeelEngine;
+  /** Whether standard Arabic finishes with vowel marks. */
+  tashkeel: boolean;
   /**
    * Rules for the dialect rewrite, in place of the built-in ones. The two variety
    * names are put back by `rewriteSystem`, so the target is always named.
@@ -216,23 +220,31 @@ interface QueuedSegment {
 /**
  * What one segment of the room became.
  *
- * `heard` is what the speech model wrote down; `base` is that sentence after the
- * room's dialect rewrite, and is what every translation is made from. A room that
- * needed no rewrite has one sentence, and both fields hold it.
+ * `heard` is what the speech model wrote down; `base` is the standard form of
+ * that sentence, and is what every translation is made from. A room that needed
+ * no standard form, or whose rewrite was refused, has one sentence, and both
+ * fields hold it.
  */
 interface SegmentText {
   heard: string;
   base: string;
-  /** `base` as a screen or a voice gets it: Arabic with its vowel marks. */
-  shown: () => Promise<{ text: string; steps: StepTiming[] }>;
-  /** Whether the rewrite changed the words. */
-  rewritten: boolean;
+  /** Why the room's dialect has no standard form, when it has none. */
+  standardRule?: string;
   /** What the speaker said before this segment, for the translator to read. */
   earlier: readonly string[];
   /** A doubt about the words as heard, which every channel inherits. */
   warning?: string;
   /** What every channel waited for before its own work. */
-  steps: StepTiming[];
+  sharedSteps: StepTiming[];
+}
+
+/** The room's sentence after the stage that every channel shares. */
+interface StandardForm {
+  text: string;
+  /** Why the words as heard are used instead, when they are. */
+  rule?: string;
+  /** A failure worth reporting on the segment. */
+  error?: string;
 }
 
 /** How one sentence of a segment came out of one channel's translation. */
@@ -311,6 +323,7 @@ export class ContinuousSession extends EventEmitter {
    */
   update(settings: Partial<SessionSettings>): void {
     this.opts.settings = { ...this.opts.settings, ...settings };
+    if (this.running) this.warmVowels();
   }
 
   /** Whether the session will take audio. */
@@ -396,7 +409,6 @@ export class ContinuousSession extends EventEmitter {
   /** Replace the channels. Takes effect from the next segment read. */
   setChannels(channels: SessionChannel[]): void {
     this.update({ channels });
-    if (this.running) this.warmVowels();
     this.emit('status', `Channels: ${this.describeChannels()}`);
   }
 
@@ -406,8 +418,8 @@ export class ContinuousSession extends EventEmitter {
    * milliseconds.
    */
   private warmVowels(): void {
-    const { tashkeelEngine, variety, channels } = this.opts.settings;
-    if (tashkeelEngine !== 'ichkil') return;
+    const { tashkeel, tashkeelEngine, variety, channels } = this.opts.settings;
+    if (!tashkeel || tashkeelEngine !== 'ichkil') return;
     const arabic = [variety, ...channels.map((c) => c.variety)].some(
       (id) => this.roomLanguage(id) === 'ar',
     );
@@ -691,49 +703,41 @@ export class ContinuousSession extends EventEmitter {
     const asHeard: SegmentText = {
       heard,
       base: heard,
-      shown: () => Promise.resolve({ text: heard, steps: [] }),
-      rewritten: false,
       earlier: this.recent,
       ...(warning ? { warning } : {}),
-      steps: [...steps],
+      sharedSteps: steps,
     };
 
     // The room's own words need no further work, so they do not wait for the
-    // rewrite.
-    const channels = settings.channels;
-    await answer(
-      channels.filter((channel) => channel.mode === 'source'),
-      asHeard,
+    // standard form.
+    const own = settings.channels.filter(
+      (channel) => channel.mode === 'source',
     );
+    const others = settings.channels.filter(
+      (channel) => channel.mode !== 'source',
+    );
+    await answer(own, asHeard);
 
-    // `answer`, once: the dialect rewrite belongs to the segment, not to a channel.
-    // Doing it per channel would pay the same call N times and could hand two
-    // listeners two different versions of one sentence.
-    const rewrite = await this.rewriteSegment(queued, heard, steps);
-    let marked: ReturnType<SegmentText['shown']> | null = null;
-    const text: SegmentText = {
-      ...asHeard,
-      base: rewrite.source,
-      // Once, and only for a channel that shows the standard form: a translation
-      // is made from the sentence without the marks and must not wait for them.
-      shown: () =>
-        (marked ??= rewrite.accepted
-          ? this.vowelRewrite(rewrite.source)
-          : asHeard.shown()),
-      rewritten: rewrite.source !== heard,
-      steps,
-    };
-    this.recent = [...this.recent, ...splitSentences(rewrite.source)].slice(
+    // Once per segment: doing it per channel would pay the same calls N times and
+    // could hand two listeners two different versions of one sentence.
+    const sharedSteps = [...steps];
+    const standard: StandardForm =
+      others.length > 0
+        ? await this.standardForm(queued, heard, sharedSteps)
+        : { text: heard };
+    this.recent = [...this.recent, ...splitSentences(standard.text)].slice(
       -CONTEXT_SENTENCES,
     );
 
     this.orderGapBefore(queued.number);
-    this.emit('segment', info('ok', true, rewrite.error));
+    this.emit('segment', info('ok', true, standard.error));
 
-    await answer(
-      channels.filter((channel) => channel.mode !== 'source'),
-      text,
-    );
+    await answer(others, {
+      ...asHeard,
+      base: standard.text,
+      ...(standard.rule ? { standardRule: standard.rule } : {}),
+      sharedSteps,
+    });
   }
 
   private roomLanguage(varietyId: VarietyId): SpokenLanguage {
@@ -768,25 +772,27 @@ export class ContinuousSession extends EventEmitter {
   /**
    * The room's sentence in the variety the channels are translated from.
    *
-   * An Egyptian room is rewritten into Standard Arabic once, and every channel then
-   * translates from that. A room that needs no rewrite costs no call, which is the
-   * common case and the reason this is a separate step rather than part of a channel.
+   * An Egyptian room is rewritten into Standard Arabic and vowelled once, and
+   * every channel then translates from that. A room that needs no rewrite costs
+   * no call. The time of each call is added to `steps`.
    */
-  private async rewriteSegment(
+  private async standardForm(
     queued: QueuedSegment,
-    source: string,
+    heard: string,
     steps: StepTiming[],
-  ): Promise<{ source: string; accepted: boolean; error?: string }> {
+  ): Promise<StandardForm> {
     const settings = this.opts.settings;
-    const asHeard = { source, accepted: false };
     const room = varietyById(settings.variety);
-    if (!room || !needsRewrite(room)) return asHeard;
+    if (!room || !needsRewrite(room)) return { text: heard };
     const client = this.opts.text;
-    if (!client)
+    if (!client) {
+      const rule = 'no text model is configured';
       return {
-        ...asHeard,
-        error: 'No text model is configured, so the room is captioned as heard',
+        text: heard,
+        rule,
+        error: `The standard form needs a text model: ${rule}`,
       };
+    }
     const standard = this.standardOf(settings.variety);
     const rewriting = stepMeter('rewrite');
     try {
@@ -797,60 +803,64 @@ export class ContinuousSession extends EventEmitter {
             rewriteSystem(room, standard, settings.rewritePrompt),
             { glossary: settings.glossary },
           ),
-          prompt: source,
+          prompt: heard,
           model: settings.translateModel,
           timeoutMs: settings.timeoutMs,
         })
         .finally(() => rewriting.into(steps));
-      const checked = checkRewrite(source, answer, room, standard);
-
+      const checked = checkRewrite(heard, answer, room, standard);
       if (!checked.text) {
+        const rule = REWRITE_RULES[checked.rule ?? 'nothing-to-say'];
         this.emit(
           'status',
-          `Dialect rewrite refused (${checked.rule ?? checked.outcome}); captions use the words as heard`,
+          `Dialect rewrite refused (${rule}); captions use the words as heard`,
         );
-        return asHeard;
+        return { text: heard, rule };
       }
-      return { source: checked.text, accepted: true };
+      return {
+        text: await this.finish(checked.text, standard.language, client, steps),
+      };
     } catch (e) {
       const error = this.fail(e, { segment: queued.number, step: 'answer' });
-      return { ...asHeard, error: error.message };
+      return { text: heard, rule: error.message, error: error.message };
     }
   }
 
-  /**
-   * The vowel marks of a rewritten sentence. They are for a reader and a voice;
-   * the translators get the sentence without them.
-   */
-  private async vowelRewrite(
-    sentence: string,
-  ): Promise<{ text: string; steps: StepTiming[] }> {
+  /** What `language` still needs before the sentence is read or spoken. */
+  private async finish(
+    text: string,
+    language: SpokenLanguage,
+    client: OllamaTextClient,
+    steps: StepTiming[],
+  ): Promise<string> {
     const settings = this.opts.settings;
-    const client = this.opts.text;
-    const steps: StepTiming[] = [];
-    if (!client || this.standardOf(settings.variety).language !== 'ar')
-      return { text: sentence, steps };
-    const vowelling = stepMeter('vowelling');
-    const text = await addTashkeel(
-      sentence,
-      client,
-      settings.tashkeelModel,
-      settings.timeoutMs,
-      settings.tashkeelEngine,
-      vowelling,
-    );
-    vowelling.into(steps);
-    return { text, steps };
+    switch (FINISHING_STEP[language]) {
+      case null:
+        return text;
+      case 'vowel-marks': {
+        if (!settings.tashkeel) return text;
+        const meter = stepMeter('vowelling');
+        const marked = await addTashkeel(
+          text,
+          client,
+          settings.tashkeelModel,
+          settings.timeoutMs,
+          settings.tashkeelEngine,
+          meter,
+        );
+        meter.into(steps);
+        return marked;
+      }
+    }
   }
 
   /**
    * One channel's caption of one segment.
    *
    * A `source` channel is the words as the speech model heard them; a `target`
-   * channel is built from `base`, which is the same sentence after the room's
-   * dialect rewrite. Keeping both in one object is what lets the room's own
-   * column show the dialect: the rewrite is not visible anywhere else, and a
-   * person tuning the rewrite rule has to be able to compare the two.
+   * channel is built from `base`, which is the standard form of the same
+   * sentence. Keeping both in one object is what lets the room's own column show
+   * the dialect: a person tuning the rewrite rule has to compare the two.
    */
   private async answerChannel(
     queued: QueuedSegment,
@@ -863,8 +873,9 @@ export class ContinuousSession extends EventEmitter {
     const room = varietyById(settings.variety) ?? VARIETIES.en;
     const standard = this.standardOf(settings.variety);
     const baseLanguage = needsRewrite(room) ? standard.language : room.language;
-    const { base, rewritten } = words;
-    const steps = [...words.steps];
+    const { base } = words;
+    const rewritten = base !== words.heard;
+    const steps: StepTiming[] = [];
 
     const emit = (
       text: string,
@@ -881,11 +892,6 @@ export class ContinuousSession extends EventEmitter {
       this.orderGapBefore(queued.number);
       const warning = [words.warning, extra.warning].filter(Boolean).join('; ');
       const readyAt = this.now();
-      const standardArabic =
-        channel.mode === 'target' &&
-        needsRewrite(room) &&
-        standard.id === 'ar' &&
-        variety.id === standard.id;
       this.emit('caption', {
         seq: this.seq++,
         segment: queued.number,
@@ -901,9 +907,8 @@ export class ContinuousSession extends EventEmitter {
         ...(extra.untranslated ? { untranslated: extra.untranslated } : {}),
         ...(warning ? { warning } : {}),
         latencyMs: readyAt - audio.spokeUntil,
-        ...(standardArabic
-          ? { postTranscriptionMs: readyAt - audio.transcribedAt }
-          : {}),
+        sharedSteps: words.sharedSteps,
+        ...(words.standardRule ? { standardRule: words.standardRule } : {}),
         steps,
         audioMs: audio.audioMs,
         readyAt,
@@ -923,14 +928,17 @@ export class ContinuousSession extends EventEmitter {
     }
 
     if (baseLanguage === variety.language && standard.id === variety.id) {
-      // Same language and the same variety: there is nothing to change, and pretending
-      // otherwise spends a model call to produce a caption identical to this one.
-      const marked = await words.shown();
-      steps.push(...marked.steps);
-      emit(marked.text, 'ok', {
-        rewritten: marked.text !== words.heard,
-        source: marked.text,
-      });
+      // Same language and the same variety: the shared stage already made this
+      // sentence, and another model call would only repeat it.
+      if (words.standardRule) {
+        emit(base, 'source-only', {
+          rule: words.standardRule,
+          rewritten: false,
+          source: words.heard,
+        });
+      } else {
+        emit(base, 'ok', { rewritten, source: base });
+      }
       return;
     }
 
@@ -972,19 +980,7 @@ export class ContinuousSession extends EventEmitter {
       .map((s) => s.text ?? MISSING_SENTENCE)
       .join(' ')
       .replace(/…(?: …)+/gu, MISSING_SENTENCE);
-    const vowelling = stepMeter('vowelling');
-    const text =
-      variety.language === 'ar'
-        ? await addTashkeel(
-            joined,
-            client,
-            settings.tashkeelModel,
-            settings.timeoutMs,
-            settings.tashkeelEngine,
-            vowelling,
-          )
-        : joined;
-    vowelling.into(steps);
+    const text = await this.finish(joined, variety.language, client, steps);
     const missing = missingNumbers(
       translated.map((s) => s.source).join(' '),
       translated.map((s) => s.text).join(' '),

@@ -25,6 +25,9 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { CaptionRecord } from '@web3web4/privatic-core/types';
+import type { VarietyDto } from '../shared/protocol';
+import { isUnmadeStandard } from './caption-lines';
+import { nameOf } from './conference-channels';
 import {
   clockTime,
   rowTextTag,
@@ -181,6 +184,7 @@ export function ConferenceViewer({ channel }: { channel: string }) {
               caption={caption}
               newest={index === 0}
               directions={directions}
+              varieties={varieties}
             />
           ))}
         </ol>
@@ -275,11 +279,14 @@ function ViewerCaption({
   caption,
   newest,
   directions,
+  varieties,
 }: {
   caption: CaptionRecord;
   newest: boolean;
   directions: LanguageDirections;
+  varieties: readonly VarietyDto[];
 }) {
+  const unmade = isUnmadeStandard(caption, varieties);
   return (
     <li>
       <p
@@ -288,14 +295,24 @@ function ViewerCaption({
             ? 'm-0 text-caption leading-caption font-caption'
             : 'm-0 text-lead text-muted'
         }
-        {...rowTextTag(caption.variety, directions)}
+        {...rowTextTag(
+          caption.outcome === 'source-only'
+            ? caption.roomVariety
+            : caption.variety,
+          directions,
+        )}
       >
         {caption.text}
       </p>
       <p className="mt-1 mb-0 font-mono text-micro tabular-nums text-muted">
         {clockTime(caption.saidAt)}
-        {caption.outcome === 'source-only'
-          ? ' · not a translation, the answer was refused'
+        {unmade
+          ? ` · not ${nameOf(varieties, caption.variety)}, these are the words as said`
+          : caption.outcome === 'source-only'
+            ? ' · not a translation, the answer was refused'
+            : ''}
+        {caption.standardRule
+          ? ` · ${unmade ? '' : 'made from the words as heard: '}${caption.standardRule}`
           : ''}
         {caption.outcome === 'partial'
           ? ' · a sentence could not be translated'

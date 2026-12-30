@@ -289,7 +289,8 @@ CREATE TABLE IF NOT EXISTS captions (
   steps            TEXT,
   audio_ms         INTEGER,
   ready_at         INTEGER,
-  post_transcription_ms INTEGER
+  shared_steps     TEXT,
+  standard_rule    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_captions_time ON captions (said_at DESC);
 CREATE INDEX IF NOT EXISTS idx_captions_channel ON captions (channel);
@@ -344,7 +345,8 @@ const LATER_COLUMNS = {
     'steps TEXT',
     'audio_ms INTEGER',
     'ready_at INTEGER',
-    'post_transcription_ms INTEGER',
+    'shared_steps TEXT',
+    'standard_rule TEXT',
   ],
 };
 
@@ -394,8 +396,8 @@ function isStepTiming(value: unknown): value is StepTiming {
 }
 
 /** A row without step times, or with a value that is not a list of them, has none. */
-function steps(row: Record<string, unknown>): StepTiming[] {
-  const v = row['steps'];
+function steps(row: Record<string, unknown>, key = 'steps'): StepTiming[] {
+  const v = row[key];
   if (typeof v !== 'string') return [];
   try {
     const parsed: unknown = JSON.parse(v);
@@ -493,7 +495,7 @@ const TURN_COLUMNS = `seq, said_at, speaker, text, translation, heard, answer, l
 
 const CAPTION_COLUMNS = `seq, said_at, segment, channel, variety, room_variety, source, text,
   rewritten, outcome, rule, latency_ms, transcribe_model, translate_model, untranslated, warning,
-  steps, audio_ms, ready_at, post_transcription_ms`;
+  steps, shared_steps, standard_rule, audio_ms, ready_at`;
 
 /**
  * Shared WHERE builder for the rows and the total of `listCaptions`. `limit` and
@@ -528,6 +530,7 @@ function captionFilters(query: CaptionQuery): {
  */
 function toCaption(row: Record<string, unknown>): CaptionRecord {
   const rule = textOrNull(row, 'rule');
+  const standardRule = textOrNull(row, 'standard_rule');
   const untranslated = textOrNull(row, 'untranslated');
   const warning = textOrNull(row, 'warning');
   return {
@@ -545,10 +548,9 @@ function toCaption(row: Record<string, unknown>): CaptionRecord {
     ...(untranslated === null ? {} : { untranslated }),
     ...(warning === null ? {} : { warning }),
     latencyMs: num(row, 'latency_ms'),
-    ...(row['post_transcription_ms'] == null
-      ? {}
-      : { postTranscriptionMs: num(row, 'post_transcription_ms') }),
     steps: steps(row),
+    sharedSteps: steps(row, 'shared_steps'),
+    ...(standardRule === null ? {} : { standardRule }),
     ...audioAndReady(row),
     transcribeModel: str(row, 'transcribe_model'),
     translateModel: str(row, 'translate_model'),
@@ -876,8 +878,8 @@ class SqliteHistory implements HistoryStore {
         .prepare(
           `INSERT INTO captions (seq, said_at, segment, channel, variety, room_variety, source, text,
              rewritten, outcome, rule, latency_ms, transcribe_model, translate_model,
-             untranslated, warning, steps, audio_ms, ready_at, post_transcription_ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             untranslated, warning, steps, shared_steps, standard_rule, audio_ms, ready_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           caption.seq,
@@ -897,9 +899,10 @@ class SqliteHistory implements HistoryStore {
           caption.untranslated ?? null,
           caption.warning ?? null,
           JSON.stringify(caption.steps),
+          JSON.stringify(caption.sharedSteps),
+          caption.standardRule ?? null,
           caption.audioMs ?? null,
           caption.readyAt ?? null,
-          caption.postTranscriptionMs ?? null,
         );
       this.db
         .prepare(

@@ -27,7 +27,7 @@ const STEP_NAMES: Record<PipelineStep, string> = {
   repair: 'second try (mixed scripts)',
   hear: 'speech to text',
   language: 'find the language',
-  rewrite: 'dialect rewrite',
+  rewrite: 'to standard form',
   answer: 'translation',
   vowelling: 'vowel marks',
   'speech-start': 'voice start',
@@ -62,6 +62,38 @@ export function stepTimeLabel(step: StepTiming): string {
 
 export function stepLabel(step: StepTiming): string {
   return [stepTimeLabel(step), ...(step.model ? [step.model] : [])].join(' · ');
+}
+
+/** A step in the words a person uses for it. */
+export function stepName(step: StepTiming): string {
+  return STEP_NAMES[step.step];
+}
+
+/**
+ * What did a step: the model or engine asked, and how much of the time went on
+ * loading it.
+ */
+export function stepDoer(step: StepTiming): string | undefined {
+  const load =
+    step.loadMs !== undefined && step.loadMs >= NOTABLE_LOAD_MS
+      ? `including ${spanLabel(step.loadMs)} to load it`
+      : undefined;
+  return [step.model, load].filter(Boolean).join(', ') || undefined;
+}
+
+/**
+ * When a caption reached the screen, counted from the end of the speech. The
+ * voice starts afterwards, so its time is taken out of the end-to-end figure.
+ */
+export function shownNote(caption: {
+  readyAt?: number;
+  latencyMs: number;
+  steps: readonly StepTiming[];
+}): string | undefined {
+  if (caption.readyAt === undefined) return undefined;
+  const voice =
+    caption.steps.find((step) => step.step === 'speech-start')?.ms ?? 0;
+  return `Shown ${spanLabel(caption.latencyMs - voice)} after the speaker stopped, at ${clockTime(caption.readyAt)}.`;
 }
 
 /**

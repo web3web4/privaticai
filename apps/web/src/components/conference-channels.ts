@@ -56,7 +56,7 @@ export function channelOptions(
       label: 'As the room said it',
       native: room.nativeName,
       hint: dialect
-        ? 'The words exactly as they were heard, before the rewrite.'
+        ? `The words exactly as they were heard, before they are turned into ${nameOf(varieties, room.standard)}.`
         : 'The sentence as it was heard.',
     },
   ];
@@ -105,6 +105,6 @@ export function channelKind(
 ): string {
   if (channel.mode === 'source') return 'as the room said it';
   if (room && room.standard !== room.id && channel.variety === room.standard)
-    return "the room's words, rewritten";
+    return 'standard form';
   return 'translation';
 }

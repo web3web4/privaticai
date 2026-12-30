@@ -634,13 +634,14 @@ describeSqlite('a file from an earlier schema', () => {
         'ALTER TABLE captions DROP COLUMN steps;\nALTER TABLE turns DROP COLUMN steps;\n' +
         'ALTER TABLE captions DROP COLUMN audio_ms;\nALTER TABLE turns DROP COLUMN audio_ms;\n' +
         'ALTER TABLE captions DROP COLUMN ready_at;\nALTER TABLE turns DROP COLUMN ready_at;\n' +
-        'ALTER TABLE captions DROP COLUMN post_transcription_ms;\n' +
+        'ALTER TABLE captions DROP COLUMN shared_steps;\n' +
+        'ALTER TABLE captions DROP COLUMN standard_rule;\n' +
         'ALTER TABLE records DROP COLUMN steps;',
     );
     older.close();
 
     const store = await openStore('v3.db');
-    expect(store.listCaptions().rows[0]?.postTranscriptionMs).toBeUndefined();
+    expect(store.listCaptions().rows[0]?.sharedSteps).toEqual([]);
     await store.record(record());
     expect((await store.get(1))?.steps).toEqual(record().steps);
     const timed = turn({ audioMs: 3_200, readyAt: 1_700_000_011_000 });
@@ -650,7 +651,8 @@ describeSqlite('a file from an earlier schema', () => {
       seq: 2,
       audioMs: 3_500,
       readyAt: 1_700_000_021_000,
-      postTranscriptionMs: 0,
+      sharedSteps: [{ step: 'rewrite', ms: 900, model: 'qwen3:4b' }],
+      standardRule: 'the model refused to rewrite it',
       outcome: 'partial',
       untranslated: 'One sentence.',
       warning: 'Check the numbers: 62',
@@ -678,6 +680,7 @@ function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     outcome: 'ok',
     latencyMs: 810,
     steps: [{ step: 'queue', ms: 40 }],
+    sharedSteps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'qwen3:4b',
     ...over,

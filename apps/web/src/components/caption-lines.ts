@@ -14,6 +14,7 @@ import type {
   SessionChannel,
   SessionGap,
   StepTiming,
+  VarietyId,
 } from '@web3web4/privatic-core/types';
 
 /** One row: one part of the room, and whatever each language made of it. */
@@ -77,116 +78,154 @@ function linePosition(line: CaptionLine): number {
 }
 
 /**
- * The columns of the table, in the order a reader meets them.
- *
- * The words as the room said them lead, so the reader can see what a translation
- * was made from; after them, each language in the order the person running the
- * session opened them.
+ * A column of the table: one stage a part of the room goes through. It is heard,
+ * a dialect is turned into its standard form, and that form is translated.
  */
-export function captionColumns<T extends { mode: string }>(
-  channels: readonly T[],
-): T[] {
-  return [
-    ...channels.filter((channel) => channel.mode === 'source'),
-    ...channels.filter((channel) => channel.mode !== 'source'),
-  ];
+export interface TableColumn extends SessionChannel {
+  stage: 'heard' | 'standard' | 'translation';
+  /** Whether the session captions into it. The standard form has a column either way. */
+  onShow: boolean;
 }
-
-/** The step that belongs to the table row, not to any one language. */
-const WAIT_FOR_QUIET = 'end-of-speech';
-
-/** The work every language shares, all of it done before the words were known. */
-const SHARED_STEPS: readonly PipelineStep[] = [
-  WAIT_FOR_QUIET,
-  'upload',
-  'decode',
-  'queue',
-];
 
 /**
- * The steps a language column owns.
+ * The columns in the order the work happens, so a reader sees what each was made
+ * from. Translations keep the order the person running the session opened them.
  *
- * A column is one language's work on a part of the room: the wait for quiet
- * belongs to the row, and everything before it is the same for every language,
- * so a column shows the work that started when the words were known. The words
- * as the room said them keep the steps only they went through — the recording
- * upload and the queue — because that is what made their own transcription.
+ * `standard` is the standard variety of a dialect room, else `undefined`. A
+ * listener who follows one language gets that column alone.
  */
-export function columnSteps(
-  caption: CaptionRecord,
-  channel: SessionChannel,
-): readonly StepTiming[] {
-  if (channel.mode === 'source') {
-    return caption.steps.filter((step) => step.step !== WAIT_FOR_QUIET);
+export function tableColumns(
+  channels: readonly SessionChannel[],
+  standard: VarietyId | undefined,
+  following: boolean,
+): TableColumn[] {
+  const columns = channels.map((channel): TableColumn => ({
+    ...channel,
+    stage:
+      channel.mode === 'source'
+        ? 'heard'
+        : channel.variety === standard
+          ? 'standard'
+          : 'translation',
+    onShow: true,
+  }));
+  const at = (stage: TableColumn['stage']) =>
+    columns.filter((column) => column.stage === stage);
+  const made = at('standard');
+  if (
+    standard !== undefined &&
+    !following &&
+    made.length === 0 &&
+    at('translation').length > 0
+  ) {
+    made.push({
+      id: `${standard}!`,
+      variety: standard,
+      mode: 'target',
+      stage: 'standard',
+      onShow: false,
+    });
   }
-  const hearing = caption.steps.findIndex((step) => step.step === 'hear');
-  return hearing >= 0
-    ? caption.steps.slice(hearing + 1)
-    : caption.steps.filter((step) => !SHARED_STEPS.includes(step.step));
+  return [...at('heard'), ...made, ...at('translation')];
 }
 
-/** The wait for quiet of a part of the room, which every column shares. */
-export function rowWaitQuiet(
+/** The silence that ended a part of the room, which no column worked for. */
+export function rowWait(
   cells: Iterable<CaptionRecord>,
 ): StepTiming | undefined {
   for (const caption of cells) {
-    const wait = caption.steps.find((step) => step.step === WAIT_FOR_QUIET);
+    const wait = caption.sharedSteps.find(
+      (step) => step.step === 'end-of-speech',
+    );
     if (wait) return wait;
   }
   return undefined;
 }
 
-/** What one column of one caption shows: its steps, and their total. */
-export interface ColumnTiming {
-  /** Each step measured from the end of the one before it. */
-  steps: readonly StepTiming[];
-  /** Time from the words being known until this column's output was spoken. */
-  totalMs: number | undefined;
-  /** The step that closed the column, shown beside the total. */
-  last: StepTiming | undefined;
+/** What one row shows in one column. */
+export interface TableCell {
+  /** The caption of the column's own channel. */
+  caption?: CaptionRecord;
+  /** The caption this cell reached the screen with: its own, or the first answer. */
+  arrived: CaptionRecord;
+  /** The sentence, when there is one to show. */
+  text?: string;
+  /** Why the room's dialect has no standard form, when it has none. */
+  standardRule?: string;
   /**
-   * Time from the speech stopping until this column's output was spoken, the
-   * same in every column of the row: it counts the wait for quiet the row shows
-   * and the work every column shares.
+   * The work of this column's stage, and of any earlier stage that has no column
+   * here, so that no time of the row goes unshown.
    */
-  sinceStartMs: number | undefined;
+  steps: readonly StepTiming[];
+}
+
+/** The shared steps that make the standard form of a dialect. */
+const STANDARD_STEPS: ReadonlySet<PipelineStep> = new Set([
+  'rewrite',
+  'vowelling',
+]);
+
+/** A cell, or `undefined` while nothing that belongs in it has arrived. */
+export function tableCell(
+  row: CaptionRowData,
+  column: TableColumn,
+  columns: readonly TableColumn[],
+): TableCell | undefined {
+  const caption = column.onShow ? row.cells.get(column.id) : undefined;
+  // Without a channel of its own, the standard form is read from the first answer
+  // made from it. The `!` marks a channel that answers the room.
+  const from =
+    caption ??
+    (column.onShow
+      ? undefined
+      : [...row.cells.values()]
+          .filter((other) => other.channel.endsWith('!'))
+          .sort((left, right) => left.seq - right.seq)[0]);
+  if (!from) return undefined;
+
+  const has = (stage: TableColumn['stage']) =>
+    columns.some((other) => other.stage === stage);
+  const shared = from.sharedSteps.filter(
+    (step) => step.step !== 'end-of-speech',
+  );
+  const heard = shared.filter((step) => !STANDARD_STEPS.has(step.step));
+  const standard = shared.filter((step) => STANDARD_STEPS.has(step.step));
+  // The standard form's time goes to its own column, or to each translation when
+  // there is none. Without a column for the words heard, their time goes there too.
+  const takesStandard =
+    column.stage === 'standard' ||
+    (column.stage === 'translation' && !has('standard'));
+  const takesHeard =
+    column.stage === 'heard' || (takesStandard && !has('heard'));
+  const earlier = [
+    ...(takesHeard ? heard : []),
+    ...(takesStandard ? standard : []),
+  ];
+  // A refused standard form leaves only the room's words, which have a column.
+  const text =
+    caption?.text ??
+    (from.standardRule === undefined ? from.source : undefined);
+  return {
+    ...(caption ? { caption } : {}),
+    arrived: from,
+    ...(text === undefined ? {} : { text }),
+    ...(from.standardRule === undefined
+      ? {}
+      : { standardRule: from.standardRule }),
+    steps: [...earlier, ...(caption?.steps ?? [])],
+  };
 }
 
 /**
- * A column's timings, with the total added up from its own steps.
- *
- * The sum, not the latency the engine stored: that one starts when the speech
- * stops, so it counts the wait for quiet, which the row shows, and the work
- * every column shares. Both numbers are shown, since they answer different
- * questions: how long this language took, and how long the listener waited.
- *
- * Every column starts its own work when the words are known, so both counts
- * start there. The end-to-end number is kept as it is stored, because that is
- * the span a record without steps has: nothing separates the wait from the work.
+ * Whether this is the standard-form channel showing the room's own words because
+ * no standard form was made.
  */
-export function columnTiming(
+export function isUnmadeStandard(
   caption: CaptionRecord,
-  channel: SessionChannel,
-): ColumnTiming {
-  const steps = columnSteps(caption, channel);
-  if (steps.length === 0) {
-    // Nothing to add up: a record from before steps were kept. A translation
-    // column falls back on the number its own span always meant; the room's own
-    // column has no separate number to show.
-    return {
-      steps,
-      totalMs:
-        channel.mode === 'source'
-          ? caption.latencyMs
-          : caption.postTranscriptionMs,
-      last: undefined,
-      sinceStartMs: caption.latencyMs,
-    };
-  }
-  return {
-    steps,
-    totalMs: steps.reduce((total, step) => total + step.ms, 0),
-    last: steps.at(-1),
-    sinceStartMs: caption.latencyMs,
-  };
+  varieties: readonly { id: string; standard: string }[],
+): boolean {
+  const room = varieties.find((row) => row.id === caption.roomVariety);
+  return (
+    caption.standardRule !== undefined && caption.variety === room?.standard
+  );
 }

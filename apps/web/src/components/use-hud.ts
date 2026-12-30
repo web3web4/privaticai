@@ -98,15 +98,11 @@ function voiced<
   T extends {
     latencyMs: number;
     steps: StepTiming[];
-    postTranscriptionMs?: number;
   },
 >(output: T, ms: number): T {
   return {
     ...output,
     latencyMs: output.latencyMs + ms,
-    ...(output.postTranscriptionMs === undefined
-      ? {}
-      : { postTranscriptionMs: output.postTranscriptionMs + ms }),
     steps: [...output.steps, { step: 'speech-start', ms }],
   };
 }

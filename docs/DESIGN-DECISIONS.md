@@ -1776,15 +1776,18 @@ rewrite rule. Nothing else is inferred, and nothing is detected.
   sentence is a **channel of its own** (`ar!`), not a replacement of the room's
   words. For a dialect of the same language that channel costs nothing: the rewrite
   that a translation would have needed has already run for it.
-- The rewrite runs once per segment, not once per channel: two Arabic channels
-  share one standardised sentence. Translations are made from it without the
-  vowel marks, which are added only to what is shown or spoken.
+- The standard-form stage runs once per segment, not once per channel: the
+  rewrite, its check, then the finishing step of the standard language
+  (`FINISHING_STEP`; for Arabic, the vowel marks unless they are switched off).
+  Every translation, and the context sentences of the next segment, read that
+  finished form. The stage is skipped while only the room's own column is open.
 - The answer is validated before it is shown or spoken (`checkRewrite()`): an
   unchanged answer is accepted and marked unchanged, a refusal is refused, an
   answer in the wrong script is refused, an answer far longer than the source is
-  refused. A refused rewrite falls back to the words as heard with the rule that
-  refused it printed next to them — and it is never read aloud, because a caption
-  nobody translated must not be spoken as if somebody had (D3, D38).
+  refused. A rewrite that is refused or fails leaves the words as heard. The
+  standard-form column shows them as `source-only`, so they are never read aloud
+  as the standard form (D3, D38), and every translation made from them carries
+  the rule in `standardRule`, which the page prints.
 - The rule is text the presenter can edit on `/conference`, in the same card shape
   as the translation rules on `/setup`, and empty text hands it back to the one
   this build ships with. Dialect rewriting is a wording problem, so the wording is
@@ -1984,25 +1987,31 @@ start of the voice.
 **Why.** One total cannot say whether a slow answer was a cold model, the
 translation or the vowel marks.
 
-- The total of an exchange and of the room's own column starts when the speaker
-  stopped, because that is the delay a listener feels. A translation column's
-  total starts when the words were known: the silence, the upload and the shared
-  transcription belong to the row, not to each language. A turn and a caption
-  also carry the length of their audio and the moment they were ready.
+- The total of an exchange starts when the speaker stopped, because that is the
+  delay a listener feels. A turn and a caption also carry the length of their
+  audio and the moment they were ready.
 - A step that did not run has no entry. The meter wraps the text client, so a
   stage that found nothing to do lists nothing.
-- A caption lists only what it waited for. The room's own words are sent before
-  the dialect rewrite, and only the column that shows the standard form waits for
-  its vowel marks.
-- Each listed step is measured from the end of the step before it, and a column's
-  total is the sum of the steps it lists, so a detail never repeats a running
-  total and a total never counts a step the reader cannot see.
-- The opened detail leads with that sum, which is the delay this language caused,
-  and ends with the end-to-end time the record kept, which is the delay the
-  listener felt. They differ whenever a column shares work with its row, and
+- A caption separates shared and own work. `sharedSteps` lists what was done once
+  for the segment and this caption waited for: the pause, the queue, the
+  transcription, and the standard form of a dialect. `steps` lists the work of
+  its channel alone: the translation, its vowel marks and the voice start.
+- The conference table shows each time once, under the stage that spent it: the
+  pause beside the time of the sentence, the queue and the transcription under
+  the room's words, the rewrite and its vowel marks under the standard form, and
+  each translation's own steps under it. A dialect room has a standard-form
+  column while any translation is on show, whether or not that channel is. A
+  stage with no column is shown in the next one, so no time is lost.
+- Each listed step is measured from the end of the step before it, and a total is
+  the sum of the steps it lists, so a detail never repeats a running total and a
+  total never counts a step the reader cannot see.
+- An opened detail leads with that sum where there is more than one figure to
+  add, and ends with the end-to-end time the record kept, which is the delay the
+  listener felt. The two differ whenever an output shares work with its row, and
   neither is a correction of the other, so both are named.
-- The silence that ends a sentence is shared by every column, so the conference
-  table shows it once, in the row.
+- A cell of the conference table shows the sum once, as its label. Opened, it
+  lists the steps and says when the caption reached the screen, counted from the
+  end of the speech without the voice that starts afterwards.
 - Model load time is listed apart, from Ollama's `load_duration`. The
   transcription route reports none, so a cold speech model is inside `hear`.
 - The channels of a room run side by side, so the steps of two columns are never
@@ -2011,7 +2020,6 @@ translation or the vowel marks.
 - The words of a turn are sent to the page before the answer is asked for
   (`heard`). Nothing speaks them.
 
-**Consequences.** The record keeps the steps as one JSON column per table, so
-models can be compared over many runs, with the end-to-end total and the
-post-transcription time beside them. The voice start is known only to the tab
-that speaks, and it is not recorded.
+**Consequences.** The record keeps each list of steps as a JSON column, so models
+can be compared over many runs, with the end-to-end total beside them. The voice
+start is known only to the tab that speaks, and it is not recorded.

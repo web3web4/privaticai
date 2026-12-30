@@ -1,5 +1,13 @@
-import type { StepTiming } from '@web3web4/privatic-core/types';
-import { clockTime, spanLabel, stepLabel, stepTimeLabel } from './labels';
+import type { CaptionRecord, StepTiming } from '@web3web4/privatic-core/types';
+import {
+  clockTime,
+  shownNote,
+  spanLabel,
+  stepDoer,
+  stepLabel,
+  stepName,
+  stepTimeLabel,
+} from './labels';
 
 /**
  * The timings of one output: the steps it took and when it was ready.
@@ -13,18 +21,12 @@ export function StepTimes({
   latencyMs,
   steps,
   readyAt,
-  last,
   sinceStartMs,
 }: {
   /** What the host counted as this output's total, shown when no step was kept. */
   latencyMs?: number;
   steps: readonly StepTiming[];
   readyAt?: number;
-  /**
-   * The step that closed this column. A host that shows one caption among several
-   * knows which step of the shared work is its own last one.
-   */
-  last?: StepTiming;
   /**
    * How long the whole task took, from the speaker's pause until this output was
    * ready. It is longer than the step total whenever the output shared work with
@@ -62,12 +64,12 @@ export function StepTimes({
       </span>
     );
   }
-  const lastStep = last ?? steps.at(-1);
+  const last = steps.at(-1);
   return (
     <details className="inline-block align-top">
       <summary className="cursor-pointer">
         {total}
-        {lastStep && ` · ${stepTimeLabel(lastStep)}`}
+        {last && ` · ${stepTimeLabel(last)}`}
         <span className="sr-only"> · details</span>
       </summary>
       <ul className="m-0 mt-1 list-disc space-y-1 pl-5 text-meta text-muted">
@@ -83,6 +85,55 @@ export function StepTimes({
           )}
           {sinceStart && <p className="m-0">{sinceStart} since start</p>}
         </div>
+      )}
+    </details>
+  );
+}
+
+/**
+ * The timings of one cell of the conference table. The label is the one figure
+ * for the cell; opening it lists the steps, what did each, and when the caption
+ * reached the screen.
+ */
+export function CellTimes({
+  steps,
+  arrived,
+}: {
+  steps: readonly StepTiming[];
+  /** The caption this cell reached the screen with. */
+  arrived: CaptionRecord;
+}) {
+  const shown = shownNote(arrived);
+  if (steps.length === 0) {
+    return shown ? <p className="m-0">{shown}</p> : null;
+  }
+  return (
+    <details>
+      <summary className="cursor-pointer tabular-nums">
+        took {spanLabel(steps.reduce((sum, step) => sum + step.ms, 0))}
+        <span className="sr-only"> · details</span>
+      </summary>
+      <ul className="m-0 mt-1 list-none space-y-1 p-0">
+        {steps.map((step, i) => {
+          const doer = stepDoer(step);
+          return (
+            <li
+              key={`${step.step}-${i}`}
+              className="flex items-start justify-between gap-2"
+            >
+              <span>
+                {stepName(step)}
+                {doer && <span className="block opacity-75">{doer}</span>}
+              </span>
+              <span className="shrink-0 tabular-nums text-fg">
+                {spanLabel(step.ms)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {shown && (
+        <p className="m-0 mt-2 border-t border-line/60 pt-1">{shown}</p>
       )}
     </details>
   );

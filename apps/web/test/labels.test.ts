@@ -18,9 +18,11 @@ import {
   outcomeLabel,
   OUTCOME_OPTIONS,
   rowTextTag,
+  shownNote,
   SOURCE_PENDING,
   sourceLabel,
   spokenTime,
+  stepDoer,
   stepLabel,
   stepTimeLabel,
   turnLines,
@@ -125,6 +127,29 @@ describe('stepLabel', () => {
     expect(stepTimeLabel({ step: 'speech-start', ms: 100 })).toBe(
       'voice start 0.1 s',
     );
+  });
+});
+
+describe('a conference cell’s timing', () => {
+  it('says what did a step, and its load only when a model was loaded', () => {
+    expect(
+      stepDoer({ step: 'answer', ms: 2_600, loadMs: 900, model: 'qwen3:4b' }),
+    ).toBe('qwen3:4b, including 0.9 s to load it');
+    expect(stepDoer({ step: 'queue', ms: 200, loadMs: 40 })).toBeUndefined();
+  });
+
+  it('counts the time to the screen without the voice that starts later', () => {
+    const readyAt = 1_700_000_000_000;
+    expect(
+      shownNote({
+        readyAt,
+        latencyMs: 1_900,
+        steps: [
+          { step: 'answer', ms: 500 },
+          { step: 'speech-start', ms: 600 },
+        ],
+      }),
+    ).toBe(`Shown 1.3 s after the speaker stopped, at ${clockTime(readyAt)}.`);
   });
 });
 

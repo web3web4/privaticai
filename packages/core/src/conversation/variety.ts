@@ -107,6 +107,17 @@ export const VARIETY_ORDER: readonly VarietyId[] = [
   'ar-eg',
 ];
 
+/** Work a written sentence still needs before a translator or a voice reads it. */
+export type FinishingStep = 'vowel-marks';
+
+/** A new language has to choose here, or the build fails. */
+export const FINISHING_STEP: Record<SpokenLanguage, FinishingStep | null> = {
+  ar: 'vowel-marks',
+  de: null,
+  en: null,
+  tr: null,
+};
+
 /** Is `value` one of the known variety ids? */
 export function isVarietyId(value: unknown): value is VarietyId {
   return (

@@ -436,13 +436,14 @@ that closed it, and **details** ends with the full wait since the speaker
 stopped.
 
 An exchange also shows how long the recording was, and when its answer was ready.
-A row of the conference table shows the length of its slice of the room and the
-silence that ended it, which every column shares, and **details** says when each
-caption was ready. The words a turn heard appear on the page before their
-translation, and the room's own words before the dialect rewrite. The record keeps
-the step times, the audio length and the ready time; the time the voice took to
-start is shown only in the tab that speaks. The record also keeps the end-to-end
-time of a caption.
+A row of the conference table shows the length of its slice of the room, the
+silence that ended it, and under each column how long that column's own work took.
+Opening it lists each step with the model that did it, and says when the caption
+was shown, counted from the end of the speech. The words a turn heard appear on the page before their
+translation, and the room's own words before the standard form of a dialect. The
+record keeps the step times, the audio length and the ready time; the time the
+voice took to start is shown only in the tab that speaks. The record also keeps
+the end-to-end time of a caption.
 
 ### Speech models this app runs
 
@@ -510,13 +511,15 @@ A dialect is a **declared** rewrite, never a detected language. Declaring the ro
 rewrite rule is chosen. Nothing is guessed.
 
 Two columns come out of that. The room's column keeps the words **exactly as heard**,
-dialect and all, costs no model call and does not wait for the rewrite. The **Standard Arabic** column is a channel
-of its own (`ar!`): the session rewrites what it heard into Modern Standard Arabic,
-once per sentence, and every other language is answered from that. So a bad rewrite is
-visible next to the words it came from, and the record still holds what was actually
-said. A rewrite that the model refuses, answers in the wrong script, or answers at an
-impossible length is dropped, and the caption shows the words as heard with the reason
-printed next to it. It is never read out as if it had been translated.
+dialect and all, costs no model call and does not wait for the rewrite. The
+**Standard Arabic** column is a channel of its own (`ar!`): once per sentence, the
+session rewrites what it heard into Modern Standard Arabic, checks it and adds the
+vowel marks (unless they are switched off). Every other language is translated from
+that sentence. So a bad rewrite is visible next to the words it came from, and the
+record still holds what was actually said. A rewrite that fails, that the model
+refuses, or that comes back in the wrong script or at an impossible length is
+dropped: the words as heard are translated instead, the page names the reason, and
+the Standard Arabic column is never read out.
 
 Both rules — the dialect rewrite and the translation — are shown on the page and can
 be edited there, so tuning the wording does not mean editing code. Empty text hands a
@@ -524,13 +527,16 @@ rule back to the one this build ships with. Neither has an environment variable:
 stored settings file holds them, which is also why **Reset to server defaults** on
 `/setup` returns every rule to its built-in wording.
 
-The captions are a table, not a feed: one row per sentence of the room, first the
-time it was said, then the words as the room said them, then a column for each
-language on show. Each column header says which of the three it is — the words as the
-room said them, those words rewritten, or a translation. Reading a talk in two languages means comparing them, and side by side the
-comparison is one glance. A language still working on a sentence leaves its cell
-empty; a cut the models never captioned takes a row of its own across the whole
-table, saying how much is missing and why.
+The captions are a table, not a feed: one row per sentence of the room, read from
+left to right in the order the work happens. **Said** holds when it was said, how
+long it was and the silence that ended it. Then come the words as the room said
+them, the standard form of a dialect, and a column for each translation. The
+standard form has its column whether or not its channel is on show. Each column
+header says which of the three it is — the words as the room said them, the
+standard form, or a translation. Reading a talk in two languages means comparing
+them, and side by side the comparison is one glance. A language still working on a
+sentence leaves its cell empty; a cut the models never captioned takes a row of
+its own across the whole table, saying how much is missing and why.
 
 Each column header carries a **Full screen** link, and that address — say
 `/conference/de!` — is a page of its own: one language, no navigation, nothing
@@ -585,7 +591,8 @@ node tools/conference-eval/run.mjs <folder> --speech gemma4:e4b,gemma4:12b \
 The report (`report.md` in the folder) gives the word error rate of each speech
 model, a character F-score (chrF, higher is better) for each translation model and
 channel, the refused captions, and every text side by side. `--prompt <file>`
-tries other translation rules.
+tries other translation rules. `--no-tashkeel` translates from the standard form
+without vowel marks and writes `report-no-tashkeel.md`, to compare the two.
 
 ### Assist modes
 

@@ -96,6 +96,7 @@ function settings(over: Partial<SessionSettings> = {}): SessionSettings {
     translateModel: 'gemma4:e4b',
     tashkeelModel: 'gemma4:e4b',
     tashkeelEngine: 'llm',
+    tashkeel: true,
     timeoutMs: 5_000,
     ...over,
   };
@@ -123,6 +124,7 @@ function running(opts: {
   ) => string | Error | Promise<string | Error>;
   settings?: Partial<SessionSettings>;
   start?: boolean;
+  withoutTextModel?: boolean;
 }) {
   const text = new FakeText(
     opts.reply ?? ((kind) => (kind === 'translate' ? 'Anderes Ergebnis' : '')),
@@ -130,7 +132,7 @@ function running(opts: {
   const speech = microphone(opts.heard ?? 'the room said something');
   const session = new ContinuousSession({
     speech,
-    text,
+    text: opts.withoutTextModel ? null : text,
     settings: settings(opts.settings),
   });
   const captions: CaptionRecord[] = [];
@@ -160,14 +162,18 @@ describe('one segment, every channel', () => {
     session.stop();
 
     const german = captions.find((c) => c.channel === 'de')!;
-    expect(german.steps.map((s) => s.step)).toEqual([
+    expect(german.steps.map((s) => s.step)).toEqual(['answer']);
+    expect(german.sharedSteps.map((s) => s.step)).toEqual([
       'end-of-speech',
       'hear',
-      'answer',
     ]);
     expect(german.latencyMs).toBeGreaterThanOrEqual(700);
     const english = captions.find((c) => c.channel === 'en')!;
-    expect(english.steps.map((s) => s.step)).toEqual(['end-of-speech', 'hear']);
+    expect(english.steps).toEqual([]);
+    expect(english.sharedSteps.map((s) => s.step)).toEqual([
+      'end-of-speech',
+      'hear',
+    ]);
   });
 
   it('answers every channel once per segment, in order', async () => {
@@ -523,74 +529,122 @@ describe('a declared dialect is rewritten once for the room', () => {
 
     const by = (id: string) => t.captions.find((c) => c.channel === id)!;
     const steps = (id: string) => by(id).steps.map((s) => s.step);
+    const shared = (id: string) => by(id).sharedSteps.map((s) => s.step);
     expect(rewritesBefore[0]).toBe(0);
-    expect(steps('ar-eg')).toEqual(['hear']);
+    expect(shared('ar-eg')).toEqual(['hear']);
     expect(by('ar-eg').audioMs).toBe(2_000);
-    // A translation is made from the sentence without the marks, so only the
-    // column that shows them lists them.
-    expect(steps('en')).not.toContain('vowelling');
-    expect(steps('ar!')).toContain('vowelling');
+    expect(shared('en')).toEqual(['hear', 'rewrite', 'vowelling']);
+    expect(shared('ar!')).toEqual(shared('en'));
+    expect(steps('ar-eg')).toEqual([]);
+    expect(steps('ar!')).toEqual([]);
+    expect(steps('en')).toEqual(['answer']);
   });
 
-  it.each([
-    { refused: false, standardMs: 500 },
-    { refused: true, standardMs: 300 },
-  ])(
-    'times Standard Arabic after transcription when rewrite refused: $refused',
-    async ({ refused, standardMs }) => {
-      let now = 10_000;
-      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-      try {
-        const standard = 'أنا ذاهب إلى السوق الآن';
-        const run = running({
-          heard: () => {
-            now += 5_000;
-            return egyptian;
-          },
-          reply: (kind) => {
-            if (kind === 'rewrite') {
-              now += 300;
-              return refused ? 'I cannot rewrite this' : standard;
-            }
-            if (kind === 'vowel') {
-              now += 200;
-              return standard;
-            }
-            return 'I am going to the market now';
-          },
-          settings: {
-            variety: 'ar-eg',
-            channels: [
-              { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
-              { id: 'ar!', variety: 'ar', mode: 'target' },
-              { id: 'en!', variety: 'en', mode: 'target' },
-            ],
-          },
-        });
-        run.session.pushSegment({ ...segment(pcm(2)), quietMs: 700 });
-        await run.session.settled();
-        run.session.stop();
+  it('gives the translator and the next sentence the vowelled form', async () => {
+    const standard = 'أنا ذاهب إلى السوق الآن';
+    const marked = 'أَنَا ذَاهِبٌ إِلَى السُّوقِ الآنَ';
+    const { session, text, captions } = running({
+      heard: egyptian,
+      reply: (kind) => {
+        if (kind === 'rewrite') return standard;
+        if (kind === 'vowel') return marked;
+        return 'I am going to the market now';
+      },
+      settings: { variety: 'ar-eg', channels: CHANNELS.slice(0, 1) },
+    });
+    session.pushSegment(segment(pcm(2)));
+    session.pushSegment(segment(pcm(2)));
+    await session.settled();
+    session.stop();
 
-        const source = run.captions.find(
-          (caption) => caption.channel === 'ar-eg',
-        );
-        const arabic = run.captions.find(
-          (caption) => caption.channel === 'ar!',
-        );
-        const english = run.captions.find(
-          (caption) => caption.channel === 'en!',
-        );
-        expect(source?.latencyMs).toBe(5_700);
-        expect(arabic?.latencyMs).toBe(5_700 + standardMs);
-        expect(arabic?.postTranscriptionMs).toBe(standardMs);
-        expect(source?.postTranscriptionMs).toBeUndefined();
-        expect(english?.postTranscriptionMs).toBeUndefined();
-        expect(english?.latencyMs).toBe(5_700 + standardMs);
-      } finally {
-        clock.mockRestore();
-      }
-    },
-  );
+    const translations = text.calls.filter(
+      (c) => kindOf(c.system) === 'translate',
+    );
+    expect(translations.map((c) => c.prompt)).toEqual([marked, marked]);
+    expect(translations[1]?.system).toContain(marked);
+    expect(captions[0]?.source).toBe(marked);
+    expect(captions[0]?.rewritten).toBe(true);
+  });
+
+  it('adds no vowel marks anywhere when they are switched off', async () => {
+    const standard = 'أنا ذاهب إلى السوق الآن';
+    const { session, text, captions } = running({
+      heard: egyptian,
+      reply: (kind) => (kind === 'rewrite' ? standard : 'ذاهب'),
+      settings: {
+        variety: 'ar-eg',
+        tashkeel: false,
+        channels: [{ id: 'ar!', variety: 'ar', mode: 'target' }],
+      },
+    });
+    session.pushSegment(segment(pcm(2)));
+    await session.settled();
+    session.update({
+      variety: 'en',
+      channels: [{ id: 'ar!', variety: 'ar', mode: 'target' }],
+    });
+    session.pushSegment(segment(pcm(2)));
+    await session.settled();
+    session.stop();
+
+    expect(text.countOf('vowel')).toBe(0);
+    expect(captions.map((c) => c.text)).toEqual([standard, 'ذاهب']);
+  });
+
+  it('makes no standard form when only the room’s own words are on show', async () => {
+    const { session, text, segments, captions } = running({
+      heard: egyptian,
+      settings: {
+        variety: 'ar-eg',
+        channels: [{ id: 'ar-eg', variety: 'ar-eg', mode: 'source' }],
+      },
+    });
+    session.pushSegment(segment(pcm(2)));
+    await session.settled();
+    session.stop();
+
+    expect(text.calls).toEqual([]);
+    expect(segments.map((s) => s.outcome)).toEqual(['ok']);
+    expect(captions.map((c) => c.text)).toEqual([egyptian]);
+  });
+
+  it('counts the shared stage in the wait of every channel that needs it', async () => {
+    let now = 10_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const run = running({
+        heard: () => {
+          now += 5_000;
+          return egyptian;
+        },
+        reply: (kind) => {
+          if (kind === 'rewrite') {
+            now += 300;
+            return 'أنا ذاهب إلى السوق الآن';
+          }
+          if (kind === 'vowel') {
+            now += 200;
+            return 'أنا ذاهب إلى السوق الآن';
+          }
+          return 'I am going to the market now';
+        },
+        settings: {
+          variety: 'ar-eg',
+          channels: [
+            { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
+            { id: 'ar!', variety: 'ar', mode: 'target' },
+          ],
+        },
+      });
+      run.session.pushSegment({ ...segment(pcm(2)), quietMs: 700 });
+      await run.session.settled();
+      run.session.stop();
+
+      expect(run.captions.map((c) => c.latencyMs)).toEqual([5_700, 6_200]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 
   it('calls no rewrite for a room that speaks a standard variety', async () => {
     const { session, text } = running({
@@ -603,35 +657,73 @@ describe('a declared dialect is rewritten once for the room', () => {
     expect(text.countOf('rewrite')).toBe(0);
   });
 
-  it('falls back to the words as heard when the rewrite is refused', async () => {
-    const { session, captions } = running({
-      heard: egyptian,
-      reply: (kind) =>
-        kind === 'rewrite' ? 'I cannot translate it' : `[${'x'.repeat(80)}]`,
-      settings: { variety: 'ar-eg', channels: CHANNELS },
-    });
-    session.pushSegment(segment(pcm(2)));
-    await session.settled();
-    session.stop();
-    expect(captions.length).toBe(2);
-    expect(captions.every((c) => c.source === egyptian)).toBe(true);
-    expect(captions.every((c) => !c.rewritten)).toBe(true);
-  });
+  const dialectChannels: SessionChannel[] = [
+    { id: 'ar-eg', variety: 'ar-eg', mode: 'source' },
+    { id: 'ar!', variety: 'ar', mode: 'target' },
+    { id: 'en', variety: 'en', mode: 'target' },
+  ];
 
-  it('keeps captioning when the rewrite model is unreachable', async () => {
-    const { session, captions, errors } = running({
+  it.each([
+    {
+      case: 'is refused',
+      rewrite: 'I cannot translate it',
+      rule: 'the model refused to rewrite it',
+    },
+    {
+      case: 'fails',
+      rewrite: new Error('connection refused'),
+      rule: 'connection refused',
+    },
+  ])(
+    'never passes the words as heard off as standard when the rewrite $case',
+    async ({ rewrite, rule }) => {
+      const { session, text, captions } = running({
+        heard: egyptian,
+        reply: (kind) =>
+          kind === 'rewrite' ? rewrite : 'I am going to the market now',
+        settings: { variety: 'ar-eg', channels: dialectChannels },
+      });
+      session.pushSegment(segment(pcm(2)));
+      await session.settled();
+      session.stop();
+
+      const by = (id: string) => captions.find((c) => c.channel === id)!;
+      expect(by('ar!')).toMatchObject({
+        outcome: 'source-only',
+        rule,
+        standardRule: rule,
+        text: egyptian,
+        rewritten: false,
+      });
+      expect(by('en')).toMatchObject({
+        outcome: 'ok',
+        standardRule: rule,
+        source: egyptian,
+      });
+      expect(by('ar-eg').standardRule).toBeUndefined();
+      expect(captions.every((c) => c.warning === undefined)).toBe(true);
+      expect(text.countOf('vowel')).toBe(0);
+    },
+  );
+
+  it('never passes the words as heard off as standard with no text model', async () => {
+    const { session, captions, segments } = running({
       heard: egyptian,
-      reply: (kind) =>
-        kind === 'rewrite'
-          ? new Error('connection refused')
-          : `[${'y'.repeat(80)}]`,
-      settings: { variety: 'ar-eg', channels: CHANNELS },
+      withoutTextModel: true,
+      settings: { variety: 'ar-eg', channels: dialectChannels },
     });
     session.pushSegment(segment(pcm(2)));
     await session.settled();
     session.stop();
-    expect(errors.some((e) => e.ctx.step === 'answer')).toBe(true);
-    expect(captions.every((c) => c.source === egyptian)).toBe(true);
+
+    expect(captions.map((c) => [c.channel, c.outcome, c.standardRule])).toEqual(
+      [
+        ['ar-eg', 'ok', undefined],
+        ['ar!', 'source-only', 'no text model is configured'],
+        ['en', 'source-only', 'no text model is configured'],
+      ],
+    );
+    expect(segments[0]?.error).toContain('no text model is configured');
   });
 });
 

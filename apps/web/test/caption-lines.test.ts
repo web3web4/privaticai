@@ -15,10 +15,11 @@ import type {
 } from '@web3web4/privatic-core/types';
 import {
   buildCaptionLines,
-  captionColumns,
-  columnSteps,
-  columnTiming,
-  rowWaitQuiet,
+  isUnmadeStandard,
+  rowWait,
+  tableCell,
+  tableColumns,
+  type TableColumn,
 } from '../src/components/caption-lines.js';
 
 const ROOM_START = 1_700_000_000_000;
@@ -37,6 +38,7 @@ function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     outcome: 'ok',
     latencyMs: 900,
     steps: [],
+    sharedSteps: [],
     transcribeModel: 'qwen3-vl:2b-instruct',
     translateModel: 'qwen3-vl:2b-instruct',
     ...over,
@@ -137,140 +139,143 @@ describe('the caption table rows', () => {
   });
 });
 
+const HEARD: SessionChannel = {
+  id: 'ar-eg',
+  variety: 'ar-eg',
+  mode: 'source',
+};
+const STANDARD: SessionChannel = { id: 'ar!', variety: 'ar', mode: 'target' };
+const GERMAN: SessionChannel = { id: 'de!', variety: 'de', mode: 'target' };
+
 describe('the caption table columns', () => {
-  it('leads with the room’s own words', () => {
-    expect(
-      captionColumns([
-        { id: 'de!', mode: 'target' },
-        { id: 'ar', mode: 'source' },
-        { id: 'tr!', mode: 'target' },
-      ]).map((channel) => channel.id),
-    ).toEqual(['ar', 'de!', 'tr!']);
+  const ids = (columns: readonly TableColumn[]) =>
+    columns.map((column) => column.id);
+
+  it('follows the order of the work: heard, standard form, translations', () => {
+    expect(ids(tableColumns([GERMAN, STANDARD, HEARD], 'ar', false))).toEqual([
+      'ar-eg',
+      'ar!',
+      'de!',
+    ]);
   });
 
-  describe('a column’s own steps', () => {
-    const source: SessionChannel = {
-      id: 'ar-eg',
-      variety: 'ar-eg',
-      mode: 'source',
-    };
-    const translation: SessionChannel = {
-      id: 'de!',
-      variety: 'de',
-      mode: 'target',
-    };
-    const standard: SessionChannel = {
-      id: 'ar!',
-      variety: 'ar',
-      mode: 'target',
-    };
-    const timed = caption({
+  it('gives the standard form a column when its channel is closed', () => {
+    const columns = tableColumns([HEARD, GERMAN], 'ar', false);
+    expect(columns.map((c) => [c.id, c.stage, c.onShow])).toEqual([
+      ['ar-eg', 'heard', true],
+      ['ar!', 'standard', false],
+      ['de!', 'translation', true],
+    ]);
+  });
+
+  it('adds none for a follower, a room with no dialect, or no translation', () => {
+    expect(ids(tableColumns([GERMAN], 'ar', true))).toEqual(['de!']);
+    expect(ids(tableColumns([HEARD, GERMAN], undefined, false))).toEqual([
+      'ar-eg',
+      'de!',
+    ]);
+    expect(ids(tableColumns([HEARD], 'ar', false))).toEqual(['ar-eg']);
+  });
+});
+
+describe('where each time of a row is shown', () => {
+  const wait = { step: 'end-of-speech', ms: 700 } as const;
+  const hear = { step: 'hear', ms: 900 } as const;
+  const rewrite = { step: 'rewrite', ms: 300 } as const;
+  const marks = { step: 'vowelling', ms: 50 } as const;
+  const answer = { step: 'answer', ms: 500 } as const;
+  const heard = caption({
+    channel: 'ar-eg',
+    variety: 'ar-eg',
+    text: 'انا رايح',
+    sharedSteps: [wait, hear],
+  });
+  const german = caption({
+    source: 'أَنَا ذَاهِبٌ',
+    sharedSteps: [wait, hear, rewrite, marks],
+    steps: [answer],
+  });
+
+  function shown(
+    cells: CaptionRecord[],
+    channels: readonly SessionChannel[],
+    following = false,
+  ) {
+    const line = buildCaptionLines(cells, [], 1)[0];
+    if (line?.kind !== 'row') throw new Error('expected one row');
+    const columns = tableColumns(channels, 'ar', following);
+    return Object.fromEntries(
+      columns.map((column) => [
+        column.id,
+        tableCell(line.row, column, columns)?.steps.map((s) => s.step),
+      ]),
+    );
+  }
+
+  it('puts each time under the stage that spent it', () => {
+    const standard = caption({
       channel: 'ar!',
       variety: 'ar',
-      postTranscriptionMs: 350,
-      steps: [
-        { step: 'upload', ms: 30 },
-        { step: 'end-of-speech', ms: 700 },
-        { step: 'queue', ms: 20 },
-        { step: 'hear', ms: 900 },
-        { step: 'rewrite', ms: 300 },
-        { step: 'vowelling', ms: 50 },
-        { step: 'speech-start', ms: 100 },
-      ],
+      sharedSteps: [wait, hear, rewrite, marks],
     });
+    const expected = {
+      'ar-eg': ['hear'],
+      'ar!': ['rewrite', 'vowelling'],
+      'de!': ['answer'],
+    };
+    expect(shown([heard, standard, german], [HEARD, STANDARD, GERMAN])).toEqual(
+      expected,
+    );
+    // The same numbers when the standard form has no channel of its own.
+    expect(shown([heard, german], [HEARD, GERMAN])).toEqual(expected);
+  });
 
-    it('gives a translation only the work after the words were known', () => {
-      expect(columnSteps(timed, translation).map((step) => step.step)).toEqual([
-        'rewrite',
-        'vowelling',
-        'speech-start',
-      ]);
-      expect(columnSteps(timed, standard).map((step) => step.step)).toEqual([
-        'rewrite',
-        'vowelling',
-        'speech-start',
-      ]);
+  it('moves a stage without a column into the next one, never dropping it', () => {
+    expect(shown([german], [GERMAN])).toEqual({
+      'ar!': ['hear', 'rewrite', 'vowelling'],
+      'de!': ['answer'],
     });
-
-    it('keeps the recording steps in the room’s own column', () => {
-      expect(columnSteps(timed, source).map((step) => step.step)).toEqual([
-        'upload',
-        'queue',
-        'hear',
-        'rewrite',
-        'vowelling',
-        'speech-start',
-      ]);
-    });
-
-    it('still hides the shared waits when no hearing step was recorded', () => {
-      const withoutHearing = {
-        ...timed,
-        steps: timed.steps.filter((step) => step.step !== 'hear'),
-      };
-      expect(
-        columnSteps(withoutHearing, translation).map((step) => step.step),
-      ).toEqual(['rewrite', 'vowelling', 'speech-start']);
-    });
-
-    it('adds up its own steps, and names the one that closed it', () => {
-      const timing = columnTiming(timed, translation);
-      // 300 + 50 + 100, not the 900 the engine stored for the whole sentence.
-      expect(timing.totalMs).toBe(450);
-      expect(timing.last?.step).toBe('speech-start');
-      // The listener's wait is the stored end-to-end number, kept beside it.
-      expect(timing.sinceStartMs).toBe(900);
-      expect(timed.steps).toHaveLength(7);
-    });
-
-    it('counts the recording steps in the room’s own total', () => {
-      // 30 + 20 + 900 + 300 + 50 + 100: its own work, without the wait for quiet.
-      expect(columnTiming(timed, source).totalMs).toBe(1_400);
-      expect(columnTiming(timed, source).sinceStartMs).toBe(900);
-    });
-
-    it('falls back to the stored post-transcription time with no steps', () => {
-      const timing = columnTiming({ ...timed, steps: [] }, standard);
-      expect(timing.steps).toEqual([]);
-      expect(timing.totalMs).toBe(350);
-      expect(timing.last).toBeUndefined();
-      expect(timing.sinceStartMs).toBe(900);
-    });
-
-    it('gives the room’s own column one number when it has no steps', () => {
-      const { postTranscriptionMs: _missing, ...older } = timed;
-      const timing = columnTiming({ ...older, steps: [] }, source);
-      // Its own span is the end-to-end one, so there is nothing second to show.
-      expect(timing.totalMs).toBe(older.latencyMs);
-      expect(timing.sinceStartMs).toBe(older.latencyMs);
-    });
-
-    it('does not pass an end-to-end time off as a translation’s own', () => {
-      const { postTranscriptionMs: _missing, ...older } = timed;
-      expect(columnTiming({ ...older, steps: [] }, standard).totalMs).toBe(
-        undefined,
-      );
-      // The room's own column starts at the speaker's pause, so the stored
-      // end-to-end time is its own span.
-      expect(columnTiming({ ...older, steps: [] }, source).totalMs).toBe(
-        older.latencyMs,
-      );
-    });
-
-    it('hands the wait for quiet to the row, from whichever cell has it', () => {
-      const translationCell = caption({
-        channel: 'de!',
-        steps: [{ step: 'speech-start', ms: 100 }],
-      });
-      const sourceCell = caption({ ...timed, channel: 'ar-eg' });
-      expect(rowWaitQuiet([translationCell, sourceCell])?.ms).toBe(700);
-      expect(rowWaitQuiet([translationCell])).toBeUndefined();
+    expect(shown([german], [GERMAN], true)).toEqual({
+      'de!': ['hear', 'rewrite', 'vowelling', 'answer'],
     });
   });
 
-  it('leaves a one-column room alone', () => {
-    expect(captionColumns([{ id: 'ar', mode: 'source' }])).toEqual([
-      { id: 'ar', mode: 'source' },
-    ]);
+  it('leaves the wait for quiet to the first column', () => {
+    expect(rowWait([heard, german])).toEqual(wait);
+    expect(rowWait([caption()])).toBeUndefined();
+  });
+
+  it('waits for an answer before it fills the standard form', () => {
+    expect(shown([heard], [HEARD, GERMAN])).toEqual({
+      'ar-eg': ['hear'],
+      'ar!': undefined,
+      'de!': undefined,
+    });
+  });
+
+  it('shows the standard sentence, or only why there is none', () => {
+    const columns = tableColumns([HEARD, GERMAN], 'ar', false);
+    const cell = (answered: CaptionRecord) => {
+      const line = buildCaptionLines([heard, answered], [], 1)[0];
+      if (line?.kind !== 'row' || !columns[1])
+        throw new Error('expected a row');
+      return tableCell(line.row, columns[1], columns);
+    };
+    expect(cell(german)?.text).toBe('أَنَا ذَاهِبٌ');
+
+    const refused = cell(
+      caption({ source: 'انا رايح', standardRule: 'the model refused' }),
+    );
+    expect(refused?.standardRule).toBe('the model refused');
+    expect(refused?.text).toBeUndefined();
+  });
+
+  it('tells a missing standard form from a refused translation', () => {
+    const varieties = [{ id: 'ar-eg', standard: 'ar' }];
+    const standardRule = 'the model refused to rewrite it';
+    expect(
+      isUnmadeStandard(caption({ variety: 'ar', standardRule }), varieties),
+    ).toBe(true);
+    expect(isUnmadeStandard(caption({ standardRule }), varieties)).toBe(false);
   });
 });

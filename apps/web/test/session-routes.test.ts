@@ -58,6 +58,7 @@ function caption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     outcome: 'ok',
     latencyMs: 820,
     steps: [],
+    sharedSteps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     ...over,

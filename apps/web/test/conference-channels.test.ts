@@ -115,10 +115,10 @@ describe('channelKind', () => {
     ).toBe('as the room said it');
   });
 
-  it('calls the standard form of a dialect room a rewrite, not a translation', () => {
+  it('calls the standard form of a dialect room that, not a translation', () => {
     expect(
       channelKind({ mode: 'target', variety: 'ar' }, variety('ar-eg')),
-    ).toBe("the room's words, rewritten");
+    ).toBe('standard form');
   });
 
   it('calls every other column a translation', () => {

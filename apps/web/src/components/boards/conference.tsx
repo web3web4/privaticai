@@ -18,11 +18,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type {
-  SessionChannel,
-  SessionGap,
-  VarietyId,
-} from '@web3web4/privatic-core/types';
+import type { SessionGap, VarietyId } from '@web3web4/privatic-core/types';
 import { AppShell } from '../app-shell';
 import {
   audioLabel,
@@ -39,13 +35,14 @@ import {
 import { channelKind, channelOptions, nameOf } from '../conference-channels';
 import {
   buildCaptionLines,
-  captionColumns,
-  columnTiming,
-  rowWaitQuiet,
+  rowWait,
+  tableCell,
+  tableColumns,
   type CaptionRowData,
+  type TableColumn,
 } from '../caption-lines';
 import { PromptCard } from '../prompt-card';
-import { StepTimes } from '../step-times';
+import { CellTimes } from '../step-times';
 import { Note, Pill, Section, Stat, Switch } from '../ui';
 import { MAX_SESSION_CAPTIONS, useHud, type Hud } from '../use-hud';
 import {
@@ -130,8 +127,8 @@ export function ConferenceBoard() {
         <PromptCard
           hud={hud}
           prompt={rewritePrompt}
-          description="What the model is told when the room speaks one variety of a language and the screen should show another — Egyptian Arabic heard, Standard Arabic shown. It runs on the words as they were heard, before any translation, so the row 'As the room said it' is what these rules produce."
-          advice="Keep the instruction to keep a sentence that is already standard exactly as it is. The page drops an answer that adds to or answers the room's words, and an answer that is not written in the language named in the rules; both leave the sentence out of the captions rather than showing something invented."
+          description="What the model is told when the room speaks a dialect. It turns each sentence, as it was heard, into the standard form, and every translation is made from that form."
+          advice="Keep the instruction to keep a sentence that is already standard exactly as it is. An answer that is a refusal, much longer than what was said, or written in another script is not used: the words as heard are translated instead, and the row names the rule."
         />
       )}
       {glossaryPrompt && (
@@ -340,17 +337,17 @@ function PresentTheRoom({
                 {variety.name} — {variety.nativeName}
                 {variety.standard === variety.id
                   ? ''
-                  : ` · rewritten into ${nameOf(varieties, variety.standard)}`}
+                  : ` · translated through ${nameOf(varieties, variety.standard)}`}
               </option>
             ))}
           </select>
           <Note>
             A dialect is chosen here too, and it is what the transcription is
             asked for: the room's column keeps the dialect, and its standard
-            variety is a channel you can open. A standard variety is rewritten
-            into nothing. It cannot be changed while a session runs: the
-            captions before such a change and the ones after it would not have
-            been made the same way.
+            form is a channel you can open. A standard variety needs no standard
+            form. It cannot be changed while a session runs: the captions before
+            such a change and the ones after it would not have been made the
+            same way.
           </Note>
         </div>
 
@@ -637,7 +634,11 @@ function TheCaptions({
       ? hud.sessionGaps
       : hud.sessionGaps.filter((gap) => gap.channels.includes(followed));
 
-  const columns = captionColumns(channels);
+  const columns = tableColumns(
+    channels,
+    room && room.standard !== room.id ? room.standard : undefined,
+    followed !== '',
+  );
   const lines = buildCaptionLines(captions, gaps, MAX_SESSION_CAPTIONS);
 
   return (
@@ -645,7 +646,7 @@ function TheCaptions({
       title="The room, in words"
       description={
         followed === ''
-          ? 'Each sentence of the room is one row: when it was said, the room’s own words, then a column for each language on show. An empty cell is a language still working on that sentence. The whole record is on the Record page.'
+          ? 'Each sentence of the room is one row, read from left to right: when it was said, the room’s own words, the standard form of a dialect, then each translation. A column shows the time of its own work. An empty cell is work still going on. The whole record is on the Record page.'
           : 'The last few sentences of this session in the language you follow. The whole record is on the Record page.'
       }
       aside={
@@ -668,23 +669,26 @@ function TheCaptions({
       {columns.length > 0 && lines.length > 0 && (
         // The table keeps its columns and scrolls sideways inside the section,
         // so four languages stay readable on a phone instead of pushing the
-        // whole page out of the window.
-        <div className="overflow-x-auto">
+        // whole page out of the window. It is positioned so the hidden text for
+        // screen readers scrolls with it too.
+        <div className="relative overflow-x-auto">
           <table
             className="w-full table-fixed border-collapse text-left"
-            style={{ minWidth: `${(columns.length + 1) * 14}rem` }}
+            style={{ minWidth: `${columns.length * 14 + SAID_REM}rem` }}
           >
             <caption className="sr-only">
-              One row per sentence of the room. The first column is the time it
-              was said, then one column for each language.
+              One row per sentence of the room. The first column is when it was
+              said, then one column for each stage: the words heard, the
+              standard form of a dialect and each translation.
             </caption>
             <thead>
               <tr>
                 <th
                   scope="col"
                   className={HEAD_CELL}
+                  style={{ width: `${SAID_REM}rem` }}
                 >
-                  Time
+                  Said
                 </th>
                 {columns.map((channel) => (
                   <th
@@ -692,25 +696,24 @@ function TheCaptions({
                     scope="col"
                     className={HEAD_CELL}
                   >
-                    <span
-                      {...rowTextTag(channel.variety, directions)}
-                      className="block truncate"
-                    >
-                      {nameOf(varieties, varietyOf(channel.id))}
+                    <span className="block truncate">
+                      {nameOf(varieties, channel.variety)}
                     </span>
                     <span className="block font-normal text-micro">
                       {channelKind(channel, room)}
                     </span>
                     {/* A second screen is opened beside this one, not instead of
                         it: the person running the room keeps the table. */}
-                    <Link
-                      href={`/conference/${encodeURIComponent(channel.id)}`}
-                      target="_blank"
-                      rel="noopener"
-                      className="block font-normal text-micro underline"
-                    >
-                      Full screen
-                    </Link>
+                    {channel.onShow && (
+                      <Link
+                        href={`/conference/${encodeURIComponent(channel.id)}`}
+                        target="_blank"
+                        rel="noopener"
+                        className="block font-normal text-micro underline"
+                      >
+                        Full screen
+                      </Link>
+                    )}
                   </th>
                 ))}
               </tr>
@@ -723,6 +726,7 @@ function TheCaptions({
                     row={line.row}
                     columns={columns}
                     directions={directions}
+                    varieties={varieties}
                   />
                 ) : (
                   <GapRow
@@ -747,6 +751,9 @@ function TheCaptions({
 const HEAD_CELL =
   'border-b border-line px-2 py-2 align-bottom text-micro font-semibold text-muted';
 
+/** The first column holds a time, a length and a wait, so it is the narrowest. */
+const SAID_REM = 11;
+
 const MIC_FILTER_LABELS = [
   ['echoCancellation', 'Echo cancellation'],
   ['noiseSuppression', 'Noise suppression'],
@@ -757,83 +764,125 @@ function CaptionRowView({
   row,
   columns,
   directions,
+  varieties,
 }: {
   row: CaptionRowData;
-  columns: readonly SessionChannel[];
+  columns: readonly TableColumn[];
   directions: LanguageDirections;
+  varieties: VarietyDto[];
 }) {
-  const wait = rowWaitQuiet(row.cells.values());
+  const wait = rowWait(row.cells.values());
   return (
     <tr className="align-top">
       <th
         scope="row"
         className="border-b border-line/60 px-2 py-2 text-left font-mono text-micro font-normal tabular-nums text-muted"
       >
-        {clockTime(row.saidAt)}
+        <span className="block">{clockTime(row.saidAt)}</span>
         {row.audioMs !== undefined && (
           <span className="block">{audioLabel(row.audioMs)}</span>
         )}
-        {/* The wait for quiet ends the sentence before any language has started
-            work on it, so it is the row's, not each column's. */}
         {wait !== undefined && (
           <span className="block">{stepTimeLabel(wait)}</span>
         )}
       </th>
-      {columns.map((channel) => {
-        const caption = row.cells.get(channel.id);
-        if (!caption) {
-          return (
-            <td
-              key={channel.id}
-              className="border-b border-line/60 px-2 py-2"
-            >
-              <span className="sr-only">Not ready yet</span>
-            </td>
-          );
-        }
-        const timing = columnTiming(caption, channel);
-        return (
-          <td
-            key={channel.id}
-            {...rowTextTag(caption.variety, directions)}
-            className="border-b border-line/60 px-2 py-2"
-          >
-            <p className="m-0 text-body">{caption.text}</p>
-            <div
-              className="mt-1 text-micro text-muted"
-              lang="en"
-              dir="ltr"
-            >
-              <StepTimes
-                latencyMs={timing.totalMs}
-                steps={timing.steps}
-                readyAt={caption.readyAt}
-                last={timing.last}
-                sinceStartMs={timing.sinceStartMs}
-              />
-            </div>
-            {caption.outcome === 'source-only' && (
-              <p className="mt-2 mb-0 text-micro text-warn">
-                Not a translation — the answer was refused
-                {caption.rule ? `: ${caption.rule}` : ''}. These are the room’s
-                own words.
-              </p>
-            )}
-            {caption.outcome === 'partial' && (
-              <p className="mt-2 mb-0 text-micro text-warn">
-                Not translated{caption.rule ? ` (${caption.rule})` : ''}:{' '}
-                <bdi>{caption.untranslated}</bdi>
-              </p>
-            )}
-            {caption.warning && (
-              <p className="mt-2 mb-0 text-micro text-warn">
-                {caption.warning}
-              </p>
-            )}
-          </td>
-        );
-      })}
+      {columns.map((column) => (
+        <CaptionCell
+          key={column.id}
+          row={row}
+          column={column}
+          columns={columns}
+          directions={directions}
+          varieties={varieties}
+        />
+      ))}
     </tr>
+  );
+}
+
+/** One stage of one sentence: its words, the time they took and any doubt. */
+function CaptionCell({
+  row,
+  column,
+  columns,
+  directions,
+  varieties,
+}: {
+  row: CaptionRowData;
+  column: TableColumn;
+  columns: readonly TableColumn[];
+  directions: LanguageDirections;
+  varieties: VarietyDto[];
+}) {
+  const cell = tableCell(row, column, columns);
+  if (!cell) {
+    return (
+      <td className="border-b border-line/60 px-2 py-2">
+        <span className="sr-only">Not ready yet</span>
+      </td>
+    );
+  }
+  const { caption, standardRule } = cell;
+  // A refused answer leaves the sentence in the room's language.
+  const written =
+    caption?.outcome === 'source-only' ? caption.roomVariety : column.variety;
+  // The standard form's own column says why there is none. Without that column
+  // each translation has to.
+  const madeFromHeard =
+    standardRule !== undefined &&
+    column.stage === 'translation' &&
+    !columns.some((other) => other.stage === 'standard');
+  return (
+    <td className="border-b border-line/60 px-2 py-2">
+      {cell.text !== undefined && (
+        <p
+          className="m-0 text-start text-body"
+          {...rowTextTag(written, directions)}
+        >
+          {cell.text}
+        </p>
+      )}
+      <div
+        lang="en"
+        dir="ltr"
+        className="mt-1 text-micro text-muted"
+      >
+        {column.stage === 'standard' && standardRule !== undefined && (
+          <p className="m-0 mb-1 text-warn">
+            Not {nameOf(varieties, column.variety)}: {standardRule}.{' '}
+            {caption
+              ? 'These are the room’s own words.'
+              : 'The words as heard are translated instead.'}
+          </p>
+        )}
+        <CellTimes
+          steps={cell.steps}
+          arrived={cell.arrived}
+        />
+        {madeFromHeard && (
+          <p className="mt-2 mb-0 text-warn">
+            Translated from the words as heard: {standardRule}.
+          </p>
+        )}
+        {column.stage === 'translation' &&
+          caption?.outcome === 'source-only' && (
+            <p className="mt-2 mb-0 text-warn">
+              Not a translation — the answer was refused
+              {caption.rule ? `: ${caption.rule}` : ''}. The sentence is shown
+              untranslated.
+            </p>
+          )}
+        {caption?.outcome === 'partial' && (
+          <p className="mt-2 mb-0 text-warn">
+            Not translated{caption.rule ? ` (${caption.rule})` : ''}:{' '}
+            <bdi>{caption.untranslated}</bdi>
+          </p>
+        )}
+        {caption?.warning && (
+          <p className="mt-2 mb-0 text-warn">{caption.warning}</p>
+        )}
+      </div>
+    </td>
   );
 }
 

@@ -626,6 +626,7 @@ function spokenCaption(over: Partial<CaptionRecord> = {}): CaptionRecord {
     outcome: 'ok',
     latencyMs: 900,
     steps: [],
+    sharedSteps: [],
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     ...over,
@@ -1008,6 +1009,14 @@ describe('WebSession: the conference models', () => {
       textChoice: 'room:2b',
       textModel: 'room:2b',
     });
+  });
+
+  it('takes the vowel mark switch into the room that is running', async () => {
+    const { session } = makeSession();
+    const room = session.sessionFor(undefined, undefined);
+
+    await session.setTashkeel(false);
+    expect(room?.settings.tashkeel).toBe(false);
   });
 });
 

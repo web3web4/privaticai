@@ -204,8 +204,8 @@ export interface CaptionRecord {
   roomVariety: string;
   /**
    * The sentence this caption was made from. For a channel that shows the words
-   * as heard it is those words; for every other channel it is the room's sentence
-   * after the dialect rewrite, which is the text the translation was built on.
+   * as heard it is those words; for every other channel it is the standard form
+   * of the room's sentence, which is the text the translation was built on.
    */
   source: string;
   /** What the listener sees. Same as `source` for a channel that shows the words as heard. */
@@ -229,8 +229,17 @@ export interface CaptionRecord {
   warning?: string;
   /** Milliseconds from the speaker's pause that ended the segment to this caption. */
   latencyMs: number;
-  /** For a dialect room's Standard Arabic form, time since transcription finished. */
-  postTranscriptionMs?: number;
+  /**
+   * The work done once for the segment, as far as this caption waited for it: the
+   * pause, the queue, the transcription and the standard form.
+   */
+  sharedSteps: StepTiming[];
+  /**
+   * Why the room's dialect has no standard form, when it has none. A caption that
+   * carries it was made from the words as heard, and a page says so.
+   */
+  standardRule?: string;
+  /** The work of this channel only. */
   steps: StepTiming[];
   /** Length of the slice of audio the caption was made from. */
   audioMs?: number;

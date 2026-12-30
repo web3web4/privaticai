@@ -507,6 +507,7 @@ const caption: CaptionRecord = {
   outcome: 'ok',
   latencyMs: 900,
   steps: [],
+  sharedSteps: [],
   transcribeModel: 'a',
   translateModel: 'b',
 };

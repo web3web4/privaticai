@@ -404,7 +404,7 @@ const PROMPT_INFO: Record<
     builtIn: TRANSLATE_SYSTEM_DEFAULT,
   },
   rewrite: {
-    label: 'Rules for turning a dialect into standard Arabic',
+    label: 'Rules for turning a dialect into its standard form',
     pages: ['Conference'],
     builtIn: REWRITE_SYSTEM_DEFAULT,
   },
@@ -1546,6 +1546,7 @@ export class WebSession {
       translateModel: text,
       tashkeelModel: this.live.tashkeelModel,
       tashkeelEngine: this.live.tashkeelEngine,
+      tashkeel: this.live.tashkeel,
     });
   }
 
@@ -1572,6 +1573,7 @@ export class WebSession {
       // Vowel marks have one live setting per process, shared with the conversation.
       tashkeelModel: this.live.tashkeelModel,
       tashkeelEngine: this.live.tashkeelEngine,
+      tashkeel: this.live.tashkeel,
       rewritePrompt: this.live.rewritePrompt,
       translatePrompt: this.live.translatePrompt,
       glossary: this.live.conferenceGlossary,
@@ -2548,6 +2550,7 @@ export class WebSession {
   async setTashkeel(on: boolean): Promise<void> {
     if (on === this.live.tashkeel) return;
     this.live.tashkeel = on;
+    this.retuneSession();
     const engine = await this.ensure();
     engine.setTashkeel(on);
     await this.persistBool('tashkeel', on);
