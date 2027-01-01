@@ -3,7 +3,7 @@ import { statfs } from 'node:fs/promises';
 import { cpus, homedir, totalmem } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { OllamaVision } from '@web3web4/privatic-core';
-import { LAUNCHER, MODEL, OLLAMA_URL } from './catalog';
+import { CAPTIONS_MODEL, LAUNCHER, MODEL, OLLAMA_URL } from './catalog';
 import type { HardwareProfile } from './domain';
 
 export const BREW_PATHS = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
@@ -11,6 +11,7 @@ export const BREW_PATHS = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
 export async function ollamaState(): Promise<{
   ollamaReachable: boolean;
   modelInstalled: boolean;
+  captionsModelInstalled: boolean;
 }> {
   const client = new OllamaVision({
     baseUrl: OLLAMA_URL,
@@ -20,13 +21,18 @@ export async function ollamaState(): Promise<{
     numPredict: 1,
   });
   try {
-    const models = await client.listModels();
+    const names = (await client.listModels()).map((model) => model.name);
     return {
       ollamaReachable: true,
-      modelInstalled: models.some((model) => model.name === MODEL),
+      modelInstalled: names.includes(MODEL),
+      captionsModelInstalled: names.includes(CAPTIONS_MODEL),
     };
   } catch {
-    return { ollamaReachable: false, modelInstalled: false };
+    return {
+      ollamaReachable: false,
+      modelInstalled: false,
+      captionsModelInstalled: false,
+    };
   }
 }
 

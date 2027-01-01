@@ -2,7 +2,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readBenchmark, spokenSentence } from '../src/lib/actions';
+import {
+  readBenchmark,
+  readCaptions,
+  spokenSentence,
+} from '../src/lib/actions';
 import { MODEL } from '../src/lib/catalog';
 import type { HardwareProfile, SetupView } from '../src/lib/domain';
 import {
@@ -20,6 +24,7 @@ const hardware: HardwareProfile = {
   ollamaInstalled: true,
   ollamaReachable: true,
   modelInstalled: true,
+  captionsModelInstalled: true,
   privaticEyeInstalled: false,
   brew: true,
 };
@@ -57,8 +62,9 @@ async function request(
   data = 'local-only',
   purchase = 'this-computer',
   market = 'ebay-us',
+  need = 'describe-surroundings',
 ): Promise<string> {
-  await choose('need', 'describe-surroundings');
+  await choose('need', need);
   await choose('users', '1');
   await choose('budget', 'no-figure');
   await choose('data', data);
@@ -147,6 +153,24 @@ describe('setup session', () => {
       view.actions.find((a) => a.id === 'pull-model')?.result?.skipped,
     ).toBe(true);
     expect(runAction).not.toHaveBeenCalled();
+  });
+
+  it('runs only the steps of the approved setup', async () => {
+    await approve(
+      await request('local-only', 'this-computer', '', 'live-captions'),
+    );
+    const view = await session.view('customer');
+    expect(view.actions.map((action) => action.id)).toEqual([
+      'install-ollama',
+      'pull-captions-model',
+      'install-privaticeye',
+      'check-captions',
+    ]);
+    await expect(verify()).rejects.toThrow(/not part of/);
+    expect(runAction).not.toHaveBeenCalled();
+    await session.customer({ action: 'run', actionId: 'check-captions' });
+    await session.settled();
+    expect(runAction).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a second command while a step runs', async () => {
@@ -280,6 +304,31 @@ describe('results of the fixed commands', () => {
     expect(
       readBenchmark(report({ secondsPerFrame: 3.14, memoryBytes: null })),
     ).toMatchObject({ ok: true });
+  });
+
+  it('fails captions that a reader could not follow', () => {
+    const talk = {
+      words: 80,
+      wordErrors: 2,
+      parts: 8,
+      translated: 8,
+      secondsPerCaption: 1.3,
+      memoryBytes: null,
+      sample: { heard: 'Hello.', caption: 'مرحبا.' },
+      failure: null,
+    };
+    const read = (changes: object) =>
+      readCaptions(JSON.stringify({ ...talk, ...changes }));
+    expect(read({})).toMatchObject({
+      ok: true,
+      detail: expect.stringMatching(/2 of 80 words wrong.*synthetic voice/),
+    });
+    expect(read({ wordErrors: 40 }).ok).toBe(false);
+    expect(read({ translated: 4 }).ok).toBe(false);
+    expect(read({ sample: null, failure: 'model not found' })).toEqual({
+      ok: false,
+      detail: 'No caption arrived. model not found',
+    });
   });
 
   it('needs a sentence from the check, not only an exit code', () => {

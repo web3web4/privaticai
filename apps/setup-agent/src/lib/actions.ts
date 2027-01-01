@@ -9,6 +9,8 @@ import {
   BENCHMARK_ARGS,
   BENCHMARK_DIR,
   BUILD_ARGS,
+  CAPTIONS_ARGS,
+  CAPTIONS_MODEL,
   LAUNCHER,
   MODEL,
   OLLAMA_URL,
@@ -86,6 +88,38 @@ export function readBenchmark(file: string): ActionOutcome {
   };
 }
 
+const captionsSchema = z.object({
+  words: z.number().positive(),
+  wordErrors: z.number(),
+  parts: z.number(),
+  translated: z.number(),
+  secondsPerCaption: z.number().nullable(),
+  memoryBytes: z.number().nullable(),
+  sample: z.object({ heard: z.string(), caption: z.string() }).nullable(),
+  failure: z.string().nullable(),
+});
+
+/** More wrong words than this, and a reader cannot follow the talk. */
+const MAX_WORD_ERRORS = 0.25;
+
+/** What a listener would have read of the synthetic talk. */
+export function readCaptions(file: string): ActionOutcome {
+  const result = captionsSchema.parse(JSON.parse(file));
+  const { words, wordErrors, parts, translated, sample } = result;
+  if (!sample) {
+    return {
+      ok: false,
+      detail: `No caption arrived. ${result.failure ?? ''}`.trim(),
+    };
+  }
+  const time = result.secondsPerCaption?.toFixed(1) ?? 'unknown';
+  const measured = `${wordErrors} of ${words} words wrong, ${translated} of ${parts} parts translated, median ${time} seconds of processing for each sentence after it ends, ${formatBytes(result.memoryBytes ?? 0)} model memory. This was a synthetic voice, not a real room. To caption a talk, open Conference in PrivaticEye and choose the languages.`;
+  return {
+    ok: wordErrors / words <= MAX_WORD_ERRORS && translated * 2 > parts,
+    detail: `Heard: “${sample.heard}” Arabic caption: “${sample.caption}” ${measured}`,
+  };
+}
+
 /** The sentence PrivaticEye would speak, out of the terminal host's log. */
 export function spokenSentence(output: string): ActionOutcome {
   const sentence = /\[hud\] (.+) \[\w+ [\d.]+s\]/.exec(output)?.[1]?.trim();
@@ -107,6 +141,19 @@ async function ollamaAnswers(): Promise<boolean> {
 
 type Report = (progress: string) => void;
 
+async function download(model: string, report: Report): Promise<ActionOutcome> {
+  await pullModel(model, {
+    baseUrl: OLLAMA_URL,
+    onProgress: ({ status, completedBytes, totalBytes }) =>
+      report(
+        totalBytes > 0
+          ? `${Math.floor((100 * completedBytes) / totalBytes)}% of ${formatBytes(totalBytes)} downloaded.`
+          : status,
+      ),
+  });
+  return { ok: true, detail: `${model} is downloaded.` };
+}
+
 const steps: Record<ActionId, (report: Report) => Promise<ActionOutcome>> = {
   'install-ollama': async (report) => {
     const brew = BREW_PATHS.find((path) =>
@@ -125,18 +172,8 @@ const steps: Record<ActionId, (report: Report) => Promise<ActionOutcome>> = {
             'Ollama is installed but does not answer. Start it yourself, then continue.',
         };
   },
-  'pull-model': async (report) => {
-    await pullModel(MODEL, {
-      baseUrl: OLLAMA_URL,
-      onProgress: ({ status, completedBytes, totalBytes }) =>
-        report(
-          totalBytes > 0
-            ? `${Math.floor((100 * completedBytes) / totalBytes)}% of ${formatBytes(totalBytes)} downloaded.`
-            : status,
-        ),
-    });
-    return { ok: true, detail: `${MODEL} is downloaded.` };
-  },
+  'pull-model': (report) => download(MODEL, report),
+  'pull-captions-model': (report) => download(CAPTIONS_MODEL, report),
   'install-privaticeye': async (report) => {
     report('Building the PrivaticEye web app.');
     await run('pnpm', BUILD_ARGS, 10 * MINUTE);
@@ -158,6 +195,20 @@ const steps: Record<ActionId, (report: Report) => Promise<ActionOutcome>> = {
     await rm(file, { force: true });
     await run('node', BENCHMARK_ARGS, 5 * MINUTE);
     return readBenchmark(await readFile(file, 'utf8'));
+  },
+  'check-captions': async (report) => {
+    report(
+      'Playing a synthetic talk to the captions model. No sound is heard.',
+    );
+    const file = join(BENCHMARK_DIR, 'captions.json');
+    await rm(file, { force: true });
+    // The check exits with 1 when no caption arrives, and its file says why.
+    const failed = await run('node', CAPTIONS_ARGS, 5 * MINUTE).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    if (failed && !existsSync(/* turbopackIgnore: true */ file)) throw failed;
+    return readCaptions(await readFile(file, 'utf8'));
   },
 };
 

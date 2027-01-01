@@ -1,19 +1,40 @@
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PREFERRED_MODEL } from '@web3web4/privatic-core';
+import {
+  PREFERRED_MODEL,
+  PREFERRED_SPEECH_MODEL,
+} from '@web3web4/privatic-core';
 import { z } from 'zod';
 import data from '../data/catalog.json';
-import { formatBytes, type ActionId } from './domain';
+import {
+  formatBytes,
+  type ActionId,
+  type Setup,
+  type SetupModel,
+} from './domain';
 
 const env = z
   .object({ SETUP_LAUNCHER_DIR: z.string().trim().default('') })
   .parse(process.env);
 
+/** Reads the customer's words, and describes pictures in the vision setup. */
 export const MODEL = PREFERRED_MODEL;
+/** Hears the room and translates it. The Conference page uses it by default. */
+export const CAPTIONS_MODEL = PREFERRED_SPEECH_MODEL;
 /** Fixed on purpose: the setup must not send anything to another machine. */
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
-export const MODEL_BYTES = data.modelBytes.value;
-export const MODEL_MEMORY = data.modelMemory.value;
+export const SETUP_MODELS: Record<Setup, SetupModel> = {
+  'live-captions': {
+    name: CAPTIONS_MODEL,
+    bytes: data.captionsModelBytes.value,
+    memory: data.captionsModelMemory.value,
+  },
+  'describe-surroundings': {
+    name: MODEL,
+    bytes: data.modelBytes.value,
+    memory: data.modelMemory.value,
+  },
+};
 export const SERVICE_FEE: number | null = data.serviceFee.value;
 export const BENCHMARK_DIR = join(tmpdir(), 'privatic-setup-agent-bench');
 /** Double-clicking this file starts PrivaticEye. */
@@ -54,6 +75,16 @@ export const BENCHMARK_ARGS = [
   BENCHMARK_DIR,
 ];
 
+export const CAPTIONS_ARGS = [
+  'tools/conference-eval/check.mjs',
+  '--model',
+  CAPTIONS_MODEL,
+  '--ollama',
+  OLLAMA_URL,
+  '--out',
+  join(BENCHMARK_DIR, 'captions.json'),
+];
+
 interface SetupAction {
   label: string;
   command: string;
@@ -71,8 +102,14 @@ export const ACTIONS: Record<ActionId, SetupAction> = {
   'pull-model': {
     label: 'Download the vision model',
     command: `ollama pull ${MODEL}`,
-    size: formatBytes(MODEL_BYTES),
+    size: formatBytes(data.modelBytes.value),
     source: `${data.modelBytes.source}, ${data.modelBytes.sourceDate}`,
+  },
+  'pull-captions-model': {
+    label: 'Download the captions model',
+    command: `ollama pull ${CAPTIONS_MODEL}`,
+    size: formatBytes(data.captionsModelBytes.value),
+    source: `${data.captionsModelBytes.source}, ${data.captionsModelBytes.sourceDate}`,
   },
   'install-privaticeye': {
     label: 'Install PrivaticEye',
@@ -91,5 +128,11 @@ export const ACTIONS: Record<ActionId, SetupAction> = {
     command: `node ${BENCHMARK_ARGS.join(' ')}`,
     size: 'no download',
     source: 'tools/model-bench/run.mjs',
+  },
+  'check-captions': {
+    label: 'Check the captions with a short synthetic talk',
+    command: `node ${CAPTIONS_ARGS.join(' ')}`,
+    size: 'no download',
+    source: 'this repository',
   },
 };

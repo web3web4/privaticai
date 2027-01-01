@@ -19,6 +19,8 @@ export type Field = (typeof FIELDS)[number];
 
 export const CHOICES: Record<Field, Record<string, string>> = {
   need: {
+    'live-captions':
+      'Live captions of a talk in English, German, Turkish or Arabic',
     'describe-surroundings':
       'A camera that describes what it sees, reads text or finds things',
     'something-else': 'Something else',
@@ -108,15 +110,40 @@ export function choicesFor(field: Field, answers: Answers): [string, string][] {
   );
 }
 
+/** The needs the agent can set up. Each one has its own fixed steps. */
+export const SETUPS = ['live-captions', 'describe-surroundings'] as const;
+export type Setup = (typeof SETUPS)[number];
+
+export const setupOf = (answers: Answers): Setup | undefined =>
+  SETUPS.find((setup) => setup === answers.need?.value);
+
 export const ACTION_IDS = [
   'install-ollama',
   'pull-model',
+  'pull-captions-model',
   'install-privaticeye',
   'verify-privaticeye',
   'benchmark-vision',
+  'check-captions',
 ] as const;
 export const actionIdSchema = z.enum(ACTION_IDS);
 export type ActionId = z.infer<typeof actionIdSchema>;
+
+export const STEPS: Record<Setup, readonly ActionId[]> = {
+  'live-captions': [
+    'install-ollama',
+    'pull-captions-model',
+    'install-privaticeye',
+    'check-captions',
+  ],
+  'describe-surroundings': [
+    'install-ollama',
+    'pull-model',
+    'install-privaticeye',
+    'verify-privaticeye',
+    'benchmark-vision',
+  ],
+};
 
 const hardwareSchema = z.object({
   macOS: z.boolean(),
@@ -126,6 +153,7 @@ const hardwareSchema = z.object({
   ollamaInstalled: z.boolean(),
   ollamaReachable: z.boolean(),
   modelInstalled: z.boolean(),
+  captionsModelInstalled: z.boolean(),
   privaticEyeInstalled: z.boolean(),
   brew: z.boolean(),
 });
@@ -226,6 +254,10 @@ const NO_FIGURE =
   /\b(no idea|do not know|don't know|not sure|no budget|no limit|unsure)\b/i;
 const PRIVACY =
   /privac|private|\blocal|offline|internet|online|cloud|\bleave|\bsent\b|\bsend|server|remote/i;
+const TALK =
+  /\b(talks?|speeches|speakers?|lectures?|lessons?|class|classes|courses?|workshops?|meetings?|conferences?|seminars?|events?)\b/i;
+const SIGHT =
+  /blind|sight|vision|visual|camera|\b(see|seeing|eyes?|aloud|glasses)\b/i;
 const NEGATION = /\b(no|not|never|nothing|cannot)\b|n't\b/i;
 
 const NUMBER_WORDS = new Map(
@@ -310,7 +342,7 @@ const words = (text: string): string =>
 const readingSchemas = {
   need: z.object({
     quote: z.string(),
-    value: z.enum(['describe-surroundings', 'something-else', 'not-said']),
+    value: z.enum([...SETUPS, 'something-else', 'not-said']),
   }),
   users: z.object({ quote: z.string(), count: z.number().int() }),
   budget: z.object({
@@ -382,7 +414,14 @@ export function acceptReading(
     const reading = readingSchemas[field].safeParse(raw);
     if (!reading.success || reading.data.value === 'not-said') return null;
     const { quote, value } = reading.data;
-    if (field === 'need') return keep(quote, value);
+    if (field === 'need') {
+      // The small model can take "read the lesson" for reading aloud.
+      const unclear =
+        value === 'describe-surroundings' &&
+        TALK.test(message) &&
+        !SIGHT.test(message);
+      return unclear ? null : keep(quote, value);
+    }
     return keep(
       quote,
       value,
@@ -447,7 +486,7 @@ function budgetRange(amount: number): string | null {
 /** Why the agent must hand this request to a person, if it must. */
 export function stopReason(answers: Answers): string | null {
   if (answers.need?.value === 'something-else') {
-    return 'This service sets up one product, PrivaticEye, which describes what a camera sees. A consultant looks at other needs.';
+    return 'This service sets up PrivaticEye, for live captions of a talk or for describing what a camera sees. A consultant looks at other needs.';
   }
   if (answers.need?.value === 'not-sure') {
     return 'It is not clear what the software should do.';
@@ -486,22 +525,35 @@ const TO_CONFIRM = 'to be confirmed by the consultant';
 /** The chips of the two recommended Mac classes. */
 const LARGE_CHIP = /\bM\d+ (Max|Ultra)\b/;
 
+const USE_CASES: Record<Setup, string> = {
+  'live-captions':
+    'PrivaticEye: live captions of a talk in several languages, on its Conference page',
+  'describe-surroundings': 'PrivaticEye: a camera that describes what it sees',
+};
+
+export interface SetupModel {
+  name: string;
+  bytes: number;
+  memory: string;
+}
+
 export function createProposal(
   answers: Answers,
   hardware: HardwareProfile,
-  catalog: {
-    model: string;
-    modelBytes: number;
-    modelMemory: string;
-    fee: number | null;
-  },
+  catalog: { models: Record<Setup, SetupModel>; fee: number | null },
   id: string,
 ): Proposal {
+  const setup = setupOf(answers);
+  const model = setup && catalog.models[setup];
+  const installed =
+    setup === 'live-captions'
+      ? hardware.captionsModelInstalled
+      : hardware.modelInstalled;
   const device = `${hardware.chip}, ${formatBytes(hardware.memoryBytes)} memory, ${formatBytes(hardware.freeBytes)} free storage`;
   const reason =
     stopReason(answers) ??
     (!hardware.macOS ? 'This setup supports macOS only.' : null) ??
-    (!hardware.modelInstalled && hardware.freeBytes < catalog.modelBytes
+    (model && !installed && hardware.freeBytes < model.bytes
       ? 'There is not enough free storage for the model.'
       : null);
   const base = {
@@ -512,7 +564,7 @@ export function createProposal(
     note: '',
   };
 
-  if (reason) {
+  if (reason || !setup || !model) {
     return {
       ...base,
       kind: 'handoff',
@@ -522,7 +574,7 @@ export function createProposal(
       links: [],
       price: 'none',
       fee: 'none',
-      checks: [reason],
+      checks: [reason ?? 'It is not clear what the software should do.'],
     };
   }
 
@@ -535,14 +587,26 @@ export function createProposal(
   if (market) {
     checks.push(
       'Open the market links, then enter the prices you find for the recommended computer.',
-      `This model used ${catalog.modelMemory} of memory in our test. Every listed class has much more, so a smaller computer can be enough.`,
+      `This model used ${model.memory} of memory in our test. Every listed class has more, so a smaller computer can be enough.`,
     );
   } else if (!LARGE_CHIP.test(hardware.chip)) {
     checks.push(
       'This computer has no Max or Ultra chip, so it is not one of the recommended classes.',
     );
   }
-  if (answers.users?.value !== '1') {
+  if (!market && hardware.memoryBytes < model.bytes) {
+    checks.push(
+      'This computer has less memory than the size of the model. The check may fail.',
+    );
+  }
+  if (setup === 'live-captions') {
+    checks.push(
+      'Captions work in English, German, Turkish and Arabic only. Confirm the languages of the talk and of the audience.',
+      'Each room needs its own computer and microphone. Confirm the number of rooms.',
+      'Captions show on that computer and on a screen connected to it. Phones of the audience cannot open them.',
+      'Our tests used synthetic speech. Test with a real speaker in the room before the event.',
+    );
+  } else if (answers.users?.value !== '1') {
     checks.push(
       'More than one person: PrivaticEye has no user accounts. Confirm how many computers are needed.',
     );
@@ -556,9 +620,12 @@ export function createProposal(
   return {
     ...base,
     kind: 'setup',
-    useCase: 'PrivaticEye: a camera that describes what it sees',
-    model: catalog.model,
-    recommendation: recommend(purchase, answers.users?.value),
+    useCase: USE_CASES[setup],
+    model: model.name,
+    recommendation: recommend(
+      purchase,
+      setup === 'live-captions' || answers.users?.value === '1',
+    ),
     links: market
       ? HARDWARE.map((option) => ({
           option: option.id,
@@ -677,12 +744,17 @@ export function actionState(
       ? run
       : blocked('Homebrew was not found. Install Ollama from ollama.com.');
   }
-  if (id === 'pull-model' && hardware.modelInstalled) {
+  const captions = id === 'pull-captions-model' || id === 'check-captions';
+  const download = id === 'pull-model' || id === 'pull-captions-model';
+  const installed = captions
+    ? hardware.captionsModelInstalled
+    : hardware.modelInstalled;
+  if (download && installed) {
     return { skip: 'The model is already downloaded.', blocked: null };
   }
   if (!hardware.ollamaReachable)
     return blocked('Ollama must be running first.');
-  if (id !== 'pull-model' && !hardware.modelInstalled) {
+  if (!download && !installed) {
     return blocked('The model must be downloaded first.');
   }
   return run;

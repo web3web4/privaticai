@@ -2881,3 +2881,26 @@ What this shows:
   short captions it was accepted for two.
 - Consensus measures worse than CATT alone: with Kuwain mostly absent it is
   CATT and Ichkil, and each letter they dispute stays bare.
+
+## 16. Captions as the setup agent installs them
+
+2027-01-01, Apple M1 Max 64 GB, macOS 26.7.3, Node 22.22.0, Ollama 0.40.26,
+`gemma4:e4b`. The voice is synthetic (`say`, Samantha). No microphone and no real
+room.
+
+The setup agent's check, `node tools/conference-eval/check.mjs --model
+gemma4:e4b`, eight English sentences into Arabic: no wrong word of 87, eight of
+eight sentences translated.
+
+The built web app, started with `PRIVATIC_SETTINGS=0` and with `OLLAMA_MODEL` set
+to a model that is not installed, so that no vision model takes part. A script
+sent `sessionStart` for an English room with the channels `en`, `ar!` and `de!`,
+then two sentences as 16 kHz PCM to `/api/session/audio`:
+
+| Sentence | Captions | Time after the pause |
+| -------- | -------- | -------------------- |
+| First    | 3 of 3   | 4.0 to 4.8 s         |
+| Second   | 3 of 3   | 1.3 to 2.0 s         |
+
+The first sentence includes the load of the model. The engine stayed paused, and
+`/conference` showed the session.

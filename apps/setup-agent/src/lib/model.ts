@@ -20,12 +20,17 @@ interface Question {
 const QUESTIONS: Record<ReadField, Question> = {
   need: {
     system: prompt(
-      'Question: what software does the customer want? value "describe-surroundings" means software that uses a camera to describe what is there, read text aloud, or find objects, usually for a person who cannot see well. value "something-else" means any other software.',
+      'Question: what software does the customer want? value "describe-surroundings" means software that uses a camera to describe what is there, read text aloud, or find objects, usually for a person who cannot see well. value "live-captions" means software that shows the words of a person who is speaking now as text, in the same or another language, at an event, a class or a meeting. value "something-else" means any other software, also the translation of documents or websites, and notes or minutes after a meeting.',
       'value "not-said"',
     ),
     properties: {
       quote: text,
-      value: choice('describe-surroundings', 'something-else', 'not-said'),
+      value: choice(
+        'describe-surroundings',
+        'live-captions',
+        'something-else',
+        'not-said',
+      ),
     },
     examples: [
       [
@@ -44,6 +49,20 @@ const QUESTIONS: Record<ReadField, Question> = {
         {
           quote: 'point a camera at a menu and hear it',
           value: 'describe-surroundings',
+        },
+      ],
+      [
+        'People at our lectures should see what the teacher says as text in French.',
+        {
+          quote: 'see what the teacher says as text in French',
+          value: 'live-captions',
+        },
+      ],
+      [
+        'Turn this brochure into Spanish for us.',
+        {
+          quote: 'Turn this brochure into Spanish',
+          value: 'something-else',
         },
       ],
       ['Hi there, are you open?', { quote: '', value: 'not-said' }],

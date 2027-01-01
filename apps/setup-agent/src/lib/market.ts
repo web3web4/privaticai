@@ -34,12 +34,13 @@ export type Market = (typeof MARKETS)[number];
 export const THIS_COMPUTER = 'this-computer';
 
 /**
- * A fixed rule: one person gets the portable Mac, a group the desktop Mac. A PC
- * is listed for the consultant, because the agent cannot install on it.
+ * A fixed rule: one person, or a computer that moves between rooms, gets the
+ * portable Mac, and a group the desktop Mac. A PC is listed for the consultant,
+ * because the agent cannot install on it.
  */
-export function recommend(purchase: string, users: string | undefined): string {
+export function recommend(purchase: string, portable: boolean): string {
   if (purchase === THIS_COMPUTER) return THIS_COMPUTER;
-  return users === '1' ? 'macbook-pro-max' : 'mac-studio-ultra';
+  return portable ? 'macbook-pro-max' : 'mac-studio-ultra';
 }
 
 export function recommendationLabel(id: string): string {

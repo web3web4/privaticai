@@ -14,6 +14,16 @@
     "source": "Measured with tools/model-bench/run.mjs on an Apple M1 Max, 64 GB",
     "sourceDate": "2027-01-01"
   },
+  "captionsModelBytes": {
+    "value": 9461576343,
+    "source": "Ollama model list, gemma4:e4b",
+    "sourceDate": "2027-01-01"
+  },
+  "captionsModelMemory": {
+    "value": "9.0 GB",
+    "source": "Measured with tools/conference-eval/check.mjs on an Apple M1 Max, 64 GB",
+    "sourceDate": "2027-01-01"
+  },
   "dirhamsPerDollar": {
     "value": 3.6725,
     "source": "https://en.wikipedia.org/wiki/United_Arab_Emirates_dirham",

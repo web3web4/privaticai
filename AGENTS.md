@@ -27,7 +27,7 @@ microphone ──► local speech model ──► the same sentence, other langu
 - **`apps/site`** — the public landing page. It imports no workspace package.
 - **`apps/setup-agent`** — local setup agent: a customer's need, a consultant's approval, fixed install steps. See its `README.md`.
 
-The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
+The implementation is a **library**; the CLI, the web app and the setup agent are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
 The shipped path is **local-first**: no cloud API, account, telemetry or hosted
 deployment is required. `OLLAMA_URL` can name a remote endpoint, which receives
@@ -50,6 +50,7 @@ The POC is complete and runs end to end on macOS arm64. Windows and Linux work b
 Read a file only when your task matches its line.
 
 - Code in `packages/` or `apps/web` → `agents-instructions/code-rules-reference.md`
+- Code in `apps/setup-agent` → `apps/setup-agent/README.md` and `docs/REQUIREMENTS.md` section 6
 - Stack choices, a new dependency, architecture → `agents-instructions/architecture-reference.md`
 - Running the pipeline, the web host, the prompt lab → `agents-instructions/dev-commands-reference.md`
 - A run that hangs, camera, speech, build or test failures → `agents-instructions/gotchas-reference.md`
@@ -128,7 +129,7 @@ Quality gates. Run all of these from the repo root before completing any task, a
 ```sh
 pnpm typecheck          # tsc --noEmit (strict + noUncheckedIndexedAccess) + next
 pnpm build              # core/cli/history/settings/remote -> dist/, next build
-pnpm test               # vitest across the packages
+pnpm test               # vitest across the packages and apps
 pnpm lint               # eslint (flat config); pnpm lint:fix to auto-fix
 pnpm format             # prettier --write; pnpm format:check to verify
 pnpm lint:md            # markdownlint-cli2 over all Markdown
@@ -153,7 +154,7 @@ pnpm check         # or: node packages/cli/dist/main.js --doctor
 
 > **Automation context:** CI runs the quality matrix (`build`, `typecheck`, `lint`, `format:check`, `lint:md`, `test`) and the shared standards check on every push to `main` and every pull request. `site.yml` publishes `apps/site` on its own, so the landing page cannot redden the engine's CI.
 
-Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`.
+Scoped work: `pnpm --filter privaticai test`, `pnpm --filter @web3web4/privatic-core typecheck`, `pnpm --filter @web3web4/privatic-web build`, `pnpm --filter @web3web4/privatic-setup-agent eval` (the setup agent's local-model test, needs Ollama).
 
 ## Local LLM
 

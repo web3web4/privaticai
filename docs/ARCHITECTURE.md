@@ -128,13 +128,20 @@ process (`tools/speech-server/`) that answers the same
 `/v1/audio/transcriptions` route on a free loopback port, so core needs no second
 client and nothing needs to be started by hand (D54).
 
-Neither host is imported by the other, and neither is imported by core. The
+No host is imported by another host, and no host is imported by core. The
 dependency arrows all point inward: `apps/web → @web3web4/privatic-core`,
 `packages/cli → @web3web4/privatic-core`, and both hosts toward
 `@web3web4/privatic-history` and `@web3web4/privatic-settings`; nothing points
 back out. `packages/history` consumes the `AnalysisRecord` the engine emits, and
 core does not know a record
 is being kept.
+
+`apps/setup-agent` is a third host, and a smaller one. It imports
+`@web3web4/privatic-core` for the model names, the model list and the model
+download, and imports no other workspace package: it builds and checks
+PrivaticEye with the same commands a person would run, so the setup needs no
+second copy of that knowledge. `apps/site` imports no workspace package at all —
+it is static pages.
 
 ## 2. The portability contracts
 
@@ -410,6 +417,44 @@ browser (D39).
 | `apps/web/src/app/api/turns/route.ts`              | GET `/api/turns` page of stored exchanges (`turns` + `total`), filters `before` / `limit` (1–500); 404 with an explanation when there is no record                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `apps/web/src/app/api/session/audio/route.ts`      | `POST` `application/octet-stream` — one raw 16 kHz mono PCM block of the room — pushed into `ContinuousSession.pushAudio()`. Refused when the session is off or the room has no microphone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `apps/web/src/app/api/captions/route.ts`           | GET `/api/captions` page of stored captions (`captions` + `total`), newest first, filtered by `limit`, `offset`, `outcome`, `channel` and `since`; a row per channel per part of the room, including a caption that fell back to the words as heard, so a reader can see a channel fail instead of guessing from a missing row                                                                                                                                                                                                                                                                                                                                                                  |
+
+### `apps/setup-agent` — the setup host
+
+A separate Next.js app on `127.0.0.1:3100` that sets the service up on a
+customer's Mac. It imports nothing from `apps/web` and handles no camera or
+audio. It runs one setup at a time, and the stored state, not a chat transcript,
+decides what happens next.
+
+The app is a set of rules plus a runner. The rules live in `domain.ts`, are pure,
+and never touch a device or call a model. `hardware.ts` inspects the computer and
+`actions.ts` runs the setup commands. The browser talks to two API routes and can
+send only the actions that their schemas accept.
+
+| File                                               | Responsibility                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/setup-agent/src/lib/domain.ts`               | The rules: the facts and their choices, the next question, the steps of each need, when to hand off to a person, the proposal and the consultant's decision, and whether a step runs, is skipped or is blocked. It keeps a value the model read only when its quote comes from the message and is about that fact. `customerProposal()` removes what the customer may not see |
+| `apps/setup-agent/src/lib/session.ts`              | One setup at a time: takes a command, asks the rules, asks the runner, and answers with the view. It is the only file that writes `state.json` (the current state, written whole, owner-only) and `execution.jsonl` (one line per event, never the customer's words). A second command while a step runs is refused                                                           |
+| `apps/setup-agent/src/lib/actions.ts`              | Runs the fixed steps: install and start Ollama, download a model, build and write the launcher, check it with one synthetic picture, measure the speed, and check the captions with a synthetic talk. Every command is fixed in code and has a time limit; the download has no overall deadline and stops only when Ollama goes silent                                        |
+| `apps/setup-agent/src/lib/hardware.ts`             | Reads this computer: the processor name and total memory from `node:os`, free storage from `statfs`, whether Ollama, Homebrew and the launcher are there, and whether Ollama answers and holds each model. Facts only, never advice                                                                                                                                           |
+| `apps/setup-agent/src/lib/market.ts`               | The hardware classes and markets from `src/data/catalog.json`, the search links, the fixed recommendation rule, and the median of the consultant's prices next to the customer's budget                                                                                                                                                                                       |
+| `apps/setup-agent/src/lib/model.ts`                | Asks the local model about a free-text message, one request with fixed examples for each field it reads (`/api/chat`, because the answer is a labelled object, not a caption). The answers are proposals for `domain.ts` to check                                                                                                                                             |
+| `apps/setup-agent/src/lib/catalog.ts`              | The model name, the local Ollama address, the launcher and benchmark paths, each step's label, command text, size and source, and the model sizes and service fee from `src/data/catalog.json`                                                                                                                                                                                |
+| `apps/setup-agent/src/lib/http.ts`                 | The route guards: a request must name this computer and come from the same origin, a consultant route also needs the code, and a body must match its schema. Returns the explanation the browser shows                                                                                                                                                                        |
+| `apps/setup-agent/src/lib/server.ts`               | Reads the consultant code and the state folder once and keeps one session on `globalThis`, because Next.js may load the module more than once                                                                                                                                                                                                                                 |
+| `apps/setup-agent/src/app/api/customer/route.ts`   | `POST` the customer's actions (a message, an answer, a confirm, a run, a reset) and `GET` the customer's view                                                                                                                                                                                                                                                                 |
+| `apps/setup-agent/src/app/api/consultant/route.ts` | `POST` the consultant's approve or reject and `GET` the view with the whole proposal. Both need the consultant code                                                                                                                                                                                                                                                           |
+| `apps/setup-agent/src/components/use-setup.ts`     | The one browser hook: post a command, replace the view with the answer, and refresh the view on a timer                                                                                                                                                                                                                                                                       |
+| `apps/setup-agent/src/components/facts.tsx`        | The facts the agent understood, each with the customer's words it came from; the customer can change them                                                                                                                                                                                                                                                                     |
+| `apps/setup-agent/src/app/customer/page.tsx`       | The customer page: the open question, the facts, the approved proposal or the consultant's reply, and the steps of the need with their progress                                                                                                                                                                                                                               |
+| `apps/setup-agent/src/app/consultant/page.tsx`     | The consultant page: the code box, the customer's facts, and the approve or reject form, where the consultant can change the use case, computer, recommendation, price and fee, and enter the prices they found                                                                                                                                                               |
+
+It reuses the workspace: `MODEL` is core's `PREFERRED_MODEL`, `CAPTIONS_MODEL` is
+core's `PREFERRED_SPEECH_MODEL`, the download is
+core's `pullModel()`, the build is
+`pnpm --filter @web3web4/privatic-web... run build`, the check is the CLI's own
+`pnpm run once -- --demo …`, the speed measurement is
+`tools/model-bench/run.mjs`, and the captions check is
+`tools/conference-eval/check.mjs`.
 
 ## 4. The browser protocol
 

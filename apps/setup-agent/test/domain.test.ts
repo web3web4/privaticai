@@ -23,13 +23,19 @@ const hardware: HardwareProfile = {
   ollamaInstalled: true,
   ollamaReachable: true,
   modelInstalled: true,
+  captionsModelInstalled: false,
   privaticEyeInstalled: false,
   brew: true,
 };
 const catalog = {
-  model: 'model',
-  modelBytes: 2 * 1024 ** 3,
-  modelMemory: '2 GB',
+  models: {
+    'live-captions': { name: 'hears', bytes: 9 * 1024 ** 3, memory: '9 GB' },
+    'describe-surroundings': {
+      name: 'sees',
+      bytes: 2 * 1024 ** 3,
+      memory: '2 GB',
+    },
+  },
   fee: null,
 };
 const chosen = (value: string) => ({
@@ -72,6 +78,20 @@ describe('reading the customer', () => {
     );
     const other = { ...reading, quote: 'wants a robot to cook his dinner' };
     expect(acceptReading('need', other, message, false)).toBeNull();
+  });
+
+  it('asks again when a talk is read as a need for vision', () => {
+    const read = (quote: string, message: string) =>
+      acceptReading(
+        'need',
+        { quote, value: 'describe-surroundings' },
+        message,
+        true,
+      );
+    const lesson = 'They read the lesson in their own language.';
+    expect(read('read the lesson', lesson)).toBeNull();
+    const museum = 'Blind guests of our events need a camera that talks.';
+    expect(read('need a camera that talks', museum)).not.toBeNull();
   });
 
   it('counts in code and never reads money as people', () => {
@@ -204,6 +224,27 @@ describe('deciding how to proceed', () => {
     expect(proposal.checks.join(' ')).toMatch(/how many computers/i);
   });
 
+  it('drafts captions with their own model and room checks', () => {
+    const captions = { ...complete, need: chosen('live-captions') };
+    const proposal = createProposal(captions, hardware, catalog, 'id');
+    expect(proposal).toMatchObject({ kind: 'setup', model: 'hears' });
+    expect(proposal.checks.join(' ')).toMatch(/number of rooms/);
+    expect(proposal.checks.join(' ')).toMatch(/Phones of the audience cannot/);
+    expect(proposal.checks.join(' ')).toMatch(
+      /German, Turkish and Arabic only/,
+    );
+    const small = { ...hardware, memoryBytes: 8 * 1024 ** 3 };
+    const warning = /less memory than the size of the model/;
+    expect(
+      createProposal(captions, small, catalog, 'id').checks.join(' '),
+    ).toMatch(warning);
+    expect(proposal.checks.join(' ')).not.toMatch(warning);
+    // The vision model is there and fits. The captions model is not and does not.
+    const full = { ...hardware, freeBytes: 5 * 1024 ** 3 };
+    expect(createProposal(captions, full, catalog, 'id').kind).toBe('handoff');
+    expect(createProposal(complete, full, catalog, 'id').kind).toBe('setup');
+  });
+
   it('records whether the consultant changed the draft', () => {
     const proposal = createProposal(complete, hardware, catalog, 'id');
     const edits = {
@@ -251,6 +292,8 @@ describe('the computer to buy', () => {
     expect(draft(buying('1')).recommendation).toBe('macbook-pro-max');
     const group = draft(buying('2-10'));
     expect(group.recommendation).toBe('mac-studio-ultra');
+    const room = { ...buying('51-plus'), need: chosen('live-captions') };
+    expect(draft(room).recommendation).toBe('macbook-pro-max');
     expect(group.links.map((link) => link.option)).toEqual(
       HARDWARE.map((option) => option.id),
     );
@@ -322,6 +365,21 @@ describe('install steps', () => {
   it('blocks the check until the model is there', () => {
     const empty = { ...hardware, modelInstalled: false };
     expect(actionState('verify-privaticeye', empty).blocked).toMatch(/model/);
+  });
+
+  it('looks at the captions model for the captions steps', () => {
+    expect(actionState('pull-captions-model', hardware)).toEqual({
+      skip: null,
+      blocked: null,
+    });
+    expect(actionState('check-captions', hardware).blocked).toMatch(/model/);
+    const ready = {
+      ...hardware,
+      modelInstalled: false,
+      captionsModelInstalled: true,
+    };
+    expect(actionState('pull-captions-model', ready).skip).not.toBeNull();
+    expect(actionState('check-captions', ready).blocked).toBeNull();
   });
 
   it('shows an unknown size as unknown', () => {

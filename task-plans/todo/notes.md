@@ -360,3 +360,6 @@ null)`, pass the server's `error` through or fall back to "Could not read X (HTT
 - `--once` in the CLI never loads the local Arabic voweller, because the engine warms it only in start(); the one caption always takes the text-model fallback
 - [low] tools/model-bench/run.mjs exits 0 when every model fails; a caller must read the result file to know.
 - [low] tools/model-bench/run.mjs vision counts a failed picture as an answer, so its median can include error times
+- AGENTS.md (Local LLM) does not forbid sending the setup agent's state.json, which holds the customer's words
+- apps/setup-agent: no code reads agentInstalls in src/data/catalog.json
+- Requirements X5 asks for captions on listeners' phones, but the web scripts bind 127.0.0.1

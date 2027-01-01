@@ -396,35 +396,44 @@ These were repeated by the user across turns and outrank convenience.
 ## 6. PrivaticAI setup agent
 
 A separate macOS application under `apps/setup-agent`. It sets up PrivaticEye on
-the customer's computer. It does not change the terminal or web hosts.
+the customer's computer, for live captions or for assistive vision. It does not
+change the terminal or web hosts.
 
-- **Local only.** The server listens on `127.0.0.1` and answers only requests
-  for that address. The model server address is fixed to this computer.
+- **Local only.** The server listens on `127.0.0.1`, and its API accepts only
+  requests addressed to `127.0.0.1` or `localhost`. The model server address is
+  fixed to this computer.
 - **Reading the need.** A local model reads the customer's own words. Code keeps
   a value only when its quote comes from the message and is about that fact. A
   later message fills missing facts and never replaces one. Code asks for every
   missing fact with buttons, which also work with no model. The customer sees
   what was understood, can change each fact, and confirms it.
-- **Deciding.** A need other than PrivaticEye, an unclear need, unclear data
+- **Deciding.** Captions and vision each have their own model and steps, and a
+  step of the other one is refused. Any other need, an unclear need, unclear data
   rules, another operating system or a full disk go to a consultant.
+- **Captions.** They work in English, German, Turkish and Arabic. The customer
+  and the consultant are told so. The consultant is also told that each room
+  needs its own computer and that phones of the audience cannot open the
+  captions.
 - **Computer.** The customer keeps this computer or buys a new or a used one.
   The agent offers a MacBook Pro with a Max chip, a Mac Studio with an Ultra
   chip, or a PC with an RTX 4090 or 3090 Ti. For a purchase a fixed rule
-  recommends the MacBook Pro for one person and the Mac Studio for more. The
-  consultant can change it.
+  recommends the MacBook Pro for captions or for one person, and the Mac Studio
+  for more people who use vision. The consultant can change it.
 - **Prices.** The agent reads no market site and sends nothing to one. It builds
   the search link for the market the customer chose. The consultant enters the
   prices found there. Code shows their median with the market and date, and
   compares it with a budget where the currency rate is fixed.
 - **No invented facts.** Hardware classes, markets and sizes come from
   `apps/setup-agent/src/data/catalog.json`. A missing price or fee reads "to be
-  confirmed by the consultant". Speed is measured.
+  confirmed by the consultant". Speed is measured. A computer with less memory than the
+  size of the model gets a warning for the consultant.
 - **Two approvals.** A consultant, who holds `SETUP_CONSULTANT_CODE`, approves or
   rejects the proposal. The customer approves each step and sees its command,
   download size and source first. A changed answer ends the approval. There are
   no user accounts.
 - **Safe steps.** The commands are fixed in code. The steps install Ollama and
-  the model, and build PrivaticEye from this repository with a launcher. An
+  the model of the need, and build PrivaticEye from this repository with a
+  launcher. An
   installed component is skipped. Nothing is removed, replaced or reconfigured.
   A running step shows its progress. A failed step says why and can run again.
 - **Record.** The execution log holds events, results and times, and no customer
@@ -433,14 +442,15 @@ the customer's computer. It does not change the terminal or web hosts.
 
 ### Acceptance criteria
 
-| #   | Check                                                                      |
-| --- | -------------------------------------------------------------------------- |
-| P1  | No step runs without a consultant approval that is still in force.         |
-| P2  | An unsupported or unclear request reaches the consultant.                  |
-| P3  | An installed Ollama, model or launcher is skipped and never changed.       |
-| P4  | The synthetic PrivaticEye check returns a sentence and the speed is shown. |
-| P5  | The customer's words are not in the execution log.                         |
-| P6  | Every price shown comes from the consultant, with its market and date.     |
+| #   | Check                                                                       |
+| --- | --------------------------------------------------------------------------- |
+| P1  | No step runs without a consultant approval that is still in force.          |
+| P2  | An unsupported or unclear request reaches the consultant.                   |
+| P3  | An installed Ollama, model or launcher is skipped and never changed.        |
+| P4  | For vision, the synthetic check returns a sentence and the speed is shown.  |
+| P5  | The customer's words are not in the execution log.                          |
+| P6  | Every price shown comes from the consultant, with its market and date.      |
+| P7  | The captions check shows a heard sentence, its caption and the word errors. |
 
 `pnpm --filter @web3web4/privatic-setup-agent test` checks the code.
 `pnpm --filter @web3web4/privatic-setup-agent eval` scores the local model.

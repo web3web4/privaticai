@@ -9,7 +9,7 @@ import {
   vi,
 } from 'vitest';
 import { launcherScript, runAction } from '../src/lib/actions';
-import { LAUNCHER, MODEL } from '../src/lib/catalog';
+import { CAPTIONS_MODEL, LAUNCHER, MODEL } from '../src/lib/catalog';
 import { detectHardware } from '../src/lib/hardware';
 
 const files = new Set<string>();
@@ -59,6 +59,14 @@ describe('hardware detection', () => {
     expect(await detectHardware()).toMatchObject({
       ollamaReachable: true,
       modelInstalled: true,
+      captionsModelInstalled: false,
+    });
+    server.mockImplementation(async () =>
+      Response.json({ models: [{ name: CAPTIONS_MODEL }] }),
+    );
+    expect(await detectHardware()).toMatchObject({
+      modelInstalled: false,
+      captionsModelInstalled: true,
     });
   });
 

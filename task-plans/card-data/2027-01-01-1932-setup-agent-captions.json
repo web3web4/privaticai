@@ -1,0 +1,47 @@
+{
+  "owner": "claude-opus-5.6",
+  "ownerSession": "d2adcb4c-df0b-47f7-882d-64b409b6cc79",
+  "moves": [
+    {
+      "at": "2027-01-01 19:32",
+      "to": "doing",
+      "by": "claude-opus-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    },
+    {
+      "at": "2027-01-01 19:41",
+      "from": "doing",
+      "to": "review",
+      "by": "claude-opus-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    },
+    {
+      "at": "2027-01-01 19:48",
+      "from": "review",
+      "to": "doing",
+      "by": "claude-sonnet-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    },
+    {
+      "at": "2027-01-01 19:49",
+      "from": "doing",
+      "to": "review",
+      "by": "claude-sonnet-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    },
+    {
+      "at": "2027-01-01 20:21",
+      "from": "review",
+      "to": "doing",
+      "by": "claude-sonnet-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    },
+    {
+      "at": "2027-01-01 20:21",
+      "from": "doing",
+      "to": "review",
+      "by": "claude-sonnet-5.6",
+      "session": "d2adcb4c-df0b-47f7-882d-64b409b6cc79"
+    }
+  ]
+}

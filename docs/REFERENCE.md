@@ -455,6 +455,11 @@ picks one channel, and reads the room's sentences in it. Speech is per browser a
 off by default — captions are the service, and a row of phones reading aloud in
 one room is noise.
 
+The `dev` and `start` scripts listen on `127.0.0.1`, so with them only browsers on
+this computer can open the page, on its own screen or a connected one. Phones need
+a web app that you expose yourself, and it has no user authentication: see
+[Privacy and scope](../README.md#privacy-and-scope).
+
 ```text
 the presenter's tab ─► its microphone ─► this machine's server ─► model that hears
                                                         │
@@ -557,6 +562,11 @@ node tools/conference-eval/run.mjs                       # newest session
 node tools/conference-eval/run.mjs <folder> --speech gemma4:e4b,gemma4:12b \
   --text gemma4:e4b,translategemma:12b
 ```
+
+`node tools/conference-eval/check.mjs --model gemma4:e4b` needs no recording. On
+macOS it speaks a short synthetic English talk into a file, captions it in Arabic,
+and reports the wrong words, the translated parts and the time. The setup agent
+runs it after an installation.
 
 The report (`report.md` in the folder) gives the word error rate of each speech
 model, a character F-score (chrF, higher is better) for each translation model and
@@ -661,6 +671,27 @@ disk. External links are reported, not failed on, because a rate-limited host is
 not a broken page. `.github/workflows/site.yml` runs the build and that check and
 publishes `out/` to GitHub Pages; it is deliberately not part of `ci.yml`.
 
+### The setup agent
+
+`apps/setup-agent` sets up PrivaticEye on a customer's Mac: the customer states
+the need (live captions or vision), a consultant approves the proposal, and the
+agent runs fixed install steps. It is a separate Next.js app on `127.0.0.1:3100`; it imports core only and
+changes neither host. [`apps/setup-agent/README.md`](../apps/setup-agent/README.md)
+is the guide, and [Requirements §6](REQUIREMENTS.md#6-privaticai-setup-agent)
+holds the acceptance criteria.
+
+```bash
+pnpm setup-agent                                   # dev server on http://127.0.0.1:3100
+pnpm --filter @web3web4/privatic-setup-agent start # the built app
+pnpm --filter @web3web4/privatic-setup-agent test  # the code
+pnpm --filter @web3web4/privatic-setup-agent eval  # scores the local model's reading
+```
+
+Nothing can be approved until `SETUP_CONSULTANT_CODE` is set in the root
+`.env.local`; `SETUP_STATE_DIR` and `SETUP_LAUNCHER_DIR` move the state folder and
+the launcher. The model server address is fixed to this computer, so the
+customer's words stay on it.
+
 ## 2. Repository layout
 
 ```text
@@ -695,6 +726,14 @@ publishes `out/` to GitHub Pages; it is deliberately not part of `ci.yml`.
 │       │                       history.ts, remote.ts + terminal-keys.ts + cue.ts (the ring), ui/
 │       └── test/               vitest suite
 ├── apps/
+│   ├── setup-agent/            @web3web4/privatic-setup-agent — local setup agent
+│   │   ├── src/lib/            domain (facts, steps) · session (state, log) · actions ·
+│   │   │                       catalog (fixed commands) · hardware · market · model ·
+│   │   │                       http · server
+│   │   ├── src/data/           catalog.json — hardware classes, markets, cited figures
+│   │   ├── src/components/     facts · use-setup
+│   │   ├── src/app/            / /customer /consultant + /api/{customer,consultant}
+│   │   └── test/               vitest suite + model-cases.json
 │   ├── site/                   @web3web4/privatic-site — public landing page
 │   │   ├── src/app/            page.tsx · layout.tsx · globals.css · icon.svg
 │   │   ├── src/components/     screenshot.tsx
@@ -888,12 +927,13 @@ Root (workspace):
 | `pnpm dev`                                                               | watch mode for every package (turbo `--parallel`)                        |
 | `pnpm build`                                                             | compile core, history, settings, CLI, then `next build`                  |
 | `pnpm typecheck`                                                         | all packages, including tests                                            |
-| `pnpm test`                                                              | vitest across the six packages                                           |
+| `pnpm test`                                                              | vitest across every package and app that has tests                       |
 | `pnpm lint` / `pnpm lint:fix`                                            | ESLint (flat config at the repo root) over the whole workspace           |
 | `pnpm format` / `pnpm format:check`                                      | Prettier write / check                                                   |
 | `pnpm lint:md`                                                           | markdownlint over every tracked Markdown file                            |
 | `pnpm demo` / `pnpm start` / `pnpm once` / `pnpm check` / `pnpm devices` | the CLI, via `pnpm --filter privaticai …`                                |
 | `pnpm web`                                                               | `next dev` for the web app                                               |
+| `pnpm setup-agent`                                                       | `next dev` for the setup agent (`apps/setup-agent`)                      |
 | `pnpm speech:setup`                                                      | install the [speech models this app runs](#speech-models-this-app-runs)  |
 | `pnpm site`                                                              | `next dev` for the public landing page (`apps/site`)                     |
 | `pnpm clean`                                                             | remove `dist/`, `.next/`, `.turbo/` (does **not** remove `node_modules`) |
@@ -949,18 +989,19 @@ work is limited to the two small interfaces plus UI.
 
 ## 8. Documentation map
 
-| File                       | Answers                                                                                                                                             |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`                | entry point for AI agents: commands, rules, gotchas                                                                                                 |
-| `docs/REQUIREMENTS.md`     | what was asked for, acceptance criteria, standing instructions                                                                                      |
-| `docs/ARCHITECTURE.md`     | how it is built: data flow, packages, contracts, port to mobile                                                                                     |
-| `docs/DESIGN-DECISIONS.md` | why it is built this way (ADR-style, includes the traps)                                                                                            |
-| `docs/VERIFICATION.md`     | what was tested, with real observed output, and how to re-run it                                                                                    |
-| `docs/BRANDING.md`         | brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules, vocabulary                                                                 |
-| `docs/SPEECH-LANGUAGES.md` | install a voice for a language on each OS and browser, which languages each model answers in                                                        |
-| `docs/archive/NAMING.md`   | archived naming research: how the current names were chosen                                                                                         |
-| `task-plans/`              | task-plan artifacts (`todo/` → `doing/` → `review/` → `done/`) and `todo/notes.md`, which holds the ordered next work                               |
-| `agents-instructions/`     | static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas, deliberate divergences from the org standard |
+| File                         | Answers                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md`                  | entry point for AI agents: commands, rules, gotchas                                                                                                 |
+| `docs/REQUIREMENTS.md`       | what was asked for, acceptance criteria, standing instructions                                                                                      |
+| `docs/ARCHITECTURE.md`       | how it is built: data flow, packages, contracts, port to mobile                                                                                     |
+| `docs/DESIGN-DECISIONS.md`   | why it is built this way (ADR-style, includes the traps)                                                                                            |
+| `docs/VERIFICATION.md`       | what was tested, with real observed output, and how to re-run it                                                                                    |
+| `docs/BRANDING.md`           | brand system in use: AI ⇄ Eye rule, owned domains, slogans, voice rules, vocabulary                                                                 |
+| `apps/setup-agent/README.md` | run the setup agent, how one setup goes, its hardware and price rules, its limits                                                                   |
+| `docs/SPEECH-LANGUAGES.md`   | install a voice for a language on each OS and browser, which languages each model answers in                                                        |
+| `docs/archive/NAMING.md`     | archived naming research: how the current names were chosen                                                                                         |
+| `task-plans/`                | task-plan artifacts (`todo/` → `doing/` → `review/` → `done/`) and `todo/notes.md`, which holds the ordered next work                               |
+| `agents-instructions/`       | static agent guidance: tech stack, engineering patterns, architectural decisions, operational gotchas, deliberate divergences from the org standard |
 
 ## 9. License
 

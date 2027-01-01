@@ -9,18 +9,12 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { ActionOutcome } from './actions';
+import { ACTIONS, MODEL, SERVICE_FEE, SETUP_MODELS } from './catalog';
 import {
-  ACTIONS,
-  MODEL,
-  MODEL_BYTES,
-  MODEL_MEMORY,
-  SERVICE_FEE,
-} from './catalog';
-import {
-  ACTION_IDS,
   CHOICES,
   FIELDS,
   READ_FIELDS,
+  STEPS,
   SetupError,
   acceptReading,
   actionIdSchema,
@@ -34,6 +28,7 @@ import {
   isReadField,
   nextStep,
   proposalEditsSchema,
+  setupOf,
   stateSchema,
   type ActionId,
   type FoundPrices,
@@ -175,6 +170,11 @@ export function createSession(deps: SessionDeps) {
     };
   }
 
+  const steps = (): readonly ActionId[] => {
+    const setup = setupOf(state.answers);
+    return setup ? STEPS[setup] : [];
+  };
+
   /** New facts end the review of the old proposal and every earlier result. */
   function reopen(): void {
     state.confirmed = false;
@@ -252,6 +252,9 @@ export function createSession(deps: SessionDeps) {
       ) {
         throw new SetupError('The consultant must approve the proposal first.');
       }
+      if (!steps().includes(id)) {
+        throw new SetupError('This step is not part of the approved setup.');
+      }
       const { skip, blocked } = actionState(id, await deps.detectHardware());
       if (blocked) throw new SetupError(blocked);
       await log('step-approved', { actionId: id });
@@ -304,7 +307,7 @@ export function createSession(deps: SessionDeps) {
       proposal:
         role === 'customer' ? customerProposal(state.proposal) : state.proposal,
       hardware,
-      actions: ACTION_IDS.map((id) => ({
+      actions: steps().map((id) => ({
         id,
         ...ACTIONS[id],
         ...actionState(id, hardware),
@@ -354,12 +357,7 @@ export function createSession(deps: SessionDeps) {
           state.proposal = createProposal(
             state.answers,
             await deps.detectHardware(),
-            {
-              model: MODEL,
-              modelBytes: MODEL_BYTES,
-              modelMemory: MODEL_MEMORY,
-              fee: SERVICE_FEE,
-            },
+            { models: SETUP_MODELS, fee: SERVICE_FEE },
             randomUUID(),
           );
           await log(

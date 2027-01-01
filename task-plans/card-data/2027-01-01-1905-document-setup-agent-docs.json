@@ -1,0 +1,26 @@
+{
+  "owner": "claude-opus-5.6",
+  "ownerSession": "1ee84c4d-0b56-42c8-9e47-2575718c5297",
+  "moves": [
+    {
+      "at": "2027-01-01 19:05",
+      "to": "doing",
+      "by": "claude-opus-5.6",
+      "session": "1ee84c4d-0b56-42c8-9e47-2575718c5297"
+    },
+    {
+      "at": "2027-01-01 19:24",
+      "from": "doing",
+      "to": "review",
+      "by": "claude-opus-5.6",
+      "session": "1ee84c4d-0b56-42c8-9e47-2575718c5297"
+    },
+    {
+      "at": "2027-01-01 19:32",
+      "from": "review",
+      "to": "done",
+      "by": "copilot-review",
+      "session": "fa7b83ac-094e-4779-a348-e70040eec89b"
+    }
+  ]
+}
