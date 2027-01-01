@@ -20,6 +20,7 @@
     "lint:md": "markdownlint-cli2 \"**/*.md\"",
     "demo": "pnpm --filter privaticai demo",
     "start": "pnpm --filter privaticai start",
+    "setup-agent": "pnpm --filter @web3web4/privatic-setup-agent dev",
     "once": "pnpm --filter privaticai once",
     "check": "pnpm --filter privaticai run check",
     "devices": "pnpm --filter privaticai devices",

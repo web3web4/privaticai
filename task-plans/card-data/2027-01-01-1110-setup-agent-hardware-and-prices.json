@@ -1,0 +1,19 @@
+{
+  "owner": "copilot-sdk",
+  "ownerSession": "4170b9ef-7755-41f6-b989-ed76bf890e5e",
+  "moves": [
+    {
+      "at": "2027-01-01 11:10",
+      "to": "doing",
+      "by": "copilot-sdk",
+      "session": "4170b9ef-7755-41f6-b989-ed76bf890e5e"
+    },
+    {
+      "at": "2027-01-01 11:20",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot-sdk",
+      "session": "4170b9ef-7755-41f6-b989-ed76bf890e5e"
+    }
+  ]
+}

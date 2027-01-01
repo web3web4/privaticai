@@ -358,3 +358,5 @@ null)`, pass the server's `error` through or fall back to "Could not read X (HTT
 - [low] A language added mid-session shows empty cells on older rows, which the page describes as still working
 - Vowel marks before translation are unmeasured: add .ref.txt files to kept Egyptian audio, then run tools/conference-eval/run.mjs with and without --no-tashkeel and compare scores.
 - `--once` in the CLI never loads the local Arabic voweller, because the engine warms it only in start(); the one caption always takes the text-model fallback
+- [low] tools/model-bench/run.mjs exits 0 when every model fails; a caller must read the result file to know.
+- [low] tools/model-bench/run.mjs vision counts a failed picture as an answer, so its median can include error times

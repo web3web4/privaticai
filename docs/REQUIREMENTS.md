@@ -17,15 +17,14 @@ Camera-scope change (X1): 2026-11-26. Web feature-parity change (X3): 2026-12-07
 > must eventually run on any platform, so architecture matters more than
 > features right now.
 
-### R1 — Local vision only
+### R1 — Local-first vision
 
-- Local-**first**, not local-only: the shipped path works offline with no cloud
-  API, no account and no telemetry. Frames never leave the machine. A model
-  download reaches the internet, and only when a person asks for one.
+- Local-**first**, not local-only: the default path works offline once its
+  dependencies and models are installed, with no cloud API, account or
+  telemetry. A configured remote model endpoint receives the data sent to it.
 - Ollama over plain HTTP at `http://127.0.0.1:11434` (overridable).
 - A speech model Ollama cannot run is run by the app itself, in a process it
-  starts and stops (`tools/speech-server/`, D54). It is optional, and no audio
-  leaves the machine.
+  starts and stops (`tools/speech-server/`, D54). It is optional.
 - Default model `qwen3-vl:2b-instruct`: non-thinking (latency floor stays low),
   image-capable, ~1.9 GB.
 - "No cloud" constrains the _product behaviour_, not the engineering stack. The
@@ -223,7 +222,7 @@ any future source. The original bullets:
 | A9  | With recording on, the last picture and the earlier ones are viewable with the exact input and output           | ✅ (`--record` + `--history-list`; newest rows on `/`, the browser on `/record`) |
 | A10 | Recording off leaves the app unchanged: no file, no rows, a clear message instead of an empty list              | ✅ (both hosts)                                                                  |
 | A11 | The web app switches to the real camera while running, and a camera that will not open still demos              | ✅ (D34, `VERIFICATION.md`)                                                      |
-| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only       | ✅ (the pages in `README.md`, `VERIFICATION.md`)                                 |
+| A12 | Every CLI capability is reachable from the browser; only the record file's path and cap stay startup-only       | ✅ (the pages in `REFERENCE.md`, `VERIFICATION.md`)                              |
 | A13 | One person speaks and the **same sentence** arrives in the other language, in both directions                   | ✅ (D42–D46, `conversation/*.test.ts`, `VERIFICATION.md`)                        |
 | A14 | The whole conversation is on one page newest-first and the last exchange is on Live                             | ✅ (`/talk`, `state.lastTurn`, `VERIFICATION.md`)                                |
 | A15 | Nothing of a turn leaves the machine: the browser records, a local model hears, a local model answers           | ✅ (`getUserMedia`, `POST /v1/audio/transcriptions`, no new dependency)          |
@@ -368,15 +367,12 @@ These were repeated by the user across turns and outrank convenience.
 - Cloud database, ORM, queue, or any stateful **service**. The engine itself is
   in-memory; the only stored state is the opt-in local SQLite analysis record
   (X2 / D32), which is a file in the user's home directory, not a server.
-- A hosted, multi-tenant deployment, and inference on someone else's hardware.
-  The machine running the engine calls the Ollama endpoint the setup names, and
-  the frame and the audio go there and nowhere else. Pointing `OLLAMA_URL` at
-  another machine the user owns is supported; a provider adapter for a
-  third-party API is not a path anyone can add without breaking R1.
-- Audio post-production: transcription to a file, meeting minutes, podcast
-  editing, voice cloning, or a text-to-speech service for other apps. The speech
-  models are engines for a live caption or a spoken answer, not a document
-  pipeline. A room that is captioned is kept only if the user opens the record.
+- A hosted, multi-tenant service or provider-specific cloud inference integration.
+  The configurable Ollama endpoint can be remote and receives the data sent to
+  its models.
+- Audio post-production, meeting minutes, podcast editing, voice cloning or a
+  text-to-speech service for other apps. Conference audio and caption files can
+  be saved explicitly for evaluation.
 - Publishing `@web3web4/privatic-core` to a registry — the `exports` map is correct for
   it, but no publish pipeline exists.
 - Mobile builds. The interfaces and the web host prove the port is possible; the
@@ -394,3 +390,57 @@ These were repeated by the user across turns and outrank convenience.
 - Four suspected latent core bugs found during review are now fixed, each with a
   regression test (D27). That entry records what they were and the one place where
   the fix deliberately deviates from the original behaviour.
+
+---
+
+## 6. PrivaticAI setup agent
+
+A separate macOS application under `apps/setup-agent`. It sets up PrivaticEye on
+the customer's computer. It does not change the terminal or web hosts.
+
+- **Local only.** The server listens on `127.0.0.1` and answers only requests
+  for that address. The model server address is fixed to this computer.
+- **Reading the need.** A local model reads the customer's own words. Code keeps
+  a value only when its quote comes from the message and is about that fact. A
+  later message fills missing facts and never replaces one. Code asks for every
+  missing fact with buttons, which also work with no model. The customer sees
+  what was understood, can change each fact, and confirms it.
+- **Deciding.** A need other than PrivaticEye, an unclear need, unclear data
+  rules, another operating system or a full disk go to a consultant.
+- **Computer.** The customer keeps this computer or buys a new or a used one.
+  The agent offers a MacBook Pro with a Max chip, a Mac Studio with an Ultra
+  chip, or a PC with an RTX 4090 or 3090 Ti. For a purchase a fixed rule
+  recommends the MacBook Pro for one person and the Mac Studio for more. The
+  consultant can change it.
+- **Prices.** The agent reads no market site and sends nothing to one. It builds
+  the search link for the market the customer chose. The consultant enters the
+  prices found there. Code shows their median with the market and date, and
+  compares it with a budget where the currency rate is fixed.
+- **No invented facts.** Hardware classes, markets and sizes come from
+  `apps/setup-agent/src/data/catalog.json`. A missing price or fee reads "to be
+  confirmed by the consultant". Speed is measured.
+- **Two approvals.** A consultant, who holds `SETUP_CONSULTANT_CODE`, approves or
+  rejects the proposal. The customer approves each step and sees its command,
+  download size and source first. A changed answer ends the approval. There are
+  no user accounts.
+- **Safe steps.** The commands are fixed in code. The steps install Ollama and
+  the model, and build PrivaticEye from this repository with a launcher. An
+  installed component is skipped. Nothing is removed, replaced or reconfigured.
+  A running step shows its progress. A failed step says why and can run again.
+- **Record.** The execution log holds events, results and times, and no customer
+  message or answer. The state file holds the customer's words, and only the
+  account that runs the agent can read it.
+
+### Acceptance criteria
+
+| #   | Check                                                                      |
+| --- | -------------------------------------------------------------------------- |
+| P1  | No step runs without a consultant approval that is still in force.         |
+| P2  | An unsupported or unclear request reaches the consultant.                  |
+| P3  | An installed Ollama, model or launcher is skipped and never changed.       |
+| P4  | The synthetic PrivaticEye check returns a sentence and the speed is shown. |
+| P5  | The customer's words are not in the execution log.                         |
+| P6  | Every price shown comes from the consultant, with its market and date.     |
+
+`pnpm --filter @web3web4/privatic-setup-agent test` checks the code.
+`pnpm --filter @web3web4/privatic-setup-agent eval` scores the local model.

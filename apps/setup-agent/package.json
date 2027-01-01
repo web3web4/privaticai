@@ -1,0 +1,34 @@
+{
+  "name": "@web3web4/privatic-setup-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local setup agent: reads a customer's need, asks a consultant, installs PrivaticEye step by step",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "dotenv -e ../../.env.local -- next dev -H 127.0.0.1 -p 3100",
+    "build": "dotenv -e ../../.env.local -- next build",
+    "start": "dotenv -e ../../.env.local -- next start -H 127.0.0.1 -p 3100",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "eval": "SETUP_EVAL=1 vitest run test/model-eval.test.ts --disable-console-intercept",
+    "clean": "rm -rf .next .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@web3web4/privatic-core": "workspace:*",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

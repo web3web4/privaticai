@@ -143,7 +143,7 @@ microphone, and neither does a page that may not record: there the press selects
 question** with the question already set.
 
 `O` `G` opens the microphone on the page, where the two-language conversation lives
-([README section 3](../README.md#a-conversation-in-two-languages)): the first press starts a recording, the
+([conversation guide](REFERENCE.md#a-conversation-in-two-languages)): the first press starts a recording, the
 next one ends it and sends the sentence, and the answer comes back in the other
 language. The button is the same in the terminal and is refused there with a reason,
 because a recording needs a browser: the terminal prints why at startup, and a press

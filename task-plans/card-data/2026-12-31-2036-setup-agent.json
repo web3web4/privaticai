@@ -1,0 +1,74 @@
+{
+  "owner": "copilot-sdk",
+  "moves": [
+    {
+      "at": "2026-12-31 20:36",
+      "to": "doing",
+      "by": "mai-code-2-flash",
+      "session": "7979ed21-f83a-4215-a8b1-77320d7fb33c"
+    },
+    {
+      "at": "2026-12-31 23:21",
+      "from": "doing",
+      "to": "review",
+      "by": "mai-code-2-flash",
+      "session": "256fe360-4bc7-4ffa-958b-acbee3ca7725"
+    },
+    {
+      "at": "2027-01-01 00:04",
+      "from": "review",
+      "to": "doing",
+      "by": "mai-code-2-flash",
+      "session": "256fe360-4bc7-4ffa-958b-acbee3ca7725"
+    },
+    {
+      "at": "2027-01-01 00:37",
+      "from": "doing",
+      "to": "review",
+      "by": "mai-code-2-flash",
+      "session": "256fe360-4bc7-4ffa-958b-acbee3ca7725"
+    },
+    {
+      "at": "2027-01-01 00:39",
+      "from": "review",
+      "to": "doing",
+      "by": "mai-code-2-flash",
+      "session": "256fe360-4bc7-4ffa-958b-acbee3ca7725"
+    },
+    {
+      "at": "2027-01-01 00:41",
+      "from": "doing",
+      "to": "review",
+      "by": "mai-code-2-flash",
+      "session": "256fe360-4bc7-4ffa-958b-acbee3ca7725"
+    },
+    {
+      "at": "2027-01-01 08:21",
+      "from": "review",
+      "to": "doing",
+      "by": "copilot-sdk",
+      "session": "c128a74c-4e0d-4996-a3b6-5825dafa7c39"
+    },
+    {
+      "at": "2027-01-01 08:40",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot-sdk",
+      "session": "c128a74c-4e0d-4996-a3b6-5825dafa7c39"
+    },
+    {
+      "at": "2027-01-01 10:45",
+      "from": "review",
+      "to": "doing",
+      "by": "copilot-sdk",
+      "session": "4170b9ef-7755-41f6-b989-ed76bf890e5e"
+    },
+    {
+      "at": "2027-01-01 10:54",
+      "from": "doing",
+      "to": "review",
+      "by": "copilot-sdk",
+      "session": "4170b9ef-7755-41f6-b989-ed76bf890e5e"
+    }
+  ]
+}

@@ -2,7 +2,12 @@
 
 ## Project Overview
 
-**PrivaticEye** is a working POC of assistive vision for a blind person:
+**PrivaticEye** is a working POC that uses capable language, speech and vision
+models suited to responsive use on a consumer laptop or desktop. It turns what
+they see or hear into one short sentence at a time.
+It does three jobs: assistive vision for a blind or low-vision person, a spoken
+conversation between two people who share no language, and one room captioned
+into several languages at once. All three come from the engine below:
 
 ```text
 camera ──► JPEG frames ──► local vision LLM (Ollama) ──► one short sentence ──► speech
@@ -20,16 +25,21 @@ microphone ──► local speech model ──► the same sentence, other langu
 - **`packages/remote`** (`@web3web4/privatic-remote`) — what a press on the worn ring meant, the same in both hosts ([map](docs/RING-MAP.md)). **Zero runtime dependencies**, and no `node:*` or DOM.
 - **`apps/web`** (`@web3web4/privatic-web`) — Next.js host: one engine per process, SSE, one page per question.
 - **`apps/site`** — the public landing page. It imports no workspace package.
+- **`apps/setup-agent`** — local setup agent: a customer's need, a consultant's approval, fixed install steps. See its `README.md`.
 
 The implementation is a **library**; the two hosts are consumers of it. TypeScript, Node >= 20.9, no framework in core. Hosts import core through the published subpaths only: `@web3web4/privatic-core`, `@web3web4/privatic-core/modes`, `@web3web4/privatic-core/types`. Core must never import a host.
 
-Everything is **local-first**: no cloud API, no account, no telemetry. One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera swappable: `webcam` (built-in / USB capture device), `file` (folder replay), `demo` (synthetic frames, no permissions). No network cameras, no credentials.
+The shipped path is **local-first**: no cloud API, account, telemetry or hosted
+deployment is required. `OLLAMA_URL` can name a remote endpoint, which receives
+the data sent to its models. Conference audio can be saved when enabled.
+Podcast editing is outside the product scope (Requirements §4 Non-goals).
+One contract — `FrameSource` (`packages/core/src/types.ts`) — makes the camera swappable: `webcam` (built-in / USB capture device), `file` (folder replay), `demo` (synthetic frames, no permissions). No network cameras or camera credentials.
 
 Speech is a **host** concern: the engine never speaks. The CLI calls core's `Speech` class, and the web app uses the browser's `speechSynthesis`.
 
 ## Project Status
 
-The POC is complete and runs end to end on macOS arm64. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`README.md` section 6; the web app is the worked example).
+The POC is complete and runs end to end on macOS arm64. Windows and Linux work by construction (per-OS capture + per-OS TTS tables) but have never been run on real hardware. Mobile is a porting exercise, not a rewrite: implement `FrameSource` + a speech adapter (`docs/REFERENCE.md` section 6; the web app is the worked example).
 
 ## Project Type
 
@@ -47,7 +57,7 @@ Read a file only when your task matches its line.
 - Why a design is as it is → `docs/DESIGN-DECISIONS.md` (only the `D` section you need)
 - Requirements and acceptance criteria → `docs/REQUIREMENTS.md`
 - What was tested, and the verified versions → `docs/VERIFICATION.md`
-- Flags, web environment variables, troubleshooting → `README.md`, `.env.example`
+- Flags, web environment variables, troubleshooting → `docs/REFERENCE.md`, `.env.example`
 - Speech voices and languages → `docs/SPEECH-LANGUAGES.md`
 - Ring buttons → `docs/RING-MAP.md`
 - Brand and public wording → `docs/BRANDING.md`
@@ -58,7 +68,7 @@ Read a file only when your task matches its line.
 - **Code quality**: Strict TypeScript everywhere — `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`. No `any` and no other type escape hatch: unknown data is narrowed, not asserted.
 - **Validation**: boundary input is validated with Zod before domain logic sees it — every web request body and env setting (`apps/web/src/server/http.ts`, `server/settings.ts`) and every CLI env value (`packages/cli/src/config.ts`). CLI argv parsing stays hand-rolled and strict so bad flags exit 2 with the generated help. Do not add a validation library to core.
 - **Shared types**: A type that crosses the core ↔ host boundary is declared once in `packages/core/src/types.ts` and exported through the `/types` subpath. Never redeclare it in a host.
-- **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and README section 1; keep both in step.
+- **Docs stay in step**: `helpText()` in `packages/cli/src/config.ts` is generated from the `FLAGS` table and is the single source of truth for CLI flags/env/defaults — update the table in the same change as the flag. Web env vars are documented in `apps/web/src/server/settings.ts` and `docs/REFERENCE.md` section 1; keep both in step.
 - **Failure handling**: Anything that can fail reports it explicitly — an exit code, a warning line, an `error` event. Nothing fails silently and nothing leaves partial output behind. A call that crosses a network (Ollama) is safe to retry.
 - **Interface quality**: Every surface a person touches — the spoken sentence, the terminal HUD, the web pages, an API response — gives clear feedback for success, loading and failure. The web pages stay usable on a phone.
 - **Code organization**: Domain logic lives in the library packages, apart from framework, transport and I/O; the hosts consume it. No path or value hardcoded that belongs in configuration.

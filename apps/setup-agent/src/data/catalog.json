@@ -1,0 +1,125 @@
+{
+  "serviceFee": {
+    "value": null,
+    "source": "The consultant has not given a fee.",
+    "sourceDate": "2026-12-31"
+  },
+  "modelBytes": {
+    "value": 1930568531,
+    "source": "Ollama model list, qwen3-vl:2b-instruct",
+    "sourceDate": "2027-01-01"
+  },
+  "modelMemory": {
+    "value": "2.6 GB",
+    "source": "Measured with tools/model-bench/run.mjs on an Apple M1 Max, 64 GB",
+    "sourceDate": "2027-01-01"
+  },
+  "dirhamsPerDollar": {
+    "value": 3.6725,
+    "source": "https://en.wikipedia.org/wiki/United_Arab_Emirates_dirham",
+    "sourceDate": "2027-01-01"
+  },
+  "hardware": [
+    {
+      "id": "macbook-pro-max",
+      "label": "MacBook Pro with an Apple Max chip",
+      "memory": "36 to 128 GB unified memory on the M5 Max",
+      "search": "MacBook Pro Max",
+      "agentInstalls": true,
+      "source": "https://www.apple.com/macbook-pro/specs/",
+      "sourceDate": "2027-01-01"
+    },
+    {
+      "id": "mac-studio-ultra",
+      "label": "Mac Studio with an Apple Ultra chip",
+      "memory": "96 to 512 GB unified memory on the M5 Ultra",
+      "search": "Mac Studio Ultra",
+      "agentInstalls": true,
+      "source": "https://www.apple.com/mac-studio/specs/",
+      "sourceDate": "2027-01-01"
+    },
+    {
+      "id": "pc-rtx-4090",
+      "label": "PC with an NVIDIA RTX 4090",
+      "memory": "24 GB graphics memory",
+      "search": "PC RTX 4090",
+      "agentInstalls": false,
+      "source": "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/",
+      "sourceDate": "2027-01-01"
+    },
+    {
+      "id": "pc-rtx-3090-ti",
+      "label": "PC with an NVIDIA RTX 3090 Ti",
+      "memory": "24 GB graphics memory",
+      "search": "PC RTX 3090 Ti",
+      "agentInstalls": false,
+      "source": "https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3090-3090ti/",
+      "sourceDate": "2027-01-01"
+    }
+  ],
+  "markets": [
+    {
+      "id": "amazon-ae",
+      "label": "Amazon, United Arab Emirates",
+      "condition": "new",
+      "currency": "AED",
+      "url": "https://www.amazon.ae/s?k={query}"
+    },
+    {
+      "id": "amazon-sa",
+      "label": "Amazon, Saudi Arabia",
+      "condition": "new",
+      "currency": "SAR",
+      "url": "https://www.amazon.sa/s?k={query}"
+    },
+    {
+      "id": "amazon-us",
+      "label": "Amazon, United States",
+      "condition": "new",
+      "currency": "USD",
+      "url": "https://www.amazon.com/s?k={query}"
+    },
+    {
+      "id": "amazon-uk",
+      "label": "Amazon, United Kingdom",
+      "condition": "new",
+      "currency": "GBP",
+      "url": "https://www.amazon.co.uk/s?k={query}"
+    },
+    {
+      "id": "amazon-de",
+      "label": "Amazon, Germany",
+      "condition": "new",
+      "currency": "EUR",
+      "url": "https://www.amazon.de/s?k={query}"
+    },
+    {
+      "id": "dubizzle-dubai",
+      "label": "dubizzle, Dubai",
+      "condition": "used",
+      "currency": "AED",
+      "url": "https://dubai.dubizzle.com/search/?keyword={query}"
+    },
+    {
+      "id": "ebay-us",
+      "label": "eBay, United States",
+      "condition": "used",
+      "currency": "USD",
+      "url": "https://www.ebay.com/sch/i.html?_nkw={query}&LH_ItemCondition=3000&LH_BIN=1"
+    },
+    {
+      "id": "ebay-uk",
+      "label": "eBay, United Kingdom",
+      "condition": "used",
+      "currency": "GBP",
+      "url": "https://www.ebay.co.uk/sch/i.html?_nkw={query}&LH_ItemCondition=3000&LH_BIN=1"
+    },
+    {
+      "id": "ebay-de",
+      "label": "eBay, Germany",
+      "condition": "used",
+      "currency": "EUR",
+      "url": "https://www.ebay.de/sch/i.html?_nkw={query}&LH_ItemCondition=3000&LH_BIN=1"
+    }
+  ]
+}

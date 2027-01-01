@@ -107,7 +107,11 @@ export default tseslint.config(
   // this codebase deliberately does not follow: it targets React 19 with
   // hand-written memoization, and the compiler is not enabled.
   {
-    files: ['apps/web/src/**/*.{ts,tsx}', 'apps/site/src/**/*.{ts,tsx}'],
+    files: [
+      'apps/web/src/**/*.{ts,tsx}',
+      'apps/site/src/**/*.{ts,tsx}',
+      'apps/setup-agent/src/**/*.{ts,tsx}',
+    ],
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
