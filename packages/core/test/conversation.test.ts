@@ -103,7 +103,7 @@ function settings(
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     tashkeelModel: 'gemma4:e4b',
-    tashkeelEngine: 'llm',
+    tashkeelSelection: { engines: ['llm'], preferred: 'llm' },
     timeoutMs: 5_000,
     ...over,
   };

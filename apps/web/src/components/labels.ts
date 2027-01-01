@@ -15,6 +15,7 @@ import type {
   SessionGap,
   SpokenLanguage,
   StepTiming,
+  VowellerOutcome,
 } from '@web3web4/privatic-core/types';
 import { SOURCE_PENDING, type StatsDto } from '../shared/protocol';
 
@@ -62,6 +63,25 @@ export function stepTimeLabel(step: StepTiming): string {
 
 export function stepLabel(step: StepTiming): string {
   return [stepTimeLabel(step), ...(step.model ? [step.model] : [])].join(' · ');
+}
+
+const VOWELLER_OUTCOME_LABELS: Record<VowellerOutcome, string> = {
+  contributed: 'contributed',
+  'not-installed': 'not installed',
+  loading: 'loading',
+  'load-failed': 'could not load',
+  'not-ready': 'not ready',
+  'too-long': 'sentence exceeds model limit',
+  'timed-out': 'timed out',
+  busy: 'busy after a timeout',
+  rejected: 'answer rejected by guards',
+  'request-failed': 'request failed',
+};
+
+export function stepVowellers(step: StepTiming): string[] {
+  return (step.vowellers ?? []).map(
+    ({ engine, outcome }) => `${engine}: ${VOWELLER_OUTCOME_LABELS[outcome]}`,
+  );
 }
 
 /** A step in the words a person uses for it. */

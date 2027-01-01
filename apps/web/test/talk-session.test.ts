@@ -49,13 +49,13 @@ const talk = vi.hoisted(() => {
   return { state, FakeConversation };
 });
 
-const warm = vi.hoisted(() => vi.fn(async () => true));
+const select = vi.hoisted(() => vi.fn());
 
 vi.mock('@web3web4/privatic-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@web3web4/privatic-core')>()),
   Conversation: talk.FakeConversation,
   // The real one loads a model, which a test never does.
-  warmTashkeelEngine: warm,
+  selectTashkeelEngine: select,
 }));
 
 async function sqliteAvailable(): Promise<boolean> {
@@ -240,10 +240,13 @@ describe('what a turn does to the machine', () => {
   });
 
   it('loads the local voweller for a conversation with Arabic', async () => {
-    warm.mockClear();
+    select.mockClear();
     const session = new WebSession();
     await session.setTalk(true);
-    expect(warm).toHaveBeenCalled();
+    expect(select).toHaveBeenCalledWith({
+      engines: ['ichkil'],
+      preferred: 'ichkil',
+    });
     await session.close();
   });
 

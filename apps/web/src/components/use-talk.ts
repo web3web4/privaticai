@@ -95,7 +95,17 @@ export interface Talk {
   say: (text: string) => Promise<void>;
 }
 
-export function useTalk(options: { on: boolean }): Talk {
+export function useTalk(options: {
+  on: boolean;
+  /** Where a recording goes. The conversation turn when left out. */
+  send?: (body: FormData) => Promise<string | null>;
+  /** Told when a press ends with nothing done, for a person who cannot read why. */
+  onFailure?: () => void;
+}): Talk {
+  const sendRef = useRef(options.send);
+  sendRef.current = options.send;
+  const failureRef = useRef(options.onFailure);
+  failureRef.current = options.onFailure;
   const [phase, setPhase] = useState<TalkPhase>(options.on ? 'idle' : 'off');
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -151,16 +161,18 @@ export function useTalk(options: { on: boolean }): Talk {
       setError(
         'Nothing was heard. Press Talk, say the sentence, and press again.',
       );
+      failureRef.current?.();
       return;
     }
     setPhase('sending');
     const body = new FormData();
     body.append('audio', outcome.blob, 'turn');
     body.append('waitedMs', String(outcome.waitedMs));
-    void postTurn(body).then((reason) => {
+    void (sendRef.current ?? postTurn)(body).then((reason) => {
       if (!mounted.current) return;
       setError(reason);
       setPhase('idle');
+      if (reason !== null) failureRef.current?.();
     });
   }, []);
 
@@ -194,6 +206,7 @@ export function useTalk(options: { on: boolean }): Talk {
         if (!mounted.current) return;
         setPhase('idle');
         setError('This browser will not let this page use the microphone.');
+        failureRef.current?.();
       });
   }, [onPress, options.on]);
 

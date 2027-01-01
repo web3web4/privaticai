@@ -51,6 +51,9 @@ const ACTIONS = {
   'listen-or-send': { action: 'listen-or-send' },
   listen: { action: 'listen' },
   send: { action: 'send' },
+  'ask-aloud': { action: 'ask-aloud' },
+  'listen-question': { action: 'listen-question' },
+  status: { action: 'status' },
   mute: { action: 'mute' },
   run: { action: 'run' },
   pause: { action: 'pause' },
@@ -75,11 +78,10 @@ const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
  * control and the other one closes it.
  *
  * `G`+`O` is the microphone: one press opens it, the next ends the sentence and sends
- * it. The held press of `N`+`J` carries no action on purpose — it is kept for a
- * suggestion the app cannot make yet. A bound action would promise something this
- * product does not do; the pair is still listed, so the two letters are the ring's
- * and a press reports that nothing is bound instead of running one of the page's own
- * letter shortcuts. See `docs/RING-MAP.md`.
+ * it. The held press of `N`+`J` says the status.
+ *
+ * The groups are what a wearer remembers: the gear is about moving around, the top
+ * surface about information, the front about the voice. See `docs/RING-MAP.md`.
  */
 const R1_KEYS: RemoteProfile = {
   id: 'r1-keys',
@@ -104,18 +106,21 @@ const R1_KEYS: RemoteProfile = {
     ['KeyJ', 'KeyN'],
   ],
   keys: {
-    KeyE: { single: { action: 'mode', mode: 'find' } },
+    KeyE: { single: { action: 'mode', mode: 'hazard' } },
     KeyQ: { single: { action: 'mode', mode: 'person' } },
-    KeyC: { single: { action: 'mode', mode: 'social' } },
+    KeyC: { single: { action: 'mode', mode: 'find' } },
     KeyY: { single: { action: 'mode', mode: 'guide' } },
     KeyF: { single: { action: 'mode', mode: 'read' } },
-    KeyR: { single: { action: 'mode', mode: 'hazard' } },
-    KeyT: { single: { action: 'mode', mode: 'ask' } },
+    KeyR: { single: { action: 'mode', mode: 'social' } },
+    KeyT: { single: { action: 'ask-aloud' } },
     KeyV: {
       single: { action: 'pause-or-resume' },
       long: { action: 'stop-or-repeat' },
     },
-    KeyN: { single: { action: 'start-or-pause' } },
+    KeyN: {
+      single: { action: 'start-or-pause' },
+      long: { action: 'status' },
+    },
     KeyG: { single: { action: 'listen-or-send' } },
   },
 };
@@ -407,15 +412,16 @@ export function profileWarnings(
       });
     }
   }
-  if (!capabilities.mic) {
+  const needs = (
+    actions: readonly RemoteCommand['action'][],
+    available: boolean,
+  ): void => {
+    if (available) return;
     const listens = controls.filter(
       (control) =>
-        control.binding.single?.action === 'listen' ||
-        control.binding.single?.action === 'send' ||
-        control.binding.single?.action === 'listen-or-send' ||
-        control.binding.long?.action === 'listen' ||
-        control.binding.long?.action === 'send' ||
-        control.binding.long?.action === 'listen-or-send',
+        (control.binding.single &&
+          actions.includes(control.binding.single.action)) ||
+        (control.binding.long && actions.includes(control.binding.long.action)),
     );
     if (listens.length > 0) {
       warnings.push({
@@ -423,7 +429,10 @@ export function profileWarnings(
         message: `${listens.map(controlNames).join(', ')}: this app cannot open a microphone here, so this button does nothing.`,
       });
     }
-  }
+  };
+  needs(['listen', 'listen-or-send'], capabilities.mic);
+  needs(['listen-question'], capabilities.spokenQuestion);
+  needs(['send'], capabilities.mic || capabilities.spokenQuestion);
   if (!capabilities.mediaKeys) {
     const media = controls.filter((control) => control.codes.some(isMediaCode));
     if (media.length > 0) {
@@ -492,6 +501,9 @@ const ACTION_WORDS: Record<RemoteCommand['action'], string> = {
   'listen-or-send': 'record a sentence, or send what was heard',
   listen: 'record a sentence',
   send: 'send what was heard',
+  'ask-aloud': 'ask a question',
+  'listen-question': 'record a question',
+  status: 'say the status',
   mute: 'voice on or off',
   run: 'start',
   pause: 'pause',

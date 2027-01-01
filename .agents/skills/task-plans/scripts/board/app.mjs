@@ -38,9 +38,28 @@ let repo = new URLSearchParams(location.search).get("repo");
 let repos = []; // what GET /api/repos says about each repository
 
 const isAll = () => repo === ALL;
-const canWrite = () => Boolean(token) && data.writable === true;
+// What the server says about the token in this URL. The token changes at every start, so a tab or a
+// bookmark left over from an earlier board is read-only, and must say so before a POST does.
+let tokenOk = false;
+let tokenWarned = false;
+const canWrite = () => tokenOk && data.writable === true;
 // Hidden until the server says this repository may be written, so no write control flashes up.
 document.body.classList.add("ro");
+
+// True when the server accepted this page's token. Returns whether the answer changed, since the
+// caller decides when to redraw. A token that the current board rejects is worth one toast: the
+// person has a URL that looks right.
+function noteToken(payload) {
+  const ok = payload?.tokenOk === true;
+  if (ok) tokenWarned = false;
+  else if (token && !tokenWarned) {
+    tokenWarned = true;
+    toast("This URL's token is not the one this board is running with, so the board is read-only. Open the URL the terminal printed.", "warn");
+  }
+  if (ok === tokenOk) return false;
+  tokenOk = ok;
+  return true;
+}
 
 async function api(path, body) {
   const init = { headers: { "x-token": token } };
@@ -65,7 +84,6 @@ function toast(text, tone = "") {
 }
 
 function fail(error) {
-  if (error.status === 403 && !token) return toast("Read-only: open the exact URL the terminal printed, #token included.", "bad");
   toast(error.message || String(error), "bad");
   if (error.status !== 409) return;
   // A refresh would replace the editor and lose the text being written; warn instead.
@@ -79,10 +97,15 @@ async function load() {
   const want = repo;
   let next;
   if (isAll()) {
-    const { repos: trees } = await api("/api/overview");
+    const across = await api("/api/overview");
+    noteToken(across);
+    const trees = across.repos;
     const broken = trees.filter((t) => t.error).map((t) => `${t.id}: ${t.error}`);
     next = { cards: trees.flatMap((t) => t.cards.map((c) => ({ ...c, repo: t.id }))), trees, categories: [], notes: { entries: [] }, version: versionOfAll(), writable: false, broken };
-  } else next = await api("/api/board");
+  } else {
+    next = await api("/api/board");
+    noteToken(next);
+  }
   // The person may have picked another repository while this one loaded.
   if (want !== repo) return;
   data = next;
@@ -93,6 +116,7 @@ const versionOfAll = () => repos.map((r) => `${r.id}:${r.version ?? r.error}`).j
 
 async function loadRepos() {
   const r = await api("/api/repos");
+  noteToken(r);
   repos = r.repos;
   if (repo === null || (!isAll() && !repos.some((x) => x.id === repo))) {
     if (repo !== null) toast(`No repository "${repo}" on this board; showing ${r.start}.`, "warn");
@@ -147,13 +171,16 @@ const signature = (c) => JSON.stringify([c.path, c.sha, c.priority, c.owner, c.r
 let pollFailed = false;
 async function poll() {
   try {
-    repos = (await api("/api/repos")).repos;
+    const r = await api("/api/repos");
+    // The board may have been restarted with a new token since the page loaded.
+    const changed = noteToken(r);
+    repos = r.repos;
     renderPicker();
     if (pollFailed) toast("Board server is back.");
     pollFailed = false;
     $("live").className = "live on";
     const version = isAll() ? versionOfAll() : repos.find((r) => r.id === repo)?.version;
-    if (version !== data.version && !dragging && !document.querySelector("dialog[open]")) {
+    if ((version !== data.version || changed) && !dragging && !document.querySelector("dialog[open]")) {
       await load();
       // Follow the card by its file name: an agent may have moved it to another column.
       const after = drawer && data.cards.find((c) => c.file === drawer.file);
@@ -194,10 +221,12 @@ function render() {
     .filter((c) => c.key !== "notes")
     .map((c) => `${c.title} ${c.wip ? `${c.total}/${c.wip.limit}` : c.total}`)
     .join("  ·  ");
-  let mode = "";
-  if (isAll()) mode = `  ·  across ${data.trees.length} repositories${data.broken.length ? `  ·  unreadable: ${data.broken.join("; ")}` : ""}`;
-  else if (!token) mode = "  ·  read-only";
-  else if (!data.writable) mode = `  ·  read-only: ${data.reason}`;
+  const modes = [];
+  if (isAll()) modes.push(`across ${data.trees.length} repositories${data.broken.length ? `  ·  unreadable: ${data.broken.join("; ")}` : ""}`);
+  // A token this board rejects stops every write, in every view, so it is named even across repositories.
+  if (!tokenOk) modes.push(token ? "read-only: this URL's token is not the one this board printed" : "read-only");
+  else if (!isAll() && !data.writable) modes.push(`read-only: ${data.reason}`);
+  const mode = modes.map((m) => `  ·  ${m}`).join("");
   $("counts").textContent = counts + mode;
   renderChips();
 }

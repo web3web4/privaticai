@@ -274,8 +274,10 @@ never waits for the pass. `--no-tashkeel` / `PRIVATIC_TASHKEEL=off` turns it off
 The second sentence of a spoken exchange goes through the same pass with the same
 settings, because it is the same voice reading both.
 
-Two things can do that second step, and `--tashkeel-engine` /
-`PRIVATIC_TASHKEEL_ENGINE` / **Settings → Arabic pronunciation** picks one.
+Choose one or more of `ichkil`, `catt`, `kuwain`, and `llm` on **/models**.
+Choose a preferred engine from the selected engines. The CLI flag
+`--tashkeel-selection ichkil,catt:catt` and environment variable
+`PRIVATIC_TASHKEEL_SELECTION=ichkil,catt:catt` make the same choice.
 
 **The local voweller (`ichkil`, the default)** is a 5.6 million parameter model
 that runs on the CPU inside the app. It labels characters, not words: it has no
@@ -290,8 +292,8 @@ pnpm --filter @web3web4/privatic-core add ichkil
 That pulls the ONNX Runtime it needs (~185 MB); the first Arabic sentence then
 downloads a 22 MB model into `~/.cache/ichkil` and later starts are immediate.
 Nothing is downloaded or loaded unless the local engine was chosen, and a
-caption never waits for a load: it takes the fallback while the session is being
-built, and the next one is local. `--doctor` says whether the engine is present.
+caption never waits for a load: this engine does not contribute until it is
+ready. `--doctor` says whether the engine is present.
 
 **The text model (`llm`)** asks a model through Ollama, `gemma4:e4b`
 unless another is chosen on `/models` or named by
@@ -302,9 +304,37 @@ word it replaced — so the pass can add marks but never lose one. A word the
 model rewrites instead of voweling is thrown away, and so is a sentence it
 reorders — see D35.
 
-Whatever engine is chosen, the other one is the fallback: if the local model is
-missing, still loading or rejects the answer, the text model is asked, and if
-that fails too the sentence is spoken as the vision model wrote it.
+**CATT** and **Kuwain** run in Python, one local process for each:
+
+```sh
+pnpm tashkeel:setup
+```
+
+The setup creates `~/.privatic/tashkeel-venv` (`PRIVATIC_TASHKEEL_VENV` names
+another folder), installs the pinned Python requirements, and downloads both
+models. Kuwain uses the public, ungated `Misraj/kuwain-1.5B` repository and needs
+no Hugging Face token. Nothing is downloaded by a caption or by a status read.
+
+A process starts when its engine is selected and Arabic is being written, and
+stops when it is deselected. A caption never waits for it to load.
+
+- **CATT** is the encoder-only ONNX variant, run on the CPU. It labels letters,
+  so like Ichkil it cannot reword.
+- **Kuwain** is a 1.5 B base model, so it can reword. Its marks are used only
+  when its answer holds the caption's letters in the same order. It does that for
+  short sentences and rarely for long ones, takes seconds, and holds several
+  gigabytes of memory.
+
+The selected engines run in parallel. For each letter, the mark set supported by
+more than half of the usable answers wins. Without a strict majority, the
+preferred engine's marks win. If it did not answer, the caption's original
+marks stay. With no usable answers, the sentence stays as written. No
+unselected engine is called. The timing details for each output show whether
+each selected engine contributed or why it did not.
+
+Every engine only adds marks to the caption's own letters, punctuation and
+digits. How the engines compare is measured in `docs/VERIFICATION.md`,
+section 15.
 
 When the text model is the one answering, the first Arabic sentence of a session
 waits longer than the rest, because Ollama unloads a model once it has been idle
@@ -327,11 +357,9 @@ a few hundred milliseconds had every word marked already, or the answer failed
 the fidelity check; a completed one takes about 1 s longer when the text model
 answers.
 
-**Arabic tashkeel** on `/models` shows what adds the marks: one list holds Ichkil
-and the models Ollama has, and a second one names the backup for Ichkil. Both
-apply from the next Arabic sentence, with no restart, and the page warns when the
-chosen model is not downloaded or when Ichkil is not installed. The same section
-switches the pass on and off.
+**Arabic tashkeel** on `/models` has separate engine and text-model choices.
+It states plainly which engines are installed and keeps a stored but unavailable
+engine readable. A change applies to the next Arabic sentence, with no restart.
 
 The checkers that decide whether a sentence is worth speaking — the framing
 openers ("I see", "The image shows", "أنا جالس") and the non-answers ("nothing",

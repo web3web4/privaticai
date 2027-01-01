@@ -262,8 +262,8 @@ export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
     const { settings, turn } = call;
     // An Arabic answer is vowelised the same way a caption is, or a voice reads
     // it with guessed vowels. `addTashkeel` decides nothing about the turn: it
-    // returns its input unchanged when the text needs no marks, or when both of
-    // its engines fail.
+    // returns its input unchanged when the text needs no marks or none of the
+    // selected engines can answer.
     if (!turn.translation || turn.answer !== 'ar') return { kind: 'ok' };
     const client = writer(call);
     if (!client) return { kind: 'ok' };
@@ -272,7 +272,7 @@ export const STAGE_RUNNERS: Record<TranslateStage, StageRunner> = {
       client,
       settings.tashkeelModel,
       call.budgetMs,
-      settings.tashkeelEngine,
+      settings.tashkeelSelection,
       call.meter,
     );
     return { kind: 'ok' };

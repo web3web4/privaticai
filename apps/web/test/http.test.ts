@@ -8,6 +8,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MODE_ORDER } from '@web3web4/privatic-core';
+import type { TashkeelSelection } from '@web3web4/privatic-core/types';
 import { MAX_PROMPT } from '@web3web4/privatic-settings/limits';
 import {
   applyCommand,
@@ -46,8 +47,10 @@ const session = {
   setTashkeelModel: vi.fn(async (model: string) =>
     calls.push(`setTashkeelModel:${model}`),
   ),
-  setTashkeelEngine: vi.fn(async (engine: string) =>
-    calls.push(`setTashkeelEngine:${engine}`),
+  setTashkeelSelection: vi.fn(async (selection: TashkeelSelection) =>
+    calls.push(
+      `setTashkeelSelection:${selection.engines.join(',')}:${selection.preferred}`,
+    ),
   ),
   setTalkLanguageModel: vi.fn(async (model: string) =>
     calls.push(`setTalkLanguageModel:${model}`),
@@ -350,14 +353,26 @@ describe('validateCommand', () => {
     expect(validateCommand({ type: 'tashkeelModel', model: '' })).toMatch(
       /model/i,
     );
-    expect(validateCommand({ type: 'tashkeelEngine', engine: 'llm' })).toEqual({
-      type: 'tashkeelEngine',
-      engine: 'llm',
+    const selection = { engines: ['ichkil', 'llm'], preferred: 'llm' };
+    expect(validateCommand({ type: 'tashkeelSelection', selection })).toEqual({
+      type: 'tashkeelSelection',
+      selection,
     });
-    expect(validateCommand({ type: 'tashkeelEngine', engine: 'catt' })).toMatch(
-      /engine/i,
+    expect(
+      validateCommand({
+        type: 'tashkeelSelection',
+        selection: { engines: ['ichkil'], preferred: 'llm' },
+      }),
+    ).toMatch(/preferred/i);
+    expect(
+      validateCommand({
+        type: 'tashkeelSelection',
+        selection: { engines: ['ichkil', 'ichkil'], preferred: 'ichkil' },
+      }),
+    ).toMatch(/unique/i);
+    expect(validateCommand({ type: 'tashkeelSelection' })).toMatch(
+      /selection/i,
     );
-    expect(validateCommand({ type: 'tashkeelEngine' })).toMatch(/engine/i);
     // The conversation's language model is the one optional name: blank means
     // "the answer model names the language", so '' must survive validation.
     expect(
@@ -588,7 +603,10 @@ describe('applyCommand', () => {
     await applyCommand({ type: 'interval', intervalSec: 7 });
     await applyCommand({ type: 'model', model: 'gemma3:4b' });
     await applyCommand({ type: 'tashkeelModel', model: 'aya-expanse:8b' });
-    await applyCommand({ type: 'tashkeelEngine', engine: 'llm' });
+    await applyCommand({
+      type: 'tashkeelSelection',
+      selection: { engines: ['llm'], preferred: 'llm' },
+    });
     await applyCommand({ type: 'talkLanguageModel', model: 'aya:8b' });
     await applyCommand({ type: 'ollama', url: 'http://localhost:11434' });
     await applyCommand({ type: 'hazard', every: 3 });
@@ -606,7 +624,7 @@ describe('applyCommand', () => {
       'setIntervalSec:7',
       'setModel:gemma3:4b',
       'setTashkeelModel:aya-expanse:8b',
-      'setTashkeelEngine:llm',
+      'setTashkeelSelection:llm:llm',
       'setTalkLanguageModel:aya:8b',
       'setOllamaUrl:http://localhost:11434:-',
       'setHazardCheckEvery:3',

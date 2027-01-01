@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { downloadText, modelRows } from '../src/components/model-rows.js';
-import { ModelDownloads } from '../src/server/downloads.js';
+import { ModelDownloads, pullRefusal } from '../src/server/downloads.js';
 import type {
   InstalledModelDto,
   ModelFactsDto,
@@ -61,6 +61,16 @@ describe('modelRows', () => {
     expect(rows.map((r) => [r.name, r.installed, r.local])).toEqual([
       ['cohere:2b', false, true],
     ]);
+  });
+
+  it('adds no model for a choice between fixed options', () => {
+    const rows = modelRows(
+      'speech',
+      { models: [], facts: [], loaded: [] },
+      [],
+      [{ label: 'Vowel engine', model: 'catt', options: [] }],
+    );
+    expect(rows).toEqual([]);
   });
 
   it('lists what is in use, then tried, then offered, then the rest', () => {
@@ -168,5 +178,31 @@ describe('ModelDownloads', () => {
     expect(downloads.list()).toEqual([]);
     expect(seen.failed).not.toHaveBeenCalled();
     expect(requests).toBe(before + 1);
+  });
+
+  it('refuses a vowelling engine by name instead of pulling it', () => {
+    const seen = events();
+    const downloads = new ModelDownloads(seen);
+    const before = requests;
+    // The names the page's engine choices use, in any spelling.
+    for (const name of ['kuwain', 'CATT', ' Consensus ']) {
+      expect(() => downloads.start(name, { baseUrl })).toThrowError(
+        /pnpm tashkeel:setup/,
+      );
+    }
+    expect(requests).toBe(before);
+    expect(downloads.list()).toEqual([]);
+    expect(seen.changed).not.toHaveBeenCalled();
+  });
+
+  it('points each engine at the command that actually installs it', () => {
+    expect(pullRefusal('ichkil')).toMatch(
+      /pnpm --filter @web3web4\/privatic-core add ichkil/,
+    );
+    expect(pullRefusal('llm')).toMatch(/vowelling model chosen on this page/);
+    // A real model name is never refused, and neither is a name that merely
+    // contains one of the words.
+    expect(pullRefusal('gemma4:e4b')).toBeNull();
+    expect(pullRefusal('kuwain-finetune:7b')).toBeNull();
   });
 });

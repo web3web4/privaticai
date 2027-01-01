@@ -224,6 +224,7 @@ async function main(): Promise<void> {
     hud.said(d);
     remote.remember(d);
   });
+  engine.on('analysis', (record) => remote.analyzed(record.outcome));
   engine.on('error', (err, frameSeq) =>
     hud.fail(`frame ${frameSeq}: ${err.message}`),
   );
@@ -374,7 +375,7 @@ function engineOptions(cfg: Config, language: SpokenLanguage): EngineOptions {
     dedupWindowMs: cfg.dedupWindowMs,
     minSpeechGapMs: cfg.minSpeechGapMs,
     tashkeel: cfg.tashkeel,
-    tashkeelEngine: cfg.tashkeelEngine,
+    tashkeelSelection: cfg.tashkeelSelection,
     tashkeelModel: cfg.tashkeelModel,
     frameSink: cfg.saveFramesDir
       ? directoryFrameSink(cfg.saveFramesDir)

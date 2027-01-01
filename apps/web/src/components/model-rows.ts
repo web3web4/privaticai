@@ -53,14 +53,16 @@ export function modelRows(
   job: ModelJob,
   lists: Pick<SourcesDto, 'models' | 'facts' | 'loaded'>,
   downloads: readonly DownloadDto[],
-  inUse: readonly { label: string; model: string }[],
+  inUse: readonly { label: string; model: string; options?: unknown }[],
 ): ModelRow[] {
+  // A choice between fixed options names no model, so it adds no row.
+  const chosen = inUse.filter((u) => u.options === undefined);
   const facts = lists.facts.filter((f) => f.job === job);
   const names = [
     ...lists.models
       .filter((m) => m.takes.includes(NEEDS[job]))
       .map((m) => m.name),
-    ...inUse.map((u) => u.model),
+    ...chosen.map((u) => u.model),
     // A model this app runs has no download to offer, and is listed all the
     // same: one that is not installed yet must not be hidden.
     ...facts.filter((f) => f.offer || f.local).map((f) => f.name),
@@ -78,7 +80,9 @@ export function modelRows(
       fits: installed ? installed.takes.includes(NEEDS[job]) : true,
       sizeBytes: installed?.sizeBytes ?? known?.sizeBytes ?? null,
       facts: known,
-      usedBy: inUse.filter((u) => sameModel(u.model, name)).map((u) => u.label),
+      usedBy: chosen
+        .filter((u) => sameModel(u.model, name))
+        .map((u) => u.label),
       download: downloads.find((d) => sameModel(d.model, name)) ?? null,
       loaded: lists.loaded.find((l) => sameModel(l.name, name)) ?? null,
       local: known?.local,

@@ -7,6 +7,10 @@ dist/
 out/
 *.tsbuildinfo
 
+# written by `next dev` and `next build`; it points at whichever of the two ran
+# last, so tracking it makes every build look like a change
+next-env.d.ts
+
 # turborepo
 .turbo/
 
@@ -24,6 +28,9 @@ pnpm-debug.log*
 
 # editor / multi-root workspace files (machine-local paths)
 *.code-workspace
+
+# python sidecar bytecode
+__pycache__/
 
 # os noise
 .DS_Store

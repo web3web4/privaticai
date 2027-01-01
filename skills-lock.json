@@ -17,8 +17,8 @@
       "sourceType": "github"
     },
     "task-plans": {
-      "commit": "cca0e25674e9f00e9a25ee9dd7d26d6857d7ebc8",
-      "computedHash": "865c6fa068ee63e237b93e31241c7745143c421dcc23715586006df23f4c9ad2",
+      "commit": "3b97482189c06a60a2a76cb10adf7bb2b7ec62a0",
+      "computedHash": "b0ab83858d84a26b2b4f7fac2a5f966da0b0790a135464f91daa1a9f094ab8d2",
       "installMode": "copy",
       "skillPath": "skills/task-plans/SKILL.md",
       "source": "web3web4/.github",

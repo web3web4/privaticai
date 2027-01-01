@@ -7,6 +7,7 @@ import {
   stepLabel,
   stepName,
   stepTimeLabel,
+  stepVowellers,
 } from './labels';
 
 /**
@@ -75,7 +76,17 @@ export function StepTimes({
       <ul className="m-0 mt-1 list-disc space-y-1 pl-5 text-meta text-muted">
         <li className="font-medium">step total {total}</li>
         {steps.map((step, i) => (
-          <li key={`${step.step}-${i}`}>{stepLabel(step)}</li>
+          <li key={`${step.step}-${i}`}>
+            {stepLabel(step)}
+            {stepVowellers(step).map((outcome) => (
+              <span
+                className="block"
+                key={outcome}
+              >
+                {outcome}
+              </span>
+            ))}
+          </li>
         ))}
       </ul>
       {(readyAt !== undefined || sinceStart) && (
@@ -124,6 +135,14 @@ export function CellTimes({
               <span>
                 {stepName(step)}
                 {doer && <span className="block opacity-75">{doer}</span>}
+                {stepVowellers(step).map((outcome) => (
+                  <span
+                    className="block opacity-75"
+                    key={outcome}
+                  >
+                    {outcome}
+                  </span>
+                ))}
               </span>
               <span className="shrink-0 tabular-nums text-fg">
                 {spanLabel(step.ms)}

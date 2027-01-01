@@ -66,7 +66,7 @@ describe.skipIf(!sqliteAvailable)('settings store', () => {
       ['ollamaUrl', 'http://127.0.0.1:11434'],
       ['tashkeel', '1'],
       ['tashkeelModel', 'command-r7b-arabic'],
-      ['tashkeelEngine', 'llm'],
+      ['tashkeelSelection', 'llm:llm'],
       ['mode', 'ask'],
       ['question', 'ما هذا؟'],
       ['language', 'ar-EG'],
@@ -109,24 +109,41 @@ describe.skipIf(!sqliteAvailable)('settings store', () => {
     expect(values.intervalSec).toBe('3');
   });
 
+  it('accepts every tashkeel engine even when a local engine is not installed', async () => {
+    const s = await store('tashkeel.db');
+    for (const engine of [
+      'ichkil:ichkil',
+      'catt:catt',
+      'kuwain:kuwain',
+      'llm:llm',
+      'ichkil,catt,llm:catt',
+    ]) {
+      await s.set('tashkeelSelection', engine);
+      expect(await s.get('tashkeelSelection')).toBe(engine);
+    }
+    const { values, invalid } = await s.load();
+    expect(values.tashkeelSelection).toBe('ichkil,catt,llm:catt');
+    expect(invalid).toEqual([]);
+  });
+
   it('drops a value that fails its rule and names the key', async () => {
     const s = await store('mixed.db');
     await s.set('mode', 'guide');
     await s.set('intervalSec', '0');
     await s.set('language', 'not a tag!');
     await s.set('speak', 'maybe');
-    await s.set('tashkeelEngine', 'catt');
+    await s.set('tashkeelSelection', 'not-an-engine');
     const { values, invalid } = await s.load();
     expect(values.mode).toBe('guide');
     expect(values.intervalSec).toBeUndefined();
     expect(values.language).toBeUndefined();
     expect(values.speak).toBeUndefined();
-    expect(values.tashkeelEngine).toBeUndefined();
+    expect(values.tashkeelSelection).toBeUndefined();
     expect(invalid.sort()).toEqual([
       'intervalSec',
       'language',
       'speak',
-      'tashkeelEngine',
+      'tashkeelSelection',
     ]);
   });
 

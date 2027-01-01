@@ -27,8 +27,8 @@
  * Arabic answers arrive without vowel marks, which a voice reads by guessing.
  * `PRIVATIC_TASHKEEL=0` keeps the text exactly as the vision model wrote it.
  * By default the marks come from a local model that has to be installed
- * separately; `PRIVATIC_TASHKEEL_ENGINE=llm` asks a text model through Ollama
- * instead, and `PRIVATIC_TASHKEEL_MODEL` names that model.
+ * separately; `PRIVATIC_TASHKEEL_SELECTION=llm:llm` asks a text model through
+ * Ollama, and `PRIVATIC_TASHKEEL_MODEL` names that model.
  *
  * `PRIVATIC_TOKEN` is the Bearer token for the AI endpoint, for a server that
  * sits outside the machine — a home-box behind a reverse proxy, a rented GPU.
@@ -81,10 +81,10 @@
  */
 import { z } from 'zod';
 import {
-  isTashkeelEngine,
+  parseTashkeelSelection,
   PREFERRED_MODEL,
   PREFERRED_SPEECH_MODEL,
-  TASHKEEL_ENGINE,
+  TASHKEEL_SELECTION,
   TASHKEEL_MODEL,
 } from '@web3web4/privatic-core';
 import { DEFAULT_MAX_ROWS } from '@web3web4/privatic-history';
@@ -95,7 +95,7 @@ import type {
   AssistMode,
   SessionChannel,
   SpokenLanguage,
-  TashkeelEngine,
+  TashkeelSelection,
   VarietyId,
 } from '@web3web4/privatic-core/types';
 import { WEB_SOURCE_KINDS, type WebSourceKind } from '../shared/protocol';
@@ -123,8 +123,8 @@ export interface WebSettings {
    * (`PRIVATIC_TASHKEEL=0` switches it off).
    */
   tashkeel: boolean;
-  /** Which engine adds the marks (`PRIVATIC_TASHKEEL_ENGINE`). */
-  tashkeelEngine: TashkeelEngine;
+  /** Selected vowel engines and preferred engine (`PRIVATIC_TASHKEEL_SELECTION`). */
+  tashkeelSelection: TashkeelSelection;
   /** Text model that writes the Arabic with tashkeel (`PRIVATIC_TASHKEEL_MODEL`). */
   tashkeelModel: string;
   ollamaUrl: string;
@@ -269,9 +269,8 @@ export function defaultConferenceChannels(
 }
 
 /**
- * Per-key schemas for the environment map. Every key `.catch()`es to its
- * documented default: a bad value is ignored, never fatal — the same graceful
- * fallback the CLI applies to env-derived settings, expressed once in Zod.
+ * Per-key schemas for the environment map. An invalid vowel selection is an
+ * error; other invalid values use their documented defaults.
  */
 const text = (fallback: string) => z.string().trim().min(1).catch(fallback);
 const number = (fallback: number) =>
@@ -309,12 +308,18 @@ const envSchema = z.object({
     .trim()
     .transform((v) => v === '' || !/^(0|false|no|off)$/i.test(v))
     .catch(true),
-  PRIVATIC_TASHKEEL_ENGINE: z
+  PRIVATIC_TASHKEEL_SELECTION: z
     .string()
-    .trim()
-    .toLowerCase()
-    .transform((v) => (isTashkeelEngine(v) ? v : TASHKEEL_ENGINE))
-    .catch(TASHKEEL_ENGINE),
+    .catch('')
+    .transform((v) => {
+      if (!v.trim()) return TASHKEEL_SELECTION;
+      const selection = parseTashkeelSelection(v);
+      if (!selection)
+        throw new Error(
+          'Invalid PRIVATIC_TASHKEEL_SELECTION; use ichkil,catt:catt.',
+        );
+      return selection;
+    }),
   PRIVATIC_TASHKEEL_MODEL: text(TASHKEEL_MODEL),
   OLLAMA_URL: text('http://127.0.0.1:11434').transform((v) =>
     v.replace(/\/$/, ''),
@@ -434,7 +439,7 @@ export function readSettings(
     language: v.PRIVATIC_LANGUAGE,
     hazardCheckEvery: v.PRIVATIC_HAZARD_EVERY,
     tashkeel: v.PRIVATIC_TASHKEEL,
-    tashkeelEngine: v.PRIVATIC_TASHKEEL_ENGINE,
+    tashkeelSelection: v.PRIVATIC_TASHKEEL_SELECTION,
     tashkeelModel: v.PRIVATIC_TASHKEEL_MODEL,
     ollamaUrl: v.OLLAMA_URL,
     model: v.OLLAMA_MODEL,

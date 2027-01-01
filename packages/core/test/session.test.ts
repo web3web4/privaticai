@@ -95,7 +95,7 @@ function settings(over: Partial<SessionSettings> = {}): SessionSettings {
     transcribeModel: 'gemma4:e4b',
     translateModel: 'gemma4:e4b',
     tashkeelModel: 'gemma4:e4b',
-    tashkeelEngine: 'llm',
+    tashkeelSelection: { engines: ['llm'], preferred: 'llm' },
     tashkeel: true,
     timeoutMs: 5_000,
     ...over,
@@ -942,7 +942,7 @@ describe('a running session leaves the turn path alone', () => {
         transcribeModel: 'gemma4:e4b',
         translateModel: 'gemma4:e4b',
         tashkeelModel: 'gemma4:e4b',
-        tashkeelEngine: 'llm',
+        tashkeelSelection: { engines: ['llm'], preferred: 'llm' },
         timeoutMs: 5_000,
       },
     });

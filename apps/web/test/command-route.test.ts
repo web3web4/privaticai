@@ -21,7 +21,7 @@ const session = vi.hoisted(() => ({
   setIntervalSec: vi.fn(async () => {}),
   setModel: vi.fn(async () => {}),
   setTashkeelModel: vi.fn(async () => {}),
-  setTashkeelEngine: vi.fn(async () => {}),
+  setTashkeelSelection: vi.fn(async () => {}),
   setOllamaUrl: vi.fn(async () => {}),
   setHazardCheckEvery: vi.fn(async () => {}),
   setDedup: vi.fn(async () => {}),

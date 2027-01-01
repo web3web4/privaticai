@@ -172,15 +172,21 @@ describe('withStoredSettings', () => {
   });
 
   it('a stored vowelling engine loses to a typed flag', async () => {
-    await seed({ tashkeelEngine: 'llm' });
-    expect((await run(['--demo', '--once'])).config.tashkeelEngine).toBe('llm');
+    await seed({ tashkeelSelection: 'llm:llm' });
+    expect((await run(['--demo', '--once'])).config.tashkeelSelection).toEqual({
+      engines: ['llm'],
+      preferred: 'llm',
+    });
     const typed = await run([
       '--demo',
       '--once',
-      '--tashkeel-engine',
-      'ichkil',
+      '--tashkeel-selection',
+      'ichkil:ichkil',
     ]);
-    expect(typed.config.tashkeelEngine).toBe('ichkil');
+    expect(typed.config.tashkeelSelection).toEqual({
+      engines: ['ichkil'],
+      preferred: 'ichkil',
+    });
   });
 
   it('a store that will not open is one note and an environment run', async () => {

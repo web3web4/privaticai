@@ -31,7 +31,7 @@ const ENV_KEYS = [
   'PRIVATIC_THINKING_BUDGET',
   'PRIVATIC_TTS_VOICE',
   'PRIVATIC_TASHKEEL',
-  'PRIVATIC_TASHKEEL_ENGINE',
+  'PRIVATIC_TASHKEEL_SELECTION',
   'PRIVATIC_TASHKEEL_MODEL',
   'PRIVATIC_RECORD',
   'PRIVATIC_HISTORY_DB',
@@ -298,7 +298,7 @@ describe('helpText', () => {
       '--history-clear',
       '--hazard-every',
       '--tashkeel-model',
-      '--tashkeel-engine',
+      '--tashkeel-selection',
       '--no-tashkeel',
       '--remote',
       '--remote-map',
@@ -440,15 +440,28 @@ describe('Arabic tashkeel flags', () => {
   });
 
   it('chooses the local voweller unless told otherwise', () => {
-    expect(bare().tashkeelEngine).toBe('ichkil');
-    expect(loadConfig(['--tashkeel-engine', 'llm']).tashkeelEngine).toBe('llm');
-    expect(loadConfig(['--tashkeel-engine=llm']).tashkeelEngine).toBe('llm');
+    expect(bare().tashkeelSelection).toEqual({
+      engines: ['ichkil'],
+      preferred: 'ichkil',
+    });
+    expect(
+      loadConfig(['--tashkeel-selection', 'llm:llm']).tashkeelSelection,
+    ).toEqual({
+      engines: ['llm'],
+      preferred: 'llm',
+    });
+    expect(
+      loadConfig(['--tashkeel-selection=ichkil,catt:catt']).tashkeelSelection,
+    ).toEqual({
+      engines: ['ichkil', 'catt'],
+      preferred: 'catt',
+    });
   });
 
   it('refuses an engine that does not exist', () => {
-    expect(() => loadConfig(['--tashkeel-engine', 'catt'])).toThrowError(
-      /--tashkeel-engine/,
-    );
+    expect(() =>
+      loadConfig(['--tashkeel-selection', 'ichkil:other']),
+    ).toThrowError(/--tashkeel-selection/);
   });
 
   it('switches off with the flag and names another model', () => {
@@ -461,13 +474,14 @@ describe('Arabic tashkeel flags', () => {
     );
   });
 
-  it('reads the engine from the environment, and ignores one it does not know', () => {
-    process.env.PRIVATIC_TASHKEEL_ENGINE = 'llm';
-    expect(bare().tashkeelEngine).toBe('llm');
-    process.env.PRIVATIC_TASHKEEL_ENGINE = 'ICHKIL';
-    expect(bare().tashkeelEngine).toBe('ichkil');
-    process.env.PRIVATIC_TASHKEEL_ENGINE = 'catt';
-    expect(bare().tashkeelEngine).toBe('ichkil');
+  it('reads the selection from the environment and rejects invalid values', () => {
+    process.env.PRIVATIC_TASHKEEL_SELECTION = 'ICHKIL,CATT:CATT';
+    expect(bare().tashkeelSelection).toEqual({
+      engines: ['ichkil', 'catt'],
+      preferred: 'catt',
+    });
+    process.env.PRIVATIC_TASHKEEL_SELECTION = 'catt:llm';
+    expect(() => bare()).toThrow(/PRIVATIC_TASHKEEL_SELECTION/);
   });
 
   it('reads both from the environment', () => {

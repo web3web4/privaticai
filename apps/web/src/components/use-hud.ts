@@ -9,7 +9,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MODE_ORDER } from '@web3web4/privatic-core/modes';
+import {
+  MODE_ORDER,
+  noQuestionSentence,
+  spokenModeName,
+  statusSentence,
+} from '@web3web4/privatic-core/modes';
 import type {
   AssistMode,
   CaptionRecord,
@@ -19,7 +24,7 @@ import type {
   SessionGap,
   SpokenLanguage,
   StepTiming,
-  TashkeelEngine,
+  TashkeelSelection,
   VarietyId,
 } from '@web3web4/privatic-core/types';
 import type {
@@ -194,6 +199,12 @@ export function useHud() {
   // that are installed once.
   const statsRef = useRef(stats);
   statsRef.current = stats;
+  /** Read by the SSE handler and the ring's rules, which are installed once. */
+  const modeRef = useRef(state?.mode);
+  modeRef.current = state?.mode;
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
+  const questionPhaseRef = useRef('off');
   const languageRef = useRef<SpokenLanguage>(state?.language ?? 'en');
   languageRef.current = state?.language ?? 'en';
   // Whether the other person's sentence is spoken too. It is a server setting, but
@@ -308,6 +319,13 @@ export function useHud() {
               : current,
           );
           lastSpokenRef.current = event.caption.text;
+          // While a question is recorded or read, only a warning may talk.
+          if (
+            event.caption.priority !== 'high' &&
+            (questionPhaseRef.current === 'listening' ||
+              questionPhaseRef.current === 'sending')
+          )
+            break;
           speak(
             event.caption.text,
             event.caption.priority,
@@ -617,9 +635,9 @@ export function useHud() {
     (model: string) => void send({ type: 'tashkeelModel', model }),
     [send],
   );
-  /** Which voweller an Arabic sentence is tried with first. */
-  const setTashkeelEngine = useCallback(
-    (engine: TashkeelEngine) => void send({ type: 'tashkeelEngine', engine }),
+  const setTashkeelSelection = useCallback(
+    (selection: TashkeelSelection) =>
+      send({ type: 'tashkeelSelection', selection }),
     [send],
   );
   /**
@@ -829,15 +847,59 @@ export function useHud() {
   const micRef = useRef(mic);
   micRef.current = mic;
 
+  /** Said at once, over whatever the voice is doing or holding. */
+  const announce = useCallback((text: string): void => {
+    stopSpeaking();
+    resumeSpeech();
+    speak(text, 'high', speechRef.current, languageRef.current);
+  }, []);
+
+  const sendQuestion = useCallback(
+    async (body: FormData): Promise<string | null> => {
+      let reason = 'The server could not be reached.';
+      try {
+        const res = await fetch('/api/question', { method: 'POST', body });
+        const payload: unknown = await res.json().catch(() => null);
+        const fields =
+          payload && typeof payload === 'object'
+            ? (payload as { question?: unknown; error?: unknown })
+            : {};
+        if (res.ok && typeof fields.question === 'string') {
+          announce(fields.question);
+          describeNow('ask');
+          return null;
+        }
+        reason =
+          typeof fields.error === 'string'
+            ? fields.error
+            : 'No question was heard.';
+      } catch {
+        // The reason above stands.
+      }
+      notice(reason);
+      return reason;
+    },
+    [announce, describeNow, notice],
+  );
+
+  /** The ring's question microphone: it needs no conversation switched on. */
+  const questionMic = useTalk({
+    on: Boolean(stats?.runtime.talk.allowed),
+    send: sendQuestion,
+    onFailure: () => {
+      const sentence = noQuestionSentence(languageRef.current);
+      notice(sentence);
+      announce(sentence);
+    },
+  });
+  const canAsk = questionMic.phase !== 'off' && questionMic.canRecord;
+  const questionRef = useRef(questionMic);
+  questionRef.current = questionMic;
+  questionPhaseRef.current = questionMic.phase;
+
   const cycleMode = useCallback(() => {
     const i = state?.mode ? MODE_ORDER.indexOf(state.mode) : -1;
     setMode(MODE_ORDER[(i + 1) % MODE_ORDER.length] ?? 'guide');
-  }, [state?.mode, setMode]);
-
-  const stepModeBack = useCallback(() => {
-    const i = state?.mode ? MODE_ORDER.indexOf(state.mode) : -1;
-    const n = MODE_ORDER.length;
-    setMode(MODE_ORDER[(i + n - 1) % n] ?? 'guide');
   }, [state?.mode, setMode]);
 
   const repeatLast = useCallback(() => {
@@ -856,6 +918,17 @@ export function useHud() {
    */
   const runRemote = useCallback(
     (command: RemoteRunCommand): void => {
+      /** A wearer cannot see the mode change, so it is named and answered at once. */
+      const select = (mode: AssistMode): void => {
+        announce(spokenModeName(mode, languageRef.current));
+        setMode(mode);
+        describeNow(mode);
+      };
+      const step = (by: number): void => {
+        const at = modeRef.current ? MODE_ORDER.indexOf(modeRef.current) : -1;
+        const n = MODE_ORDER.length;
+        select(MODE_ORDER[(at + by + n) % n] ?? 'guide');
+      };
       switch (command.action) {
         case 'describe':
           describeNow();
@@ -865,6 +938,7 @@ export function useHud() {
           // loudest thing the page is doing: it is thrown away rather than left
           // running with nobody holding it.
           micRef.current.cancel();
+          questionRef.current.cancel();
           stopSpeaking();
           break;
         case 'repeat-last':
@@ -877,10 +951,37 @@ export function useHud() {
           resumeSpeech();
           break;
         case 'listen':
+          questionRef.current.cancel();
           micRef.current.start();
           break;
+        case 'listen-question':
+          micRef.current.cancel();
+          // The page's own voice must not end up in the recording.
+          stopSpeaking();
+          questionRef.current.start();
+          break;
         case 'send':
-          micRef.current.stop();
+          if (questionRef.current.phase === 'listening') {
+            questionRef.current.stop();
+          } else {
+            micRef.current.stop();
+          }
+          break;
+        case 'status':
+          announce(
+            statusSentence(
+              {
+                mode: modeRef.current ?? 'guide',
+                running: statsRef.current?.running ?? false,
+                fault: !connectedRef.current
+                  ? 'offline'
+                  : statsRef.current?.modelFault
+                    ? 'model'
+                    : null,
+              },
+              languageRef.current,
+            ),
+          );
           break;
         case 'mute':
           toggleMute();
@@ -892,32 +993,24 @@ export function useHud() {
           setRunning(false);
           break;
         case 'mode-next':
-          cycleMode();
+          step(1);
           break;
         case 'mode-previous':
-          stepModeBack();
+          step(-1);
           break;
         case 'mode': {
           // A map names a mode as text, and the map a browser remembers may be
           // older than the modes this build has. One that no longer exists does
           // nothing rather than putting the HUD in a mode it cannot render.
           const wanted = MODE_ORDER.find((mode) => mode === command.mode);
-          if (wanted) setMode(wanted);
+          if (wanted) select(wanted);
           break;
         }
         case 'quit':
           break;
       }
     },
-    [
-      describeNow,
-      repeatLast,
-      toggleMute,
-      setRunning,
-      cycleMode,
-      stepModeBack,
-      setMode,
-    ],
+    [announce, describeNow, repeatLast, toggleMute, setRunning, setMode],
   );
 
   /**
@@ -926,7 +1019,8 @@ export function useHud() {
    * click, and the button in the picture of the ring all mean one thing.
    */
   const toggleMic = useCallback((): void => {
-    if (micRef.current.phase === 'listening') micRef.current.stop();
+    if (questionRef.current.phase === 'listening') questionRef.current.stop();
+    else if (micRef.current.phase === 'listening') micRef.current.stop();
     else micRef.current.start();
   }, []);
 
@@ -938,10 +1032,13 @@ export function useHud() {
     appState: () => ({
       speech: voiceState(),
       running: statsRef.current?.running ?? false,
-      recording: micRef.current.phase === 'listening',
+      recording:
+        micRef.current.phase === 'listening' ||
+        questionRef.current.phase === 'listening',
     }),
     isMuted: () => !speechRef.current.speak,
     mic: canListen,
+    spokenQuestion: canAsk,
     run: runRemote,
   });
   // The page's shortcuts ask the ring's rules whether a key is theirs, so one
@@ -1030,7 +1127,7 @@ export function useHud() {
     setIntervalSec,
     setModel,
     setTashkeelModel,
-    setTashkeelEngine,
+    setTashkeelSelection,
     setEndpoint,
     endpointToken,
     setHazard,

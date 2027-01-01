@@ -41,13 +41,13 @@ import type {
   SessionGap,
   SpokenLanguage,
   StepTiming,
-  TashkeelEngine,
+  TashkeelSelection,
   VarietyId,
 } from '../types.js';
 import { stepMeter } from '../timing.js';
 import type { OllamaTextClient } from '../vision/ollama.js';
 import type { OllamaTranscriber } from '../llm/transcribe.js';
-import { warmTashkeelEngine } from '../vision/ichkilTashkeel.js';
+import { selectTashkeelEngine } from '../vision/tashkeelEngines.js';
 import { addTashkeel } from '../vision/tashkeel.js';
 import { normalizeForSpeech } from '../vision/prompts.js';
 import {
@@ -153,7 +153,7 @@ export interface SessionSettings {
   /** Model that adds the Arabic vowel marks. */
   tashkeelModel: string;
   /** Which vowel engine is tried first. */
-  tashkeelEngine: TashkeelEngine;
+  tashkeelSelection: TashkeelSelection;
   /** Whether standard Arabic finishes with vowel marks. */
   tashkeel: boolean;
   /**
@@ -413,17 +413,17 @@ export class ContinuousSession extends EventEmitter {
   }
 
   /**
-   * Load the local voweller before the first Arabic caption. Without it every
-   * one of them goes to a text model, which takes seconds instead of
+   * Load the selected local voweller before the first Arabic caption. Without it
+   * every one of them goes to a text model, which takes seconds instead of
    * milliseconds.
    */
   private warmVowels(): void {
-    const { tashkeel, tashkeelEngine, variety, channels } = this.opts.settings;
-    if (!tashkeel || tashkeelEngine !== 'ichkil') return;
+    const { tashkeel, tashkeelSelection, variety, channels } =
+      this.opts.settings;
     const arabic = [variety, ...channels.map((c) => c.variety)].some(
       (id) => this.roomLanguage(id) === 'ar',
     );
-    if (arabic) void warmTashkeelEngine();
+    selectTashkeelEngine(tashkeelSelection, tashkeel && arabic);
   }
 
   /**
@@ -845,7 +845,7 @@ export class ContinuousSession extends EventEmitter {
           client,
           settings.tashkeelModel,
           settings.timeoutMs,
-          settings.tashkeelEngine,
+          settings.tashkeelSelection,
           meter,
         );
         meter.into(steps);

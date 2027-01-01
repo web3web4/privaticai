@@ -33,7 +33,8 @@ export type RemoteComposite =
   | { action: 'stop-or-repeat' }
   | { action: 'pause-or-resume' }
   | { action: 'start-or-pause' }
-  | { action: 'listen-or-send' };
+  | { action: 'listen-or-send' }
+  | { action: 'ask-aloud' };
 
 /** What the app does. */
 export type RemoteCommand =
@@ -49,6 +50,10 @@ export type RemoteCommand =
   | { action: 'listen' }
   /** Ends the recording that `listen` opened and sends what it heard. */
   | { action: 'send' }
+  /** Records a spoken question about the view. */
+  | { action: 'listen-question' }
+  /** Says the mode, whether the app runs, and any fault. */
+  | { action: 'status' }
   | { action: 'mute' }
   | { action: 'run' }
   | { action: 'pause' }
@@ -140,6 +145,11 @@ export interface RemoteCapabilities {
    * than a press that says it cannot.
    */
   mic: boolean;
+  /**
+   * The host can record a question about the view. It needs a microphone and no
+   * conversation. Where it cannot, `ask-aloud` selects the typed question.
+   */
+  spokenQuestion: boolean;
 }
 
 /** How far the spoken sentence has got, as far as a press can depend on it. */

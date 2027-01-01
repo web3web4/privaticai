@@ -38,17 +38,87 @@ export type Priority = 'low' | 'normal' | 'high';
  */
 export type SpokenLanguage = 'en' | 'de' | 'ar' | 'tr';
 
+/** The vowellers that run on this machine. */
+export type LocalVowellerName = 'ichkil' | 'catt' | 'kuwain';
+
+/** One source of Arabic vowel marks. */
+export type TashkeelEngine = LocalVowellerName | 'llm';
+
+export const TASHKEEL_ENGINES: readonly TashkeelEngine[] = [
+  'ichkil',
+  'catt',
+  'kuwain',
+  'llm',
+];
+
+export function isTashkeelEngine(value: unknown): value is TashkeelEngine {
+  return (TASHKEEL_ENGINES as readonly unknown[]).includes(value);
+}
+
+export interface TashkeelSelection {
+  engines: readonly TashkeelEngine[];
+  preferred: TashkeelEngine;
+}
+
+export function isTashkeelSelection(
+  value: unknown,
+): value is TashkeelSelection {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('engines' in value) ||
+    !Array.isArray(value.engines) ||
+    !value.engines.length ||
+    !value.engines.every(isTashkeelEngine) ||
+    new Set(value.engines).size !== value.engines.length ||
+    !('preferred' in value) ||
+    !isTashkeelEngine(value.preferred)
+  )
+    return false;
+  return value.engines.includes(value.preferred);
+}
+
+/** `ichkil,catt:catt`: selected engines, then the preferred engine. */
+export function parseTashkeelSelection(
+  value: string,
+): TashkeelSelection | null {
+  const parts = value.trim().toLowerCase().split(':');
+  if (parts.length !== 2) return null;
+  const candidate = {
+    engines: (parts[0] ?? '').split(',').map((name) => name.trim()),
+    preferred: (parts[1] ?? '').trim(),
+  };
+  return isTashkeelSelection(candidate) ? candidate : null;
+}
+
+export function formatTashkeelSelection(selection: TashkeelSelection): string {
+  return `${selection.engines.join(',')}:${selection.preferred}`;
+}
+
+export function vowellersFor(
+  selection: TashkeelSelection,
+): LocalVowellerName[] {
+  return selection.engines.filter(
+    (engine): engine is LocalVowellerName => engine !== 'llm',
+  );
+}
+
 /**
- * What adds the Arabic vowel marks.
- *
- * `ichkil` is a 5.6 million parameter vowelling model that runs on the CPU in
- * milliseconds and never rewrites a word; it needs the optional `ichkil`
- * package, so it is not always available. `llm` asks a text model through
- * Ollama, which always works where a model is installed but is slower and can
- * change a word. An unavailable engine falls back to the other one, and a
- * failed pass falls back to the caption as the vision model wrote it.
+ * What one local voweller can do right now, so a host can tell the user why
+ * their pick will not run, or that it is loading.
  */
-export type TashkeelEngine = 'ichkil' | 'llm';
+export interface TashkeelEngineStatus {
+  /** Its package or weights are on disk. */
+  installed: boolean;
+  /** It is loaded and answers. */
+  ready: boolean;
+  /** Loading it failed; `detail` says why. */
+  failed: boolean;
+  /** It is loading; `ready` follows. */
+  loading: boolean;
+  /** One line explaining the state, `''` when there is nothing to report. */
+  detail: string;
+}
 
 /** Data describing one supported language, so no host branches on the code. */
 export interface SpeechLanguage {
@@ -368,6 +438,23 @@ export type PipelineStep =
   | 'vowelling'
   | 'speech-start';
 
+export type VowellerOutcome =
+  | 'contributed'
+  | 'not-installed'
+  | 'loading'
+  | 'load-failed'
+  | 'not-ready'
+  | 'too-long'
+  | 'timed-out'
+  | 'busy'
+  | 'rejected'
+  | 'request-failed';
+
+export interface VowellerAttempt {
+  engine: TashkeelEngine;
+  outcome: VowellerOutcome;
+}
+
 /**
  * How long one step of one output took. A step that did not run has no entry, and
  * the channels of a session overlap, so entries are never a total.
@@ -379,6 +466,8 @@ export interface StepTiming {
   loadMs?: number;
   /** The model or engine that was asked, when the step asks one. */
   model?: string;
+  /** Per-caption outcomes, captured when the vowel engines were asked. */
+  vowellers?: VowellerAttempt[];
 }
 
 /**

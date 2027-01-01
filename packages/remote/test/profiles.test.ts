@@ -31,6 +31,7 @@ const TERMINAL = {
   quit: true,
   speechPause: true,
   mic: false,
+  spokenQuestion: false,
 } as const;
 const BROWSER = {
   release: true,
@@ -38,6 +39,7 @@ const BROWSER = {
   quit: true,
   speechPause: true,
   mic: true,
+  spokenQuestion: true,
 } as const;
 const KEYS = REMOTE_PROFILES['r1-keys'];
 const STICK = REMOTE_PROFILES['r1-stick'];
@@ -330,6 +332,7 @@ describe('profileWarnings', () => {
       quit: false,
       speechPause: true,
       mic: true,
+      spokenQuestion: true,
     } as const;
     const button = device('KeyC      describe\nKeyC      quit hold');
     const warning = profileWarnings(button, page).find(

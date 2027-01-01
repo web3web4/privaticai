@@ -18,6 +18,7 @@ const PAUSABLE = {
   quit: true,
   speechPause: true,
   mic: true,
+  spokenQuestion: true,
 } as const;
 const PLAIN = {
   release: true,
@@ -25,6 +26,7 @@ const PLAIN = {
   quit: true,
   speechPause: false,
   mic: false,
+  spokenQuestion: false,
 } as const;
 
 function speaking(state: Partial<RemoteAppState> = {}): RemoteAppState {
@@ -101,6 +103,23 @@ describe('the microphone button', () => {
     expect(
       action(mic, speaking({ running: true, recording: true }), PAUSABLE),
     ).toBe('send');
+  });
+});
+
+describe('the question button', () => {
+  const ask = { action: 'ask-aloud' } as const;
+
+  it('records a question where it can, and falls back to the ask mode where it cannot', () => {
+    expect(resolveCommand(ask, INITIAL_APP_STATE, PAUSABLE).action).toBe(
+      'listen-question',
+    );
+    expect(
+      action(ask, { ...INITIAL_APP_STATE, recording: true }, PAUSABLE),
+    ).toBe('send');
+    expect(resolveCommand(ask, INITIAL_APP_STATE, PLAIN)).toEqual({
+      action: 'mode',
+      mode: 'ask',
+    });
   });
 });
 

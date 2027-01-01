@@ -225,8 +225,12 @@ export function createRemoteController(
     ) {
       return options.capabilities.speechPause;
     }
-    if (command.action === 'listen' || command.action === 'send') {
-      return options.capabilities.mic;
+    if (command.action === 'listen') return options.capabilities.mic;
+    if (command.action === 'listen-question')
+      return options.capabilities.spokenQuestion;
+    // `send` ends whichever recording is open.
+    if (command.action === 'send') {
+      return options.capabilities.mic || options.capabilities.spokenQuestion;
     }
     return true;
   }

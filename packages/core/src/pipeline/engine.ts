@@ -21,13 +21,14 @@ import {
 } from '../vision/prompts.js';
 import {
   addTashkeel,
-  TASHKEEL_ENGINE,
+  TASHKEEL_SELECTION,
   TASHKEEL_MODEL,
 } from '../vision/tashkeel.js';
 import {
-  closeTashkeelEngine,
-  warmTashkeelEngine,
-} from '../vision/ichkilTashkeel.js';
+  closeTashkeelEngines,
+  selectTashkeelEngine,
+} from '../vision/tashkeelEngines.js';
+import { formatTashkeelSelection } from '../types.js';
 import type { OllamaConfig, OllamaVision } from '../vision/ollama.js';
 import type {
   AnalysisRecord,
@@ -39,7 +40,7 @@ import type {
   Priority,
   SpokenLanguage,
   StepTiming,
-  TashkeelEngine,
+  TashkeelSelection,
 } from '../types.js';
 import { stepMeter } from '../timing.js';
 
@@ -96,7 +97,7 @@ export interface EngineOptions {
    * Which engine adds the marks. `ichkil` is the local model with the vision
    * model as fallback; `llm` never uses the local one. See {@link addTashkeel}.
    */
-  tashkeelEngine?: TashkeelEngine;
+  tashkeelSelection?: TashkeelSelection;
   /** Text model for the mark pass, used by the `llm` engine. */
   tashkeelModel?: string;
 }
@@ -144,6 +145,9 @@ export declare interface Engine {
 export class Engine extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
+  /** Settles when the analysis that made the engine busy ends. */
+  private inFlight: Promise<void> = Promise.resolve();
+  private forcedRequest = 0;
   /** The loop has been told to take frames; see {@link running}. */
   private wantsFrames = false;
   private seq = 0;
@@ -241,13 +245,12 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * Choose which engine adds the Arabic vowel marks, from the next sentence on.
-   * Switching to the local one starts loading it; switching away leaves the
-   * loaded model alone until {@link stop}, since the user may switch back.
+   * Choose the vowel engines from the next sentence on. Selected local engines
+   * start loading and unselected engines are released.
    */
-  setTashkeelEngine(engine: TashkeelEngine): void {
-    this.opts.tashkeelEngine = engine;
-    log.info(`tashkeel engine -> ${engine}`);
+  setTashkeelSelection(engine: TashkeelSelection): void {
+    this.opts.tashkeelSelection = engine;
+    log.info(`tashkeel selection -> ${formatTashkeelSelection(engine)}`);
     this.warmTashkeel();
   }
 
@@ -258,6 +261,7 @@ export class Engine extends EventEmitter {
    */
   setTashkeel(enabled: boolean): void {
     this.opts.tashkeel = enabled;
+    if (enabled) this.warmTashkeel();
   }
 
   /**
@@ -369,23 +373,32 @@ export class Engine extends EventEmitter {
     this.timer = null;
     // The local voweller owns worker threads; a released session is what lets
     // the process exit. Hosts that want the wait can await the same call.
-    void closeTashkeelEngine();
+    void closeTashkeelEngines();
   }
 
   /**
-   * Load the local voweller when the current settings could need it. Cheap and
-   * idempotent; a machine without the package or without the model file simply
-   * stays unloaded and every caption falls back.
+   * Load the selected local voweller while Arabic is being written, and release
+   * the ones the selection does not use. Cheap and idempotent; a machine without
+   * the engine stays unloaded and every caption falls back.
    */
   private warmTashkeel(): void {
-    if (this.opts.tashkeel === false) return;
-    if ((this.opts.tashkeelEngine ?? TASHKEEL_ENGINE) !== 'ichkil') return;
-    if (this.currentLanguage !== 'ar') return;
-    void warmTashkeelEngine();
+    selectTashkeelEngine(
+      this.opts.tashkeelSelection ?? TASHKEEL_SELECTION,
+      this.opts.tashkeel !== false && this.currentLanguage === 'ar',
+    );
   }
 
-  /** Force an analysis now (keyboard shortcut / one-shot CLI mode). */
+  /**
+   * Force an analysis now (keyboard shortcut / one-shot CLI mode). A request
+   * that arrives during an analysis waits for it, so a press is never lost;
+   * only the latest waiting request runs.
+   */
   async describeNow(modeOverride?: AssistMode): Promise<void> {
+    const request = ++this.forcedRequest;
+    while (this.busy) {
+      await this.inFlight;
+      if (request !== this.forcedRequest) return;
+    }
     await this.tick(true, modeOverride);
   }
 
@@ -400,6 +413,8 @@ export class Engine extends EventEmitter {
     if (!frame) return;
     if (!force && frame.seq === this.lastAnalyzedFrameSeq) return; // nothing new
     this.busy = true;
+    let done = (): void => {};
+    this.inFlight = new Promise<void>((resolve) => (done = resolve));
     this.lastAnalyzedFrameSeq = frame.seq;
     this.analyses++;
     void this.archiveFrame(frame);
@@ -422,6 +437,7 @@ export class Engine extends EventEmitter {
       await this.analyze(frame, modeOverride ?? this.currentMode, true);
     } finally {
       this.busy = false;
+      done();
     }
   }
 
@@ -686,7 +702,7 @@ export class Engine extends EventEmitter {
       this.vision,
       this.opts.tashkeelModel ?? TASHKEEL_MODEL,
       undefined,
-      this.opts.tashkeelEngine ?? TASHKEEL_ENGINE,
+      this.opts.tashkeelSelection ?? TASHKEEL_SELECTION,
       vowelling,
     );
     vowelling.into(steps);

@@ -19,7 +19,7 @@ import type {
   Engine,
   Speech,
 } from '@web3web4/privatic-core';
-import { MODE_ORDER } from '@web3web4/privatic-core/modes';
+import { MODE_ORDER, spokenModeName } from '@web3web4/privatic-core/modes';
 import {
   parseRemoteMap,
   REMOTE_PROFILES,
@@ -97,6 +97,7 @@ function harness(
     get mode(): AssistMode {
       return mode;
     },
+    language: 'en',
     get running(): boolean {
       return running;
     },
@@ -350,11 +351,28 @@ describe('prepareRemote', () => {
       // A sentence is recorded through a browser, so the microphone button is refused
       // here and honoured on the page.
       mic: false,
+      spokenQuestion: false,
     });
   });
 });
 
 describe('remote layer: who owns a key', () => {
+  it('selects Describe scene from another mode when the R1 sends x and y', () => {
+    for (const [first, second] of [
+      ['x', 'y'],
+      ['y', 'x'],
+    ] as const) {
+      const h = harness(KEYS);
+      h.setMode('read');
+      expect(h.layer.claim(key(first))).toBe(true);
+      expect(h.calls).toEqual([]);
+      expect(h.layer.claim(key(second))).toBe(true);
+      expect(h.calls).toEqual(['setMode:guide', 'say:Scene', 'describeNow']);
+      expect(h.cues).toEqual(['accept']);
+      h.layer.close();
+    }
+  });
+
   it('leaves a key the profile does not bind to the keyboard, silent', () => {
     const h = harness();
     expect(h.layer.claim(key('q'))).toBe(false);
@@ -384,7 +402,17 @@ describe('remote layer: who owns a key', () => {
     expect(h.layer.claim(key('r'))).toBe(true);
     vi.advanceTimersByTime(SETTLED);
     // The two halves are one control: the mode, once.
-    expect(h.calls).toEqual(['setMode:hazard']);
+    expect(h.calls).toEqual(['setMode:social', 'say:People', 'describeNow']);
+  });
+
+  it('says mode, running and a model fault when top D is held', () => {
+    const h = harness(KEYS);
+    h.layer.analyzed('error');
+    h.layer.claim(key('j'));
+    vi.advanceTimersByTime(700);
+    h.layer.claim(key('n'));
+    vi.advanceTimersByTime(SETTLED);
+    expect(h.calls).toEqual(['say:Scene, paused. The model is not answering.']);
   });
 
   it('listens for the logger with no profile at all', () => {
@@ -485,7 +513,11 @@ describe('remote layer: what a press does', () => {
     const h = harness();
     h.layer.claim(key('\x1b[A'));
     vi.advanceTimersByTime(SETTLED);
-    expect(h.calls).toEqual([`setMode:${MODE_ORDER[1]}`]);
+    expect(h.calls).toEqual([
+      `setMode:${MODE_ORDER[1]}`,
+      `say:${spokenModeName(MODE_ORDER[1]!, 'en')}`,
+      'describeNow',
+    ]);
   });
 
   it('steps the mode list backwards from wherever it is', () => {
@@ -493,7 +525,7 @@ describe('remote layer: what a press does', () => {
     h.setMode('find');
     h.layer.claim(key('\x1b[B'));
     vi.advanceTimersByTime(SETTLED);
-    expect(h.calls).toEqual(['setMode:read']);
+    expect(h.calls).toEqual(['setMode:read', 'say:Text', 'describeNow']);
   });
 
   it('cancels a bump that pressed two opposite directions', () => {

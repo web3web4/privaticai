@@ -21,17 +21,18 @@ import {
 import {
   isReasoningModel,
   isSpokenLanguage,
-  isTashkeelEngine,
+  isTashkeelSelection,
+  parseTashkeelSelection,
   MODE_ORDER,
   MODES,
   PREFERRED_MODEL,
   SUPPORTED_LANGUAGES,
   TASHKEEL_ENGINES,
-  TASHKEEL_ENGINE,
+  TASHKEEL_SELECTION,
   TASHKEEL_MODEL,
   type AssistMode,
   type SpokenLanguage,
-  type TashkeelEngine,
+  type TashkeelSelection,
 } from '@web3web4/privatic-core';
 
 /** Output-token headroom for chain-of-thought, used when the model reasons. */
@@ -85,7 +86,7 @@ export interface Config {
   /** Arabic only: add the tashkeel the vision model left out, in a text-only second pass. */
   tashkeel: boolean;
   /** Which engine adds the Arabic vowel marks. */
-  tashkeelEngine: TashkeelEngine;
+  tashkeelSelection: TashkeelSelection;
   /** Text model that writes the Arabic with tashkeel. */
   tashkeelModel: string;
 
@@ -145,9 +146,9 @@ export const REMOTE_LOG_LEVELS: readonly RemoteLogLevel[] = [
 
 /**
  * Environment variables the CLI reads, validated in one place. Every key
- * `.catch()`es to the documented default: a broken env value is ignored
- * rather than fatal, while a bad `--flag` value still throws (exit 2) in the
- * strict argv parser below. The list is the contract — an unlisted or
+ * uses the documented default for a bad value except an invalid vowel
+ * selection, which is an error. A bad `--flag` also throws (exit 2). The list
+ * is the contract — an unlisted or
  * misspelled name must not move any setting (locked by the tests).
  */
 const envText = (fallback: string) => z.string().catch(fallback);
@@ -175,10 +176,14 @@ const envSchema = z.object({
   PRIVATIC_TASHKEEL: envText('').transform(
     (v) => v !== '0' && v.toLowerCase() !== 'false',
   ),
-  // An engine nobody recognises reads as unset, so the default stands.
-  PRIVATIC_TASHKEEL_ENGINE: envText('').transform((v) => {
-    const value = v.trim().toLowerCase();
-    return isTashkeelEngine(value) ? value : TASHKEEL_ENGINE;
+  PRIVATIC_TASHKEEL_SELECTION: envText('').transform((v) => {
+    if (!v.trim()) return TASHKEEL_SELECTION;
+    const selection = parseTashkeelSelection(v);
+    if (!selection)
+      throw new Error(
+        'Invalid PRIVATIC_TASHKEEL_SELECTION; use ichkil,catt:catt.',
+      );
+    return selection;
   }),
   PRIVATIC_TASHKEEL_MODEL: envText(TASHKEEL_MODEL),
   PRIVATIC_RECORD: envText('').transform(
@@ -229,7 +234,7 @@ function baseDefaults(): Config {
     speak: true,
     language: env.PRIVATIC_LANGUAGE,
     tashkeel: env.PRIVATIC_TASHKEEL,
-    tashkeelEngine: env.PRIVATIC_TASHKEEL_ENGINE,
+    tashkeelSelection: env.PRIVATIC_TASHKEEL_SELECTION,
     tashkeelModel: env.PRIVATIC_TASHKEEL_MODEL,
     voice: env.PRIVATIC_TTS_VOICE,
     speechRate: 185,
@@ -501,23 +506,26 @@ const FLAGS: FlagDef[] = [
     help: 'system voice name (default: OS default)',
   },
   {
-    name: 'tashkeel-engine',
-    field: 'tashkeelEngine',
+    name: 'tashkeel-selection',
+    marks: ['tashkeelSelection'],
     kind: 'string',
-    arg: `<${TASHKEEL_ENGINES.join('|')}>`,
-    display: `--tashkeel-engine <${TASHKEEL_ENGINES.join('|')}>`,
+    arg: '<engines:preferred>',
     map: (v) => v.trim().toLowerCase(),
     validate: (v) => {
-      if (isTashkeelEngine(v)) return v;
+      if (parseTashkeelSelection(v)) return v;
       throw new Error(
-        `Unknown --tashkeel-engine "${v}". Choose: ${TASHKEEL_ENGINES.join(', ')}.`,
+        `Invalid --tashkeel-selection "${v}". Use selected engines and a preferred engine, for example ichkil,catt:catt.`,
       );
     },
+    apply: (cfg, value) => {
+      const selection = parseTashkeelSelection(value);
+      if (!selection) throw new Error('Invalid --tashkeel-selection.');
+      cfg.tashkeelSelection = selection;
+    },
     help: [
-      'Arabic only: what adds the vowel marks.',
-      `${TASHKEEL_ENGINES[0]} is a local model (fast, cannot reword;`,
-      'needs the optional ichkil package), llm asks a text',
-      `model through Ollama (${TASHKEEL_MODEL})`,
+      `Arabic vowel engines: ${TASHKEEL_ENGINES.join(', ')}.`,
+      'List selected engines, then a colon and the preferred',
+      'engine: ichkil,catt:catt. Default: ichkil:ichkil.',
     ],
   },
   {
@@ -910,9 +918,9 @@ export function finishConfig(
       `Unknown --language "${cfg.language}". Choose: ${SUPPORTED_LANGUAGES.join(', ')}`,
     );
   }
-  if (!isTashkeelEngine(cfg.tashkeelEngine)) {
+  if (!isTashkeelSelection(cfg.tashkeelSelection)) {
     throw new Error(
-      `Unknown --tashkeel-engine "${cfg.tashkeelEngine}". Choose: ${TASHKEEL_ENGINES.join(', ')}`,
+      'Invalid --tashkeel-selection. Use selected engines and a preferred engine.',
     );
   }
   // A file source with no folder was a config mistake, not a runnable setup.
@@ -1016,7 +1024,7 @@ const HELP_SECTIONS: {
       'language',
       'voice',
       'rate',
-      'tashkeel-engine',
+      'tashkeel-selection',
       'tashkeel-model',
       'no-tashkeel',
       'mute',

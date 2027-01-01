@@ -37,7 +37,7 @@ import type {
 import type { Binaries, VideoDevice } from '../src/sources/ffmpeg.js';
 import type { SpeechEngine } from '../src/audio/speech.js';
 import type { SpeechVoice } from '../src/audio/languages.js';
-import type { LocalTashkeelStatus } from '../src/vision/ichkilTashkeel.js';
+import type { TashkeelEngineStatus } from '../src/types.js';
 import { setLogSink, type LogSink } from '../src/logger.js';
 
 /* ------------------------------------------------------------------------ *
@@ -71,14 +71,27 @@ vi.mock('../src/audio/speech.js', () => ({
   detectSpeechEngine: speech.detect,
 }));
 
-vi.mock('../src/vision/ichkilTashkeel.js', () => ({
-  localTashkeelStatus: voweller.status,
-}));
+vi.mock('../src/vision/tashkeelEngines.js', () => {
+  const sidecar = {
+    installed: true,
+    ready: false,
+    failed: false,
+    loading: false,
+    detail: '',
+  };
+  return {
+    tashkeelStatuses: () => ({
+      ichkil: voweller.status(),
+      catt: sidecar,
+      kuwain: sidecar,
+    }),
+  };
+});
 
 /** The local voweller as a healthy machine has it: installed, not yet loaded. */
 function vowellerState(
-  over: Partial<LocalTashkeelStatus> = {},
-): LocalTashkeelStatus {
+  over: Partial<TashkeelEngineStatus> = {},
+): TashkeelEngineStatus {
   return {
     installed: true,
     ready: false,
@@ -554,9 +567,9 @@ describe('speech', () => {
 describe('local Arabic voweller', () => {
   it('reports the installed engine without loading it', async () => {
     const { items } = await checkEnvironment(options());
-    expect(group(items, 'tashkeel')).toHaveLength(1);
-    expect(status(items, /voweller/)).toBe('ok');
-    expect(find(items, /voweller/).text).toContain(
+    expect(group(items, 'tashkeel')).toHaveLength(3);
+    expect(status(items, /Ichkil/)).toBe('ok');
+    expect(find(items, /Ichkil/).text).toContain(
       'loaded on the first Arabic run',
     );
   });
@@ -564,8 +577,8 @@ describe('local Arabic voweller', () => {
   it('suggests installing the package when it is missing', async () => {
     voweller.status.mockReturnValue(vowellerState({ installed: false }));
     const { items } = await checkEnvironment(options());
-    expect(status(items, /voweller/)).toBe('warn');
-    expect(find(items, /voweller/).hint).toContain('ichkil');
+    expect(status(items, /Ichkil/)).toBe('warn');
+    expect(find(items, /Ichkil/).hint).toContain('ichkil');
     // A missing optional engine is a suggestion, never a reason to refuse to run.
     expect(checkEnvironment(options()).then((r) => r.problems)).resolves.toBe(
       0,
@@ -577,17 +590,16 @@ describe('local Arabic voweller', () => {
       vowellerState({ ready: false, failed: true, detail: 'onnx missing' }),
     );
     const { items } = await checkEnvironment(options());
-    const item = find(items, /voweller/);
+    const item = find(items, /Ichkil/);
     expect(item.status).toBe('warn');
     expect(item.text).toContain('onnx missing');
   });
 
-  it('stays silent when a text model is the chosen engine', async () => {
+  it('reports every local engine when a text model is chosen', async () => {
     const { items } = await checkEnvironment(
-      options({ tashkeelEngine: 'llm' }),
+      options({ tashkeelSelection: { engines: ['llm'], preferred: 'llm' } }),
     );
-    expect(group(items, 'tashkeel')).toHaveLength(0);
-    expect(voweller.status).not.toHaveBeenCalled();
+    expect(group(items, 'tashkeel')).toHaveLength(3);
   });
 });
 

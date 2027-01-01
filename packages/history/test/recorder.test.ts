@@ -142,6 +142,25 @@ describeSqlite('openHistory', () => {
 });
 
 describeSqlite('record + read', () => {
+  it('keeps the vowel engine outcomes with the caption timing', async () => {
+    const store = await openStore('vowellers.db');
+    const input = record({
+      steps: [
+        {
+          step: 'vowelling',
+          ms: 200,
+          model: 'ichkil',
+          vowellers: [
+            { engine: 'ichkil', outcome: 'contributed' },
+            { engine: 'kuwain', outcome: 'timed-out' },
+          ],
+        },
+      ],
+    });
+    await store.record(input);
+    expect((await store.get(1))?.steps).toEqual(input.steps);
+  });
+
   it('round-trips every field, including the verbatim prompts and image', async () => {
     const store = await openStore('roundtrip.db');
     const input = record({

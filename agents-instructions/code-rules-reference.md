@@ -120,10 +120,12 @@
 
 ## Arabic vowelling
 
-- Two engines: `ichkil` (local, the default) and `llm` (a text model in Ollama).
-  The chosen one runs first, the other is the fallback, and the unmarked caption
-  is the last resort (D37).
-- `tashkeel` (on or off) and `tashkeelEngine` are separate settings. Never add
+- Engines: local `ichkil` (the default), `catt`, `kuwain`, and `llm` in Ollama.
+  Only selected engines are called. Their marks vote, with the preferred engine
+  resolving a missing strict majority; the original marks remain if it did not
+  answer (D37).
+- `tashkeel` (on or off) and `tashkeelSelection` are separate settings. Never add
   `'off'` to the engine.
-- Nothing may download or load the local model except `warmTashkeelEngine()`. A
-  status read uses `import.meta.resolve()`, not `import`.
+- Hosts load and release local engines through `selectTashkeelEngine()`; they
+  never branch on an engine name. A status read loads, starts and downloads
+  nothing.

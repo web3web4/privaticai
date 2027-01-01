@@ -11,7 +11,7 @@ import { getSession } from './session';
 import { MAX_CONFERENCE_CHANNELS, WEB_SOURCE_KINDS } from '../shared/protocol';
 import {
   isAnalysisOutcome,
-  isTashkeelEngine,
+  isTashkeelSelection,
   isVarietyId,
   SUPPORTED_LANGUAGES,
   isSpokenLanguage,
@@ -22,7 +22,7 @@ import type {
   AssistMode,
   CaptionOutcome,
   SpokenLanguage,
-  TashkeelEngine,
+  TashkeelSelection,
   TurnOutcome,
   VarietyId,
 } from '@web3web4/privatic-core/types';
@@ -122,8 +122,8 @@ const modelNameField = z
   .max(64)
   .regex(/^[a-zA-Z0-9][\w.:/-]*$/);
 /** Which engine adds the Arabic vowel marks. */
-const tashkeelEngineField = z.custom<TashkeelEngine>((v) =>
-  isTashkeelEngine(v),
+const tashkeelSelectionField = z.custom<TashkeelSelection>((v) =>
+  isTashkeelSelection(v),
 );
 /**
  * An Ollama base URL. `URL` accepts anything with a scheme, so the protocol is
@@ -170,7 +170,7 @@ const commandSchemas = {
   interval: z.object({ intervalSec: intervalField }),
   model: z.object({ model: nonBlankField }),
   tashkeelModel: z.object({ model: nonBlankField }),
-  tashkeelEngine: z.object({ engine: tashkeelEngineField }),
+  tashkeelSelection: z.object({ selection: tashkeelSelectionField }),
   ollama: z.object({
     url: urlField,
     // A Bearer token is opaque and can be long; it is a credential, so the
@@ -233,7 +233,7 @@ const commandErrors = {
   interval: '"intervalSec" must be a number between 0.2 and 3600.',
   model: 'A non-empty "model" string is required.',
   tashkeelModel: 'A non-empty "model" string is required.',
-  tashkeelEngine: `"engine" must be one of: ${TASHKEEL_ENGINES.join(', ')}.`,
+  tashkeelSelection: `"selection" needs unique engines (${TASHKEEL_ENGINES.join(', ')}) and a preferred selected engine.`,
   ollama: '"url" must be a full http:// or https:// URL.',
   hazard: '"every" must be a whole number between 0 and 1000.',
   dedup: '"on" must be true or false.',
@@ -327,11 +327,11 @@ export function validateCommand(
         ? { type: 'tashkeelModel', model: p.data.model.trim() }
         : commandErrors.tashkeelModel;
     }
-    case 'tashkeelEngine': {
-      const p = commandSchemas.tashkeelEngine.safeParse(body);
+    case 'tashkeelSelection': {
+      const p = commandSchemas.tashkeelSelection.safeParse(body);
       return p.success
-        ? { type: 'tashkeelEngine', engine: p.data.engine }
-        : commandErrors.tashkeelEngine;
+        ? { type: 'tashkeelSelection', selection: p.data.selection }
+        : commandErrors.tashkeelSelection;
     }
     case 'ollama': {
       const p = commandSchemas.ollama.safeParse(body);
@@ -722,8 +722,8 @@ export async function applyCommand(command: ClientCommand): Promise<void> {
     case 'tashkeelModel':
       await session.setTashkeelModel(command.model);
       return;
-    case 'tashkeelEngine':
-      await session.setTashkeelEngine(command.engine);
+    case 'tashkeelSelection':
+      await session.setTashkeelSelection(command.selection);
       return;
     case 'ollama':
       await session.setOllamaUrl(command.url, command.authorization);

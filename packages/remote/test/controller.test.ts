@@ -19,6 +19,7 @@ const R1 = {
   quit: true,
   speechPause: true,
   mic: false,
+  spokenQuestion: false,
 } as const;
 const BROWSER = {
   release: true,
@@ -26,6 +27,7 @@ const BROWSER = {
   quit: true,
   speechPause: true,
   mic: true,
+  spokenQuestion: true,
 } as const;
 const STICK = REMOTE_PROFILES['r1-stick'];
 
@@ -181,6 +183,7 @@ describe('a command the host cannot carry out', () => {
     quit: false,
     speechPause: true,
     mic: false,
+    spokenQuestion: false,
   } as const;
 
   it('refuses quit where the host cannot close its own window', () => {
@@ -232,6 +235,7 @@ describe('a command the host cannot carry out', () => {
         quit: false,
         speechPause: true,
         mic: true,
+        spokenQuestion: true,
       },
     });
     controller.feed({ code: 'Enter', kind: 'press', at: 0 });

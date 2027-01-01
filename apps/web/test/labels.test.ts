@@ -25,6 +25,7 @@ import {
   stepDoer,
   stepLabel,
   stepTimeLabel,
+  stepVowellers,
   turnLines,
   turnOutcomeLabel,
   varietyDirections,
@@ -42,6 +43,7 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
     noResult: 0,
     empty: 0,
     lastLatencyMs: 210,
+    modelFault: false,
     stored: 42,
     runtime: {
       sourceKind: 'demo',
@@ -49,13 +51,29 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
       intervalSec: 4,
       model: 'qwen3-vl:2b-instruct',
       tashkeelModel: 'qwen3-vl:4b-instruct',
-      tashkeelEngine: 'ichkil',
-      tashkeelLocal: {
-        installed: false,
-        ready: false,
-        failed: false,
-        loading: false,
-        detail: '',
+      tashkeelSelection: { engines: ['ichkil'], preferred: 'ichkil' },
+      tashkeelEngines: {
+        ichkil: {
+          installed: false,
+          ready: false,
+          failed: false,
+          loading: false,
+          detail: '',
+        },
+        catt: {
+          installed: false,
+          ready: false,
+          failed: false,
+          loading: false,
+          detail: '',
+        },
+        kuwain: {
+          installed: false,
+          ready: false,
+          failed: false,
+          loading: false,
+          detail: '',
+        },
       },
       speechEngine: { state: 'off', detail: '' },
       ollamaUrl: 'http://127.0.0.1:11434',
@@ -106,6 +124,24 @@ function stats(over: Partial<StatsDto> = {}): StatsDto {
 }
 
 describe('stepLabel', () => {
+  it('explains each vowel engine outcome in the caption details', () => {
+    expect(
+      stepVowellers({
+        step: 'vowelling',
+        ms: 50,
+        vowellers: [
+          { engine: 'ichkil', outcome: 'contributed' },
+          { engine: 'kuwain', outcome: 'loading' },
+          { engine: 'catt', outcome: 'rejected' },
+        ],
+      }),
+    ).toEqual([
+      'ichkil: contributed',
+      'kuwain: loading',
+      'catt: answer rejected by guards',
+    ]);
+  });
+
   it('names the model, and its load only when a model was really loaded', () => {
     expect(
       stepLabel({ step: 'answer', ms: 2_600, loadMs: 900, model: 'qwen3:4b' }),

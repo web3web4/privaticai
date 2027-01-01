@@ -597,7 +597,9 @@ Same button, different meaning in the two hosts.
 **Decision.** Both hosts mirror core: `describeNow(modeOverride)` never writes
 the standing mode and suppresses the background hazard pass for that tick;
 `setMode()` is the only call that changes it and the only one that broadcasts
-`mode`. `apps/web/test/session.test.ts` locks the non-sticky behaviour, and
+`mode`. A request that arrives while an analysis runs waits for it, so a press is
+never dropped; only the newest waiting request runs.
+`apps/web/test/session.test.ts` locks the non-sticky behaviour, and
 `server/http.ts` rejects an unknown mode on a `describe` command instead of
 silently dropping it.
 
@@ -933,11 +935,10 @@ answer is **not** trusted. `vowelWords()` splits the caption and the answer on
 whitespace, rejects the answer outright when the word counts differ, and then
 walks the two lists in step: a position keeps the voweled word only when its
 canonical form — marks removed, interchangeable spellings unified, both digit
-systems normalised — equals the canonical caption word **and** it carries more
-marks than the caption's word. Everything else keeps the caption's word, with
-the caption's own punctuation. Canonical form is where the second rule comes
-from: it strips marks, so on its own it cannot tell a voweled word from a
-stripped one, and an earlier version happily traded `المَقْدِمَة` for `المقدمة`.
+systems normalised — equals the canonical caption word and it carries at least
+as many marks as the caption's word. The accepted marks are aligned onto the
+caption's own letters, digits, spacing and punctuation. A proposed letter's
+marks are used only if they retain its existing marks.
 `isFaithful()` is the outer gate: at least half the words must line up, at least
 half must carry marks, the answer must carry strictly more marks than the
 caption, and it must contain no brackets. A rejected answer means the caption is
@@ -1063,7 +1064,7 @@ flag, and `finishConfig()` still owns every rule.
 
 ---
 
-## D37. Arabic vowelling defaults to a local character model, with the text model as fallback
+## D37. Arabic vowelling uses selected engines and a preferred vote
 
 **Context.** D35 raised completeness by asking a text model, and the guard made
 its answer safe, but the ceiling stayed the model's: 50–70% of the letters, 1–2 s
@@ -1071,46 +1072,39 @@ per sentence, and a shadda it would not supply even when asked twice. The
 reported failure was not a missing mark though, it was a wrong one — `كَرْسِيّ`
 for `كُرْسِيّ`, a vowel on the wrong letter of a common word. A generative model
 guesses a word's vowels from its spelling; the wrong guess is fluent-looking and
-the guard cannot see it, because the letters are identical. Two dedicated tools
-were examined and rejected: CATT pins a GPU-only ONNX runtime and its install
-cannot be resolved on this machine, and Sadeed is a 1.5 B Transformers model that
-would put Python, Torch and a heavier dependency in a pipeline whose core ships
-one package. Ichkil is 5.6 M character-level parameters, ~22 MB of ONNX, and it
-labels characters rather than words — which removes the rewording risk instead of
-filtering it.
+the guard cannot see it, because the letters are identical. Ichkil is 5.6 M
+character-level parameters, ~22 MB of ONNX, and it labels characters rather than
+words — which removes the rewording risk instead of filtering it. It is also the
+one dedicated voweller that runs inside the app without Python.
 
-**Decision.** `packages/core/src/vision/ichkilTashkeel.ts` owns the local engine;
-`tashkeel.ts` chooses between it and the text model through
-`TashkeelEngine = 'ichkil' | 'llm'` (`--tashkeel-engine` /
-`PRIVATIC_TASHKEEL_ENGINE` / the settings page), and `ichkil` becomes an **opt-in
-peer dependency** of core: `peerDependencies` + `peerDependenciesMeta.optional`,
-plus a `devDependency` so the tests and this machine can use it. Core's runtime
-dependency count stays at 1.
+**Decision.** The user selects one or more of `ichkil`, `catt`, `kuwain` and
+`llm`, and selects a preferred engine from that set. `ichkil` alone is the
+default. `--tashkeel-selection`, `PRIVATIC_TASHKEEL_SELECTION`, and the Models
+page share the selection. Ichkil is an optional peer dependency; core's runtime
+dependency count stays at one.
 
-Three properties make it safe to make the local model the default. It is **never
-loaded unasked**: `warmTashkeelEngine()` is the only path to a session, so a
-caption cannot trigger the 22 MB model download, and `localTashkeelStatus()`
-answers for the doctor and the UI with `import.meta.resolve('ichkil')` — a
-filesystem lookup — because importing the package pulls in ONNX Runtime and could
-start that download. It **never blocks a caption**: a caption that arrives before
-the session exists takes the text model, and every call races a 1.5 s ceiling
-against an inference that measures 1–4 ms. And it **cannot rewrite**: the marks
-still go through `vowelWords()`, and the model truncates past its 1024-character
-window instead of failing, so a length guard is mandatory — a truncated answer
-would silently drop the end of a sentence. Chosen engine first, the other engine
-second, the unmarked caption last.
+Ichkil is never loaded unasked. A caption does not wait for a model to load,
+and inference has a deadline. Ichkil labels characters rather than words, and
+the length guard rejects text beyond its model window.
 
-**Consequences.** The same caption the user reported comes back with the correct
-`كُرْسِيّ` in 3–5 ms, against 8.9 s for the text model on the same machine. Asked
-to vowel 62 words, Ichkil changed the letters of none, where unchecked text-model
-output had already corrupted four of eight in D35's measurement — that is what
-`isFaithful()` exists to catch, and here it has nothing to catch. The failure
-mode moved from "slow and sometimes wrong" to "absent": a machine that has not
-installed the package gets a Models page that says so with the install command,
-a `--doctor` line, and the old behaviour. The engine is therefore stored in the
-settings file like any other choice, and the two engines are the only values —
-never `'off'`, because `PRIVATIC_TASHKEEL` already owns switching, and a setting
-that can be switched two ways is a setting that is switched wrong.
+CATT and Kuwain reach this machine only through Python, so each runs as its own
+local process (`tools/tashkeel-server/`, installed with `pnpm tashkeel:setup`).
+The core dependency count does not move, a failing model cannot take the vision
+loop down, and only selected engines hold memory. Nothing is started unasked and
+a caption never waits for a load. The sidecar puts marks back onto the text it was sent,
+so digits and punctuation are never the engine's copy of them. The process exits
+when its stdin closes, so it cannot outlive the app.
+
+Selected engines run in parallel. A strict majority of usable answers decides
+each letter's mark set. Without a strict majority, the preferred engine decides;
+if it did not answer, the caption's original marks stay. An engine that did not
+pass the fidelity guards does not vote. No unselected engine is called. Each
+caption's timing details record each selected engine's outcome.
+
+**Consequences.** A missing engine stays selected but cannot vote. With no
+usable answers, the caption stays as written. `tashkeelEngines.ts` owns the
+local engine registry. The selection is stored even when an engine is not
+installed. `PRIVATIC_TASHKEEL` controls whether the pass runs.
 
 `vowelLocally()` returns the caption's own words with the model's marks, so
 Ichkil's spacing, punctuation, and its own spelling normalisation (it writes
@@ -1595,6 +1589,14 @@ third axis in `resolveCommand()`, and the rule that a capability means "can try"
 rather than "is allowed", which is easy to over-read when a permission prompt
 appears on the first press.
 
+**A spoken question** uses the same shape. `ask-aloud` resolves to
+`listen-question` and `send` where `RemoteCapabilities.spokenQuestion` is true, and
+to the `ask` mode elsewhere. It does not need the conversation switched on, because
+it translates nothing: `POST /api/question` hears the words and keeps them as the
+standing question. The page says the question back before it asks, so the wearer
+knows what is being answered, and words that were not heard are never replaced by
+an older question without saying so.
+
 ---
 
 ## D45. A speech model hears, a text model writes, and the vision model does neither
@@ -1920,8 +1922,8 @@ for a terminal.
   and a maker's published figure is shown apart, with its source. Only a model
   that does the job well enough is offered for download. Any other name can be
   typed.
-- The local voweller is offered in the same select as the Ollama models that add
-  vowel marks.
+- The vowel-engine checkboxes include the Ollama text model; its model picker
+  appears when that engine is selected.
 - A conference model left empty follows the conversation's model. A change reaches
   a running room from its next segment, without a restart of the session.
 - The page shows what Ollama holds in memory, and warns when a model is loaded

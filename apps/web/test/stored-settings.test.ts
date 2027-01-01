@@ -67,6 +67,7 @@ function fakeEngine() {
     setAnalyzeIntervalSec: vi.fn(),
     setHazardCheckEvery: vi.fn(),
     setTashkeelModel: vi.fn(),
+    setTashkeelSelection: vi.fn(),
     setTashkeel: vi.fn(),
     setDedupEnabled: vi.fn(),
     describeNow: vi.fn(async () => undefined),
@@ -126,6 +127,21 @@ afterEach(async () => {
 });
 
 describe('stored settings at start', () => {
+  it('persists and restores the selected vowel engines and preferred engine', async () => {
+    const selection = { engines: ['catt', 'llm'], preferred: 'llm' } as const;
+    const first = makeSession();
+    await first.session.ready();
+    await first.session.setTashkeelSelection(selection);
+    expect(await rows(dbPath)).toMatchObject({
+      tashkeelSelection: 'catt,llm:llm',
+    });
+    await first.session.close();
+    const second = makeSession();
+    await second.session.ready();
+    expect(second.session.runtime().tashkeelSelection).toEqual(selection);
+    await second.session.close();
+  });
+
   it('replaces the environment values with what the file holds', async () => {
     await writeRows(dbPath, [
       ['intervalSec', '9'],

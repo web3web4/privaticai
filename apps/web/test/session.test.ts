@@ -61,7 +61,7 @@ function fakeEngine() {
     setAnalyzeIntervalSec: vi.fn(),
     setHazardCheckEvery: vi.fn(),
     setTashkeelModel: vi.fn(),
-    setTashkeelEngine: vi.fn(),
+    setTashkeelSelection: vi.fn(),
     setTashkeel: vi.fn(),
     setDedupEnabled: vi.fn(),
     describeNow: vi.fn(async () => undefined),
@@ -174,10 +174,11 @@ describe('WebSession before the engine exists', () => {
 
   it('switches the vowelling engine live and persists it', async () => {
     const { session, engine } = makeSession();
-    await session.setTashkeelEngine('llm');
-    expect(engine.setTashkeelEngine).toHaveBeenCalledWith('llm');
-    expect(session.runtime().tashkeelEngine).toBe('llm');
-    expect(session.stats().runtime.tashkeelEngine).toBe('llm');
+    const selection = { engines: ['llm', 'catt'], preferred: 'llm' } as const;
+    await session.setTashkeelSelection(selection);
+    expect(engine.setTashkeelSelection).toHaveBeenCalledWith(selection);
+    expect(session.runtime().tashkeelSelection).toEqual(selection);
+    expect(session.stats().runtime.tashkeelSelection).toEqual(selection);
     await session.close();
   });
 
@@ -264,15 +265,9 @@ describe('WebSession: runtime settings', () => {
       ollamaUrl: 'http://127.0.0.1:11434',
       model: session.settings.model,
       tashkeelModel: 'qwen3-vl:4b-instruct',
-      tashkeelEngine: 'ichkil',
-      // Whether the optional voweller is installed depends on the machine.
-      tashkeelLocal: {
-        installed: expect.any(Boolean),
-        ready: expect.any(Boolean),
-        failed: expect.any(Boolean),
-        loading: expect.any(Boolean),
-        detail: expect.any(String),
-      },
+      tashkeelSelection: { engines: ['ichkil'], preferred: 'ichkil' },
+      // Which vowellers are installed depends on the machine.
+      tashkeelEngines: expect.any(Object),
       speechEngine: { state: 'off', detail: '' },
       dedup: true,
       recording: false,

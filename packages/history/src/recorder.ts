@@ -25,6 +25,8 @@ import type {
   SpokenLanguage,
   StepTiming,
   TurnOutcome,
+  TashkeelEngine,
+  VowellerOutcome,
 } from '@web3web4/privatic-core/types';
 
 /** Where the file lives and how much of it to keep. */
@@ -381,6 +383,39 @@ const PIPELINE_STEPS: Record<PipelineStep, true> = {
   'speech-start': true,
 };
 
+const VOWELLERS: Record<TashkeelEngine, true> = {
+  ichkil: true,
+  catt: true,
+  kuwain: true,
+  llm: true,
+};
+
+const VOWELLER_OUTCOMES: Record<VowellerOutcome, true> = {
+  contributed: true,
+  'not-installed': true,
+  loading: true,
+  'load-failed': true,
+  'not-ready': true,
+  'too-long': true,
+  'timed-out': true,
+  busy: true,
+  rejected: true,
+  'request-failed': true,
+};
+
+function isVowellerAttempt(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'engine' in value &&
+    typeof value.engine === 'string' &&
+    Object.hasOwn(VOWELLERS, value.engine) &&
+    'outcome' in value &&
+    typeof value.outcome === 'string' &&
+    Object.hasOwn(VOWELLER_OUTCOMES, value.outcome)
+  );
+}
+
 function isStepTiming(value: unknown): value is StepTiming {
   return (
     typeof value === 'object' &&
@@ -391,7 +426,10 @@ function isStepTiming(value: unknown): value is StepTiming {
     'ms' in value &&
     typeof value.ms === 'number' &&
     (!('loadMs' in value) || typeof value.loadMs === 'number') &&
-    (!('model' in value) || typeof value.model === 'string')
+    (!('model' in value) || typeof value.model === 'string') &&
+    (!('vowellers' in value) ||
+      (Array.isArray(value.vowellers) &&
+        value.vowellers.every(isVowellerAttempt)))
   );
 }
 

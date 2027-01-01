@@ -16,11 +16,13 @@ import { readFileSync } from 'node:fs';
 import {
   MODE_BY_KEY,
   MODE_ORDER,
+  type AnalysisRecord,
   type AssistMode,
   type Description,
   type Engine,
   type Speech,
 } from '@web3web4/privatic-core';
+import { spokenModeName, statusSentence } from '@web3web4/privatic-core/modes';
 import {
   charToCode,
   createRemoteController,
@@ -62,6 +64,7 @@ export const TERMINAL_CAPABILITIES: RemoteCapabilities = {
   // Recording a sentence needs a browser: this reads the microphone through the
   // page, so the microphone button is refused here and honoured there.
   mic: false,
+  spokenQuestion: false,
 };
 
 /**
@@ -205,6 +208,8 @@ export interface RemoteLayer {
   poll(): void;
   /** The sentence a `repeat-last` press should say again. */
   remember(d: Description): void;
+  /** How the latest analysis ended, so a `status` press can name a fault. */
+  analyzed(outcome: AnalysisRecord['outcome']): void;
   close(): void;
 }
 
@@ -221,6 +226,7 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
   /** The controller and the decoder both need a wake-up; one timer covers both. */
   let timer: NodeJS.Timeout | null = null;
   let last: Description | null = null;
+  let modelFault = false;
   let closed = false;
 
   const owns = (code: string): boolean =>
@@ -310,7 +316,7 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
         break;
       case 'mode': {
         const mode = command.mode as AssistMode;
-        if (MODE_ORDER.includes(mode)) engine.setMode(mode);
+        if (MODE_ORDER.includes(mode)) select(mode);
         break;
       }
       case 'mode-next':
@@ -319,13 +325,33 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
         const at = MODE_ORDER.indexOf(engine.mode);
         const next =
           MODE_ORDER[(at + step + MODE_ORDER.length) % MODE_ORDER.length];
-        engine.setMode(next ?? 'guide');
+        select(next ?? 'guide');
         break;
       }
+      case 'status':
+        speech.say(
+          statusSentence(
+            {
+              mode: engine.mode,
+              running: engine.running,
+              fault: modelFault ? 'model' : null,
+            },
+            engine.language,
+          ),
+          'high',
+        );
+        break;
       case 'quit':
         options.quit();
         break;
     }
+  }
+
+  /** A wearer cannot see the mode change, so it is named and answered at once. */
+  function select(mode: AssistMode): void {
+    engine.setMode(mode);
+    speech.say(spokenModeName(mode, engine.language), 'high');
+    void engine.describeNow();
   }
 
   const layer: RemoteLayer = {
@@ -384,6 +410,10 @@ export function createRemoteLayer(options: RemoteLayerOptions): RemoteLayer {
 
     remember(d: Description): void {
       last = d;
+    },
+
+    analyzed(outcome): void {
+      modelFault = outcome === 'error';
     },
 
     close(): void {

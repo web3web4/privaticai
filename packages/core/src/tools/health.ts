@@ -14,7 +14,7 @@ import {
   voiceNameForLanguage,
 } from '../audio/languages.js';
 import { explainError } from '../errors.js';
-import type { ModelInfo, SpokenLanguage, TashkeelEngine } from '../types.js';
+import type { ModelInfo, SpokenLanguage, TashkeelSelection } from '../types.js';
 import {
   ffmpegVersion,
   findFfmpeg,
@@ -24,8 +24,7 @@ import {
 import { isReasoningModel, redactEndpoint } from '../llm/endpoint.js';
 import { PREFERRED_SPEECH_MODEL } from '../llm/transcribe.js';
 import { OllamaVision, PREFERRED_MODEL } from '../vision/ollama.js';
-import { localTashkeelStatus } from '../vision/ichkilTashkeel.js';
-import { TASHKEEL_ENGINE } from '../vision/tashkeel.js';
+import { tashkeelStatuses } from '../vision/tashkeelEngines.js';
 
 const log = createLogger('health');
 
@@ -83,7 +82,7 @@ export interface HealthOptions {
    * optional, so the report says what this machine can actually do. Defaults to
    * the engine a host uses when the user has not chosen.
    */
-  tashkeelEngine?: TashkeelEngine;
+  tashkeelSelection?: TashkeelSelection;
   /**
    * The model the caller intends to read speech with. Checked against the
    * server's capabilities, because a model without audio answers a transcription
@@ -369,39 +368,38 @@ export async function checkEnvironment(
   // ---- Arabic voweller --------------------------------------------------
   // Reading the status must never import ONNX Runtime or start a 22 MB model
   // download: it is a lookup, not a load.
-  if ((opts.tashkeelEngine ?? TASHKEEL_ENGINE) === 'ichkil') {
-    const voweller = localTashkeelStatus();
-    if (!voweller.installed) {
+  const statuses = tashkeelStatuses();
+  const vowellers = [
+    ['Ichkil', statuses.ichkil] as const,
+    ['CATT', statuses.catt] as const,
+    ['Kuwain', statuses.kuwain] as const,
+  ];
+  for (const [name, status] of vowellers) {
+    if (!status.installed) {
       items.push({
         status: 'warn',
         group: 'tashkeel',
-        text: 'local Arabic voweller not installed — marks come from a text model',
-        hint: 'pnpm --filter @web3web4/privatic-core add ichkil  (or --tashkeel-engine llm)',
+        text: `${name} not installed`,
+        hint:
+          name === 'Ichkil'
+            ? 'pnpm --filter @web3web4/privatic-core add ichkil'
+            : 'pnpm tashkeel:setup',
       });
-    } else if (voweller.ready) {
-      items.push({
-        status: 'ok',
-        group: 'tashkeel',
-        text: 'local Arabic voweller ready',
-      });
-    } else if (voweller.loading) {
-      items.push({
-        status: 'ok',
-        group: 'tashkeel',
-        text: 'local Arabic voweller loading',
-      });
-    } else if (voweller.failed) {
+    } else if (status.ready) {
+      items.push({ status: 'ok', group: 'tashkeel', text: `${name} ready` });
+    } else if (status.loading) {
+      items.push({ status: 'ok', group: 'tashkeel', text: `${name} loading` });
+    } else if (status.failed) {
       items.push({
         status: 'warn',
         group: 'tashkeel',
-        text: `local Arabic voweller could not load: ${voweller.detail}`,
-        hint: 'marks come from a text model until it loads — docs/SPEECH-LANGUAGES.md',
+        text: `${name} could not load: ${status.detail}`,
       });
     } else {
       items.push({
         status: 'ok',
         group: 'tashkeel',
-        text: 'local Arabic voweller installed, loaded on the first Arabic run',
+        text: `${name} installed, loaded on the first Arabic run`,
       });
     }
   }

@@ -107,7 +107,7 @@ spoken and never sit in an `aria-live` region.
 
 - `todo/features/2026-12-23-0348-live-web-view-of-each-pipeline.md` shows each step while it
   runs. It should come after item 1 and reuse the same measurement, not add a second timer.
-- `todo/features/2026-12-28-1852-multi-engine-tashkeel-selection.md` changes
+- `done/features/2026-12-28-1852-multi-engine-tashkeel-selection.md` changes
   `vision/tashkeel.ts`. Returning the engine name should wait for it or be done inside it.
 
 ### Notes

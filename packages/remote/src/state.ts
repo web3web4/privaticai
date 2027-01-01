@@ -58,6 +58,11 @@ export function resolveCommand(
       // One button for a recording: the press that finds the microphone closed
       // opens it, the press that finds it open ends the sentence and sends it.
       return state.recording ? { action: 'send' } : { action: 'listen' };
+    case 'ask-aloud':
+      if (state.recording) return { action: 'send' };
+      return capabilities.spokenQuestion
+        ? { action: 'listen-question' }
+        : { action: 'mode', mode: 'ask' };
     default:
       return command;
   }

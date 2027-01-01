@@ -2848,3 +2848,36 @@ Found on the way:
   a later frame is the same; the first one takes about twice as long.
 - A vowel pass on a caption that holds `[` or `]` is always rejected, so the
   three such lines of the sample are left out.
+
+## 15. Local vowelling engines
+
+2026-12-30, Apple M1 Max 64 GB. 40 lines of the Fadel test set, through the
+product's vowel pass: `node tools/model-bench/run.mjs tashkeel --models
+ichkil,catt,kuwain,consensus`. One run. CATT and Ichkil run on the CPU, Kuwain
+on the GPU.
+
+| Engine      | Marks wrong | Words left bare | Sentences left plain | Seconds | Load  | Memory  |
+| ----------- | ----------- | --------------- | -------------------- | ------- | ----- | ------- |
+| `ichkil`    | 2.5%        | 13.5%           | 0                    | 0.005   | 0.2 s | ~100 MB |
+| `catt`      | 1.3%        | 13.7%           | 0                    | 0.012   | 0.4 s | 0.17 GB |
+| `kuwain`    | 77.7%       | 92.2%           | 37                   | 1.5     | 5 s   | 3.7 GB  |
+| `consensus` | 2.1%        | 13.7%           | 0                    | 1.4     | 3 s   | all     |
+
+No engine changed a letter. Loads are with the files already in the operating
+system's cache. Memory is what `footprint` reports for each process, and for
+Ichkil what it adds to Node. All three together are about 4 GB, beside the
+4.5 GB Ollama holds for `qwen3-vl:4b-instruct`.
+
+Agreement on the marks of a letter, over sentences both engines vowelled:
+Ichkil and CATT 98.1% (1750 letters), Ichkil and Kuwain 98.5% (134 letters),
+CATT and Kuwain 97.8% (134 letters). Agreement is not correctness.
+
+What this shows:
+
+- CATT is the most accurate engine measured, at about the cost of Ichkil. The
+  test set is a public one that either model may have been tuned against, and the
+  lines are classical Arabic, not captions.
+- Kuwain rewords long sentences, and the guards refuse those answers. On three
+  short captions it was accepted for two.
+- Consensus measures worse than CATT alone: with Kuwain mostly absent it is
+  CATT and Ichkil, and each letter they dispute stays bare.

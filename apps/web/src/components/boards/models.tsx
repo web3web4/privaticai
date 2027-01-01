@@ -9,12 +9,21 @@
 'use client';
 
 import Link from 'next/link';
-import type { SpokenLanguage } from '@web3web4/privatic-core/types';
+import { useState } from 'react';
+import {
+  isTashkeelEngine,
+  TASHKEEL_ENGINES,
+  vowellersFor,
+  type LocalVowellerName,
+  type SpokenLanguage,
+  type TashkeelEngine,
+  type TashkeelSelection,
+} from '@web3web4/privatic-core/types';
 import { sameModel } from '../../shared/models';
 import type { SpeechEngineDto } from '../../shared/protocol';
 import { AppShell } from '../app-shell';
 import { LONG_CONTEXT } from '../model-rows';
-import { DownloadProgress, ModelSection, optionText } from '../model-section';
+import { DownloadProgress, ModelSection } from '../model-section';
 import { speak, voicesFor } from '../speech';
 import { field, Note, Section, Switch } from '../ui';
 import { useSources, type Sources } from '../use-sources';
@@ -34,6 +43,28 @@ const JUMPS = [
   ['tashkeel', 'Arabic tashkeel'],
   ['voice', 'Voice'],
 ] as const;
+
+/** How each local voweller is named, and the command that installs it. */
+const VOWELLERS: Record<LocalVowellerName, { label: string; install: string }> =
+  {
+    ichkil: {
+      label: 'Ichkil',
+      install: 'pnpm --filter @web3web4/privatic-core add ichkil',
+    },
+    catt: { label: 'CATT', install: 'pnpm tashkeel:setup' },
+    kuwain: { label: 'Kuwain', install: 'pnpm tashkeel:setup' },
+  };
+const VOWELLER_NAMES: readonly LocalVowellerName[] = [
+  'ichkil',
+  'catt',
+  'kuwain',
+];
+const ENGINE_LABELS: Record<TashkeelEngine, string> = {
+  ichkil: 'Ichkil',
+  catt: 'CATT',
+  kuwain: 'Kuwain',
+  llm: 'Text model',
+};
 
 export function ModelsBoard() {
   const hud = useHud();
@@ -269,6 +300,11 @@ function ServerModels({ hud, sources }: { hud: Hud; sources: Sources }) {
           {sources.loading ? 'Reading…' : 'Reload list'}
         </button>
       </div>
+      <Note>
+        This downloads a model from the model server. The Arabic vowelling
+        engines are not models on it: their weights come from{' '}
+        <code>pnpm tashkeel:setup</code>.
+      </Note>
       {elsewhere.map((download) => (
         <div
           key={download.model}
@@ -287,27 +323,30 @@ function ServerModels({ hud, sources }: { hud: Hud; sources: Sources }) {
   );
 }
 
-/**
- * The Arabic vowelling pass: whether it runs, and what does it. Ichkil and the
- * Ollama model are a chain, not a choice of one: whichever is not chosen stays
- * as the fallback, and an unvowelled sentence is still spoken when both fail.
- */
 function Vowels({ hud, sources }: { hud: Hud; sources: Sources }) {
+  const [saving, setSaving] = useState(false);
   const runtime = hud.runtime;
   if (!runtime) return null;
   const {
     tashkeel: enabled,
     tashkeelModel: model,
-    tashkeelEngine: engine,
-    tashkeelLocal: local,
+    tashkeelSelection: selection,
+    tashkeelEngines: statuses,
   } = runtime;
-  const useIchkil = engine === 'ichkil';
   const missing =
     !sources.modelsError &&
     !sources.loading &&
     !sources.models.some((entry) => sameModel(entry.name, model));
-  const ichkil = sources.facts.find((f) => f.job === 'tashkeel' && f.local);
+  const used = vowellersFor(selection);
   const choice = 'Vowels';
+  const save = async (next: TashkeelSelection) => {
+    setSaving(true);
+    try {
+      await hud.setTashkeelSelection(next);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <ModelSection
@@ -316,52 +355,37 @@ function Vowels({ hud, sources }: { hud: Hud; sources: Sources }) {
       job="tashkeel"
       title="Arabic tashkeel"
       description="Adds the short vowels, shadda and hamza that make an Arabic sentence pronounceable. Other languages are unaffected, and hazard warnings skip it."
-      slots={[
-        {
-          id: 'tashkeel-engine',
-          label: choice,
-          model: useIchkil ? '' : model,
-          follow: local.installed
-            ? optionText('Ichkil', ichkil ?? null)
-            : 'Ichkil — not installed',
-          followLocal: true,
-          onChange: (next: string) => {
-            if (next === '') {
-              hud.setTashkeelEngine('ichkil');
-              return;
-            }
-            hud.setTashkeelModel(next);
-            hud.setTashkeelEngine('llm');
-          },
-        },
-        ...(useIchkil
+      slots={
+        selection.engines.includes('llm')
           ? [
               {
                 id: 'tashkeel-model',
-                label: 'Backup if Ichkil cannot',
+                label: 'Text model',
                 model,
                 onChange: hud.setTashkeelModel,
               },
             ]
-          : []),
-      ]}
-      builtIn={
-        ichkil
-          ? [
-              {
-                name: ichkil.name,
-                installed: local.installed,
-                fits: true,
-                sizeBytes: ichkil.sizeBytes,
-                facts: ichkil,
-                usedBy: [useIchkil ? choice : 'Fallback'],
-                download: null,
-                loaded: null,
-                local: true,
-              },
-            ]
           : []
       }
+      builtIn={VOWELLER_NAMES.map((name) => {
+        const { label } = VOWELLERS[name];
+        const facts =
+          sources.facts.find((f) => f.job === 'tashkeel' && f.name === label) ??
+          null;
+        return {
+          name: label,
+          installed: statuses[name].installed,
+          fits: true,
+          sizeBytes: facts?.sizeBytes ?? null,
+          facts,
+          usedBy: used.includes(name) ? [choice] : [],
+          download: null,
+          loaded: statuses[name].ready
+            ? { name, bytes: null, contextLength: null }
+            : null,
+          local: true,
+        };
+      })}
     >
       <div className="mb-4 stack gap-3">
         <Switch
@@ -370,33 +394,125 @@ function Vowels({ hud, sources }: { hud: Hud; sources: Sources }) {
           label="Vowel Arabic sentences"
         />
 
-        {enabled && useIchkil && !local.installed && (
+        <fieldset
+          className="m-0 border-0 p-0"
+          disabled={saving}
+        >
+          <legend className="text-meta font-semibold">Vowel engines</legend>
+          <p className="my-1 text-micro text-muted">
+            Choose at least one engine.
+          </p>
+          {TASHKEEL_ENGINES.map((name) => {
+            const checked = selection.engines.includes(name);
+            return (
+              <label
+                className="flex min-h-control items-center gap-2 text-meta"
+                key={name}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={checked && selection.engines.length === 1}
+                  onChange={(event) => {
+                    const engines = event.currentTarget.checked
+                      ? [...selection.engines, name]
+                      : selection.engines.filter((engine) => engine !== name);
+                    const first = engines[0];
+                    if (first)
+                      void save({
+                        engines,
+                        preferred: engines.includes(selection.preferred)
+                          ? selection.preferred
+                          : first,
+                      });
+                  }}
+                />
+                <span>
+                  {ENGINE_LABELS[name]}
+                  {name !== 'llm' &&
+                    ` — ${statuses[name].installed ? 'installed' : 'not installed'}`}
+                </span>
+              </label>
+            );
+          })}
+          <label
+            className="mt-2 block text-meta font-semibold"
+            htmlFor="tashkeel-preferred"
+          >
+            Preferred engine when there is no majority
+          </label>
+          <select
+            id="tashkeel-preferred"
+            className="mt-1 w-full"
+            value={selection.preferred}
+            onChange={(event) => {
+              const preferred = event.currentTarget.value;
+              if (isTashkeelEngine(preferred))
+                void save({ ...selection, preferred });
+            }}
+          >
+            {selection.engines.map((name) => (
+              <option
+                key={name}
+                value={name}
+              >
+                {ENGINE_LABELS[name]}
+              </option>
+            ))}
+          </select>
+          <p className="my-1 text-micro text-muted">
+            If the preferred engine cannot answer, disputed marks stay as
+            written. If none can answer, the sentence stays as written.
+          </p>
+          {saving && (
+            <p
+              role="status"
+              className="text-micro"
+            >
+              Saving selection…
+            </p>
+          )}
+        </fieldset>
+
+        {enabled &&
+          used.map((name) => {
+            const status = statuses[name];
+            const { label, install } = VOWELLERS[name];
+            if (!status.installed) {
+              return (
+                <Note
+                  key={name}
+                  tone="warn"
+                >
+                  {label} is not installed. Install it in the repo with{' '}
+                  <code>{install}</code> and restart this server.
+                </Note>
+              );
+            }
+            if (status.failed) {
+              return (
+                <Note
+                  key={name}
+                  tone="warn"
+                >
+                  {label} could not start
+                  {status.detail ? `: ${status.detail}` : ''}.
+                </Note>
+              );
+            }
+            if (status.loading) {
+              return (
+                <Note key={name}>
+                  {label} is loading and will not contribute until ready.
+                </Note>
+              );
+            }
+            return null;
+          })}
+        {enabled && selection.engines.includes('llm') && missing && (
           <Note tone="warn">
-            Ichkil is not installed, so Arabic falls back to{' '}
-            <code>{model}</code>. Install it in the repo with{' '}
-            <code>pnpm --filter @web3web4/privatic-core add ichkil</code> and
-            restart this server. The first Arabic sentence after that downloads
-            about 22 MB once.
-          </Note>
-        )}
-        {enabled && useIchkil && local.loading && (
-          <Note>
-            Ichkil is loading; the first Arabic sentence may take a moment.
-          </Note>
-        )}
-        {enabled && useIchkil && local.failed && (
-          <Note tone="warn">
-            Ichkil could not start
-            {local.detail ? `: ${local.detail}` : ''}. Arabic falls back to{' '}
-            <code>{model}</code>.
-          </Note>
-        )}
-        {enabled && missing && (
-          <Note tone="warn">
-            <code>{model}</code> is not downloaded
-            {local.ready
-              ? ', so Ichkil is the only thing that can add the marks.'
-              : ', so every Arabic sentence is spoken as written.'}
+            <code>{model}</code> is not downloaded, so the text model cannot
+            contribute.
           </Note>
         )}
       </div>

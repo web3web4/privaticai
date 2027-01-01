@@ -10,6 +10,8 @@
  */
 import type { AssistMode, Priority, SpokenLanguage } from '../types.js';
 
+export * from './announcements.js';
+
 /**
  * Global rules shared by every mode and every language. Deliberately English:
  * the chain-of-thought rules are what D3/D4 verified, so they are never

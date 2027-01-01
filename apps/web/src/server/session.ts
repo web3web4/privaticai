@@ -31,13 +31,14 @@ import {
   varietyById,
   decodeToWav16kMono,
   speechDurationSeconds,
-  warmTashkeelEngine,
+  selectTashkeelEngine,
+  closeTashkeelEngines,
   type OllamaTranscriberConfig,
   OllamaVision,
-  isTashkeelEngine,
+  parseTashkeelSelection,
+  formatTashkeelSelection,
   listVideoDevices,
-  localTashkeelStatus,
-  closeTashkeelEngine,
+  tashkeelStatuses,
   setLogSink,
   MAX_TURN_MODELS,
   REWRITE_SYSTEM_DEFAULT,
@@ -56,7 +57,7 @@ import {
   type FrameSource,
   type LogRecord,
   type SessionChannel,
-  type TashkeelEngine,
+  type TashkeelSelection,
   type VarietyId,
 } from '@web3web4/privatic-core';
 import { ModelDownloads } from './downloads';
@@ -222,7 +223,7 @@ interface LiveConfig {
   /** Text model the Arabic tashkeel pass asks. */
   tashkeelModel: string;
   /** Which engine is tried first when Arabic is vowelled. */
-  tashkeelEngine: TashkeelEngine;
+  tashkeelSelection: TashkeelSelection;
   /** Rows the record keeps. */
   historyLimit: number;
   /**
@@ -327,6 +328,20 @@ export type TalkResult =
   | { state: 'busy' }
   | { state: 'failed'; reason: string };
 
+/** What one spoken question produced. */
+export type QuestionResult =
+  | { state: 'question'; question: string }
+  | { state: 'silent' }
+  | { state: 'refused'; reason: string }
+  | { state: 'busy' }
+  | { state: 'failed'; reason: string };
+
+/**
+ * Longer text than this is not one spoken question: a recording is capped at a
+ * few seconds, so it is a model writing on, and it must not be read back.
+ */
+const MAX_QUESTION_CHARS = 300;
+
 /** The vision request settings the host owns; recomputed whenever the model changes. */
 function visionConfig(live: LiveConfig): OllamaConfig {
   return {
@@ -357,7 +372,7 @@ function envLive(s: WebSettings): LiveConfig {
     model: s.model,
     tashkeel: s.tashkeel,
     tashkeelModel: s.tashkeelModel,
-    tashkeelEngine: s.tashkeelEngine,
+    tashkeelSelection: s.tashkeelSelection,
     historyLimit: s.historyLimit,
     authorization: s.authorization,
     dedup: true,
@@ -492,6 +507,9 @@ export class WebSession {
   private conversationKey = '';
   /** A turn in flight. A second press is refused rather than queued. */
   private turnBusy = false;
+  private questionBusy = false;
+  /** Whether the latest analysis failed, for the spoken status. */
+  private modelFault = false;
   /** The newest exchange, for a page that opens in the middle of a conversation. */
   private lastTurn: ConversationTurn | null = null;
   /** Turns and quiet presses this process has answered, for the press to compare against. */
@@ -701,8 +719,15 @@ export class WebSession {
     const tashkeel = storedBool(values.tashkeel);
     if (tashkeel !== undefined) live.tashkeel = tashkeel;
     if (values.tashkeelModel) live.tashkeelModel = values.tashkeelModel;
-    if (isTashkeelEngine(values.tashkeelEngine))
-      live.tashkeelEngine = values.tashkeelEngine;
+    if (values.tashkeelSelection) {
+      const selection = parseTashkeelSelection(values.tashkeelSelection);
+      if (selection) live.tashkeelSelection = selection;
+      else
+        this.pushLog(
+          'warn',
+          'settings: invalid tashkeel selection was ignored',
+        );
+    }
     const recording = storedBool(values.recording);
     if (recording !== undefined) live.recording = recording;
     if (values.historyLimit !== undefined)
@@ -905,7 +930,7 @@ export class WebSession {
       hazardCheckEvery: this.live.hazardCheckEvery,
       tashkeel: this.live.tashkeel,
       tashkeelModel: this.live.tashkeelModel,
-      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelSelection: this.live.tashkeelSelection,
       frameSink: makeThumbnailSink((frame) => {
         this.latest = frame;
         this.broadcast({ type: 'frame', seq: frame.seq });
@@ -976,6 +1001,7 @@ export class WebSession {
     });
 
     engine.on('analysis', (record) => {
+      this.modelFault = record.outcome === 'error';
       this.forwardAll?.(record);
       if (this.history) {
         this.refreshStored();
@@ -1136,7 +1162,7 @@ export class WebSession {
     this.speechEngine.stop();
     // The conference may be the only thing that loaded the voweller, and its
     // worker threads would hold the process open.
-    await closeTashkeelEngine();
+    await closeTashkeelEngines();
     await this.conferenceAudio.settled();
     if (this.source) await this.source.stop();
     // Shutdown is final for this process, so the record stays closed: a late
@@ -1182,6 +1208,7 @@ export class WebSession {
       noResult: s?.noResult ?? 0,
       empty: s?.empty ?? 0,
       lastLatencyMs: this.lastLatencyMs,
+      modelFault: this.modelFault,
       stored: this.storedCount,
       runtime: this.runtime(),
     };
@@ -1198,8 +1225,8 @@ export class WebSession {
       intervalSec: this.live.intervalSec,
       model: this.live.model,
       tashkeelModel: this.live.tashkeelModel,
-      tashkeelEngine: this.live.tashkeelEngine,
-      tashkeelLocal: localTashkeelStatus(),
+      tashkeelSelection: this.live.tashkeelSelection,
+      tashkeelEngines: tashkeelStatuses(),
       speechEngine: this.speechEngine.status(),
       ollamaUrl: this.live.ollamaUrl,
       hazardCheckEvery: this.live.hazardCheckEvery,
@@ -1448,6 +1475,73 @@ export class WebSession {
     };
   }
 
+  /**
+   * A question spoken about the picture: heard by the speech model of the
+   * conversation, then kept as the standing question of the `ask` mode. The
+   * conversation itself may be off; the server must still allow it.
+   */
+  async hearQuestion(recording: Buffer): Promise<QuestionResult> {
+    if (!this.settings.talk) {
+      return {
+        state: 'refused',
+        reason:
+          'the microphone is switched off on this server (PRIVATIC_TALK=0)',
+      };
+    }
+    if (this.questionBusy) return { state: 'busy' };
+    this.questionBusy = true;
+    try {
+      const ffmpeg = await this.ffmpegPath();
+      if (!ffmpeg) {
+        return {
+          state: 'refused',
+          reason: 'this machine has no ffmpeg to read a recording with',
+        };
+      }
+      let wav: Buffer;
+      try {
+        ({ wav } = await decodeToWav16kMono(recording, ffmpeg));
+      } catch (err) {
+        return {
+          state: 'refused',
+          reason: `that recording could not be read (${this.reason(err)})`,
+        };
+      }
+
+      // Starts the pipeline, so the language is the stored one.
+      await this.ensure();
+      const model = this.live.talkSpeechModel;
+      const config = this.transcriberConfig(
+        model,
+        this.visionCfg,
+        TALK_TIMEOUT_MS,
+      );
+      if (onSpeechEngine(model)) config.candidates = [this.language];
+      let heard: string;
+      try {
+        heard = await new HostTranscriber(config, this.speechEngine).transcribe(
+          wav,
+          this.language,
+        );
+      } catch (err) {
+        const reason = `the question could not be heard (${this.reason(err)})`;
+        this.pushLog('warn', reason);
+        return { state: 'failed', reason };
+      }
+
+      // A sound written in brackets is not a question.
+      const question = heard.replace(/[([][^)\]]*[)\]]/g, ' ').trim();
+      if (!/\p{L}/u.test(question)) return { state: 'silent' };
+      if (question.length > MAX_QUESTION_CHARS) {
+        return { state: 'failed', reason: 'that was not one short question' };
+      }
+      await this.setMode('ask', question);
+      return { state: 'question', question };
+    } finally {
+      this.questionBusy = false;
+    }
+  }
+
   /* -------------------- conference: one room, one language each -------- */
 
   /**
@@ -1545,7 +1639,7 @@ export class WebSession {
       transcribeModel: speech,
       translateModel: text,
       tashkeelModel: this.live.tashkeelModel,
-      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelSelection: this.live.tashkeelSelection,
       tashkeel: this.live.tashkeel,
     });
   }
@@ -1572,7 +1666,7 @@ export class WebSession {
       translateModel: this.conferenceModels().text,
       // Vowel marks have one live setting per process, shared with the conversation.
       tashkeelModel: this.live.tashkeelModel,
-      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelSelection: this.live.tashkeelSelection,
       tashkeel: this.live.tashkeel,
       rewritePrompt: this.live.rewritePrompt,
       translatePrompt: this.live.translatePrompt,
@@ -2111,7 +2205,7 @@ export class WebSession {
       translateModel: this.live.talkTextModel,
       languageModel: this.live.talkLanguageModel || undefined,
       tashkeelModel: this.live.tashkeelModel,
-      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelSelection: this.live.tashkeelSelection,
       translatePrompt: this.live.translatePrompt,
       timeoutMs: TALK_TIMEOUT_MS,
     };
@@ -2124,7 +2218,7 @@ export class WebSession {
       settings.translateModel,
       settings.languageModel,
       settings.tashkeelModel,
-      settings.tashkeelEngine,
+      settings.tashkeelSelection,
     ]);
     if (this.conversation && this.conversationKey === key) {
       this.conversation.update({ translatePrompt: settings.translatePrompt });
@@ -2174,13 +2268,13 @@ export class WebSession {
   }
 
   /**
-   * Load the local voweller before the first Arabic answer of a conversation,
-   * or every answer goes to a text model, which is far slower.
+   * Load the selected local vowellers before the first Arabic answer.
    */
   private warmTalkVowels(): void {
-    const { talkOn, talkMy, talkTheir, tashkeelEngine } = this.live;
-    if (!talkOn || tashkeelEngine !== 'ichkil') return;
-    if (talkMy === 'ar' || talkTheir === 'ar') void warmTashkeelEngine();
+    const { talkOn, talkMy, talkTheir, tashkeelSelection } = this.live;
+    if (!talkOn) return;
+    if (talkMy !== 'ar' && talkTheir !== 'ar') return;
+    selectTashkeelEngine(tashkeelSelection);
   }
 
   /**
@@ -2406,7 +2500,7 @@ export class WebSession {
       ollamaUrl: this.live.ollamaUrl,
       authorization: this.live.authorization,
       model: this.live.model,
-      tashkeelEngine: this.live.tashkeelEngine,
+      tashkeelSelection: this.live.tashkeelSelection,
       // The page can change the model that hears a sentence, so a re-check has to
       // report on the one in use, not the one the process started with.
       talkSpeechModel: this.live.talkSpeechModel,
@@ -2526,18 +2620,15 @@ export class WebSession {
     this.broadcast({ type: 'stats', stats: this.stats() });
   }
 
-  /**
-   * Which engine is tried first when Arabic is vowelled. The other one stays
-   * as the fallback, so choosing the local model on a machine that has not
-   * installed it changes nothing except the note the page shows.
-   */
-  async setTashkeelEngine(engine: TashkeelEngine): Promise<void> {
-    if (engine === this.live.tashkeelEngine) return;
-    this.live.tashkeelEngine = engine;
+  async setTashkeelSelection(selection: TashkeelSelection): Promise<void> {
+    const value = formatTashkeelSelection(selection);
+    if (value === formatTashkeelSelection(this.live.tashkeelSelection)) return;
+    this.live.tashkeelSelection = selection;
     this.retuneSession();
     const running = await this.ensure();
-    running.setTashkeelEngine(engine);
-    await this.persist('tashkeelEngine', engine);
+    running.setTashkeelSelection(selection);
+    this.warmTalkVowels();
+    await this.persist('tashkeelSelection', value);
     // The Environment panel says which voweller a sentence would use.
     await this.refreshHealth(true);
     this.broadcast({ type: 'stats', stats: this.stats() });

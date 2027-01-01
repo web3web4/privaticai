@@ -21,7 +21,9 @@ import type {
   SessionGap,
   SpokenLanguage,
   StepTiming,
-  TashkeelEngine,
+  TashkeelSelection,
+  TashkeelEngineStatus,
+  LocalVowellerName,
   VarietyId,
 } from '@web3web4/privatic-core/types';
 
@@ -99,6 +101,8 @@ export interface StatsDto {
   empty: number;
   /** Milliseconds of the most recent model call, or null before the first. */
   lastLatencyMs: number | null;
+  /** Whether the latest analysis ended in a model error. */
+  modelFault: boolean;
   /**
    * Rows in the SQLite record, or null when recording is off — the HUD shows
    * the number only where there is something to inspect.
@@ -108,26 +112,6 @@ export interface StatsDto {
    */
   stored: number | null;
   runtime: RuntimeDto;
-}
-
-/**
- * What the server can do with the local Arabic voweller right now.
- *
- * Mirrors `LocalTashkeelStatus` from `@web3web4/privatic-core`, redeclared
- * because that module pulls in Node APIs and cannot be imported by a client
- * component.
- */
-export interface TashkeelLocalDto {
-  /** The optional vowelling package is installed on the server. */
-  installed: boolean;
-  /** Its model is loaded and answering. */
-  ready: boolean;
-  /** A load was attempted and failed; `detail` says why. */
-  failed: boolean;
-  /** The model is being downloaded or loaded; `ready` follows. */
-  loading: boolean;
-  /** One line explaining the state, `''` when there is nothing to report. */
-  detail: string;
 }
 
 /**
@@ -150,9 +134,9 @@ export interface RuntimeDto {
   /** Text model the Arabic tashkeel pass asks. */
   tashkeelModel: string;
   /** Which engine is tried first when Arabic is vowelled. */
-  tashkeelEngine: TashkeelEngine;
-  /** What the server can actually do with the local vowelling model right now. */
-  tashkeelLocal: TashkeelLocalDto;
+  tashkeelSelection: TashkeelSelection;
+  /** What each local voweller on the server can do right now. */
+  tashkeelEngines: Record<LocalVowellerName, TashkeelEngineStatus>;
   /** The process for the speech models Ollama cannot run. */
   speechEngine: SpeechEngineDto;
   /** Whether repeated sentences are silenced. */
@@ -635,12 +619,8 @@ export type ClientCommand =
   | { type: 'model'; model: string }
   /** Text model that adds the Arabic vowel marks; applies from the next sentence. */
   | { type: 'tashkeelModel'; model: string }
-  /**
-   * Which engine adds the marks: the local vowelling model or a text model.
-   * The unavailable one is always the fallback, so this decides what is tried
-   * first, not what is used when the choice is missing.
-   */
-  | { type: 'tashkeelEngine'; engine: TashkeelEngine }
+  /** Selected vowel engines and the preferred engine. */
+  | { type: 'tashkeelSelection'; selection: TashkeelSelection }
   /** Run or skip the Arabic vowelling pass; applies from the next sentence. */
   | { type: 'tashkeel'; on: boolean }
   /**

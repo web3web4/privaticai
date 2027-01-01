@@ -281,6 +281,27 @@ describe('Engine.describeNow', () => {
     expect(engine.stats.analyses).toBe(2);
   });
 
+  it('waits for a running analysis instead of dropping the request', async () => {
+    const source = new FakeSource();
+    source.push(1);
+    const vision = new FakeVision();
+    vision.hold = true;
+    const { engine } = makeEngine(source, vision);
+
+    const first = engine.describeNow();
+    await runFor(0);
+    // A newer request replaces one that is still waiting.
+    const replaced = engine.describeNow('read');
+    const latest = engine.describeNow('hazard');
+    await runFor(0);
+    expect(vision.calls).toHaveLength(1);
+
+    vision.hold = false;
+    vision.release();
+    await Promise.all([first, replaced, latest]);
+    expect(vision.calls.map(modeOf)).toEqual(['guide', 'hazard']);
+  });
+
   it('mode override does not change the engine mode', async () => {
     const source = new FakeSource();
     source.push(1);
@@ -1241,6 +1262,7 @@ describe('Engine Arabic tashkeel pass', () => {
     vision.textAnswer = VOWELED;
     const { engine, events } = makeEngine(source, vision, {
       language: 'ar',
+      tashkeelSelection: { engines: ['llm'], preferred: 'llm' },
       ...over,
     });
     return { engine, events, vision };

@@ -193,6 +193,14 @@ describe('the facts taken from an event', () => {
     expect(keyFacts(key({ code: 'Space', key: ' ' })).code).toBe('Space');
   });
 
+  it('names a letter by what the layout types, not by where the key sits', () => {
+    // German layout: the key in the US `Z` position types `y`, and the reverse.
+    expect(keyFacts(key({ code: 'KeyZ', key: 'y' })).code).toBe('KeyY');
+    expect(keyFacts(key({ code: 'KeyY', key: 'Z' })).code).toBe('KeyZ');
+    // A layout with no Latin letter on the key falls back to the position.
+    expect(keyFacts(key({ code: 'KeyX', key: 'ء' })).code).toBe('KeyX');
+  });
+
   it('names a release for the code the press was fed under', () => {
     expect(toRemoteRelease(keyFacts(key()), 900)).toEqual({
       code: 'Enter',

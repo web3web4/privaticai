@@ -57,7 +57,7 @@ export async function runDoctor(cfg: Config): Promise<number> {
     language,
     devices: true,
     timeoutMs: cfg.llmTimeoutMs,
-    tashkeelEngine: cfg.tashkeelEngine,
+    tashkeelSelection: cfg.tashkeelSelection,
   });
   // paint() already returns plain text when colour is off, so the piped
   // output needs no stripping.

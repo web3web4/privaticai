@@ -76,9 +76,13 @@ node packages/cli/dist/main.js --demo --once --plain --mute   # identical, no pn
 `--language` sets the language the answer is written and spoken in (`en`, `de`,
 `ar`, `tr`); bare `--language` lists the ones this machine can speak.
 [docs/SPEECH-LANGUAGES.md](docs/SPEECH-LANGUAGES.md) explains what to install
-for each OS. For Arabic, the vowel marks come from a local model that is not
-part of the install: `pnpm --filter @web3web4/privatic-core add ichkil` (**/models**
-and `--doctor` say whether it is there).
+for each OS. For Arabic, Ichkil is the default local voweller:
+`pnpm --filter @web3web4/privatic-core add ichkil`. CATT and Kuwain are installed
+separately with `pnpm tashkeel:setup`. **/models** and `--doctor` show which engines
+are installed. Select any combination of `ichkil`, `catt`, `kuwain`, and `llm`,
+and choose one as preferred. For the CLI, `--tashkeel-selection ichkil,catt:catt`
+selects Ichkil and CATT and prefers CATT when there is no strict majority.
+`PRIVATIC_TASHKEEL_VENV` moves the Python environment of CATT and Kuwain.
 
 **Keyboard during a live run:**
 
@@ -99,35 +103,35 @@ and `--doctor` say whether it is there).
 The CLI takes nearly all of its configuration from flags; only these variables
 are read (the web app has its own table below).
 
-| Variable                    | Same as              | Default                                         |
-| --------------------------- | -------------------- | ----------------------------------------------- |
-| `OLLAMA_URL`                | `--ollama`           | `http://127.0.0.1:11434`                        |
-| `OLLAMA_MODEL`              | `--model`            | `qwen3-vl:2b-instruct`                          |
-| `PRIVATIC_QUESTION`         | `--question`         | empty                                           |
-| `PRIVATIC_LANGUAGE`         | `--language`         | language your voice can speak, else `en`        |
-| `PRIVATIC_TTS_VOICE`        | `--voice`            | OS default                                      |
-| `PRIVATIC_TASHKEEL`         | `--no-tashkeel`      | on                                              |
-| `PRIVATIC_TASHKEEL_ENGINE`  | `--tashkeel-engine`  | `ichkil` (the local voweller, if installed)     |
-| `PRIVATIC_TASHKEEL_MODEL`   | `--tashkeel-model`   | `gemma4:e4b`                                    |
-| `PRIVATIC_THINKING_RESERVE` | `--thinking-reserve` | `512` for reasoning models, else `0`            |
-| `PRIVATIC_THINKING_BUDGET`  | `--thinking-budget`  | `0`                                             |
-| `PRIVATIC_REMOTE`           | `--remote`           | `off` (`r1-keys` \| `r1-stick` \| `custom`)     |
-| `PRIVATIC_REMOTE_MAP`       | `--remote-map`       | none — required with `custom`                   |
-| `PRIVATIC_REMOTE_LOG`       | `--remote-log`       | `off` (`press` \| `all`)                        |
-| `PRIVATIC_RECORD`           | `--record`           | off                                             |
-| `PRIVATIC_HISTORY_DB`       | `--history-db`       | `~/.privatic/history.db`                        |
-| `PRIVATIC_HISTORY_LIMIT`    | `--history-limit`    | `2000`                                          |
-| `PRIVATIC_SETTINGS_DB`      | no flag — env only   | `~/.privatic/settings.db` (`off` disables it)   |
-| `PRIVATIC_SETTINGS`         | no flag — env only   | on (`0` ignores the stored settings)            |
-| `LOG_LEVEL`                 | no flag — env only   | `info` (`error` \| `warn` \| `info` \| `debug`) |
-| `FFMPEG_PATH`               | no flag — env only   | auto-found on `PATH` and the Homebrew dirs      |
-| `NO_COLOR`                  | no flag — env only   | set to any value to disable ANSI                |
+| Variable                      | Same as                | Default                                         |
+| ----------------------------- | ---------------------- | ----------------------------------------------- |
+| `OLLAMA_URL`                  | `--ollama`             | `http://127.0.0.1:11434`                        |
+| `OLLAMA_MODEL`                | `--model`              | `qwen3-vl:2b-instruct`                          |
+| `PRIVATIC_QUESTION`           | `--question`           | empty                                           |
+| `PRIVATIC_LANGUAGE`           | `--language`           | language your voice can speak, else `en`        |
+| `PRIVATIC_TTS_VOICE`          | `--voice`              | OS default                                      |
+| `PRIVATIC_TASHKEEL`           | `--no-tashkeel`        | on                                              |
+| `PRIVATIC_TASHKEEL_SELECTION` | `--tashkeel-selection` | `ichkil:ichkil`                                 |
+| `PRIVATIC_TASHKEEL_MODEL`     | `--tashkeel-model`     | `gemma4:e4b`                                    |
+| `PRIVATIC_THINKING_RESERVE`   | `--thinking-reserve`   | `512` for reasoning models, else `0`            |
+| `PRIVATIC_THINKING_BUDGET`    | `--thinking-budget`    | `0`                                             |
+| `PRIVATIC_REMOTE`             | `--remote`             | `off` (`r1-keys` \| `r1-stick` \| `custom`)     |
+| `PRIVATIC_REMOTE_MAP`         | `--remote-map`         | none — required with `custom`                   |
+| `PRIVATIC_REMOTE_LOG`         | `--remote-log`         | `off` (`press` \| `all`)                        |
+| `PRIVATIC_RECORD`             | `--record`             | off                                             |
+| `PRIVATIC_HISTORY_DB`         | `--history-db`         | `~/.privatic/history.db`                        |
+| `PRIVATIC_HISTORY_LIMIT`      | `--history-limit`      | `2000`                                          |
+| `PRIVATIC_SETTINGS_DB`        | no flag — env only     | `~/.privatic/settings.db` (`off` disables it)   |
+| `PRIVATIC_SETTINGS`           | no flag — env only     | on (`0` ignores the stored settings)            |
+| `LOG_LEVEL`                   | no flag — env only     | `info` (`error` \| `warn` \| `info` \| `debug`) |
+| `FFMPEG_PATH`                 | no flag — env only     | auto-found on `PATH` and the Homebrew dirs      |
+| `NO_COLOR`                    | no flag — env only     | set to any value to disable ANSI                |
 
 The web app is configured _only_ by environment variables, because a
 `next start` process has no flag parser: `PRIVATIC_SOURCE`, `PRIVATIC_DEVICE`,
 `PRIVATIC_MODE`, `PRIVATIC_QUESTION`, `PRIVATIC_LANGUAGE`,
 `PRIVATIC_INTERVAL`, `PRIVATIC_HAZARD_EVERY`, `PRIVATIC_SPEAK`,
-`PRIVATIC_TASHKEEL`, `PRIVATIC_TASHKEEL_ENGINE`, `PRIVATIC_TASHKEEL_MODEL`,
+`PRIVATIC_TASHKEEL`, `PRIVATIC_TASHKEEL_SELECTION`, `PRIVATIC_TASHKEEL_MODEL`,
 `OLLAMA_URL`, `OLLAMA_MODEL`.
 Its defaults differ from the CLI's and are listed under
 [The web app](#the-web-app).
@@ -135,7 +139,8 @@ Its defaults differ from the CLI's and are listed under
 A flag always beats the values you chose in the browser, and those beat the
 environment (see [The settings file](#the-settings-file)). Env
 values are parsed with Zod in each host: an unparseable value falls back to the
-documented default instead of stopping the app, and numbers are not
+documented default instead of stopping the app, except an invalid vowel-engine
+selection, which is reported as an error. Environment numbers are not
 range-checked. Numbers from argv are range-checked and exit 2. Any name not in
 these tables is ignored.
 
@@ -205,7 +210,7 @@ process has no flag parser:
 | `PRIVATIC_HAZARD_EVERY`            | `0`                                | also run a hazard check every Nth analysis (0 = off)                                        |
 | `PRIVATIC_SPEAK`                   | on                                 | `0`/`false`/`no`/`off` starts with browser speech off                                       |
 | `PRIVATIC_TASHKEEL`                | on                                 | `0`/`false`/`no`/`off` stops the Arabic vowel pass                                          |
-| `PRIVATIC_TASHKEEL_ENGINE`         | `ichkil`                           | `ichkil` (local model) or `llm` (a text model in Ollama)                                    |
+| `PRIVATIC_TASHKEEL_SELECTION`      | `ichkil:ichkil`                    | selected engines followed by `:` and the preferred engine                                   |
 | `PRIVATIC_TASHKEEL_MODEL`          | `gemma4:e4b`                       | text model that adds the Arabic short vowels                                                |
 | `PRIVATIC_TALK`                    | on                                 | `0`/`false`/`no`/`off` closes the spoken conversation                                       |
 | `PRIVATIC_TALK_MY`                 | this machine's language            | your side of the exchange (`en` \| `de` \| `ar` \| `tr`)                                    |
@@ -308,18 +313,20 @@ the shipped `r1-keys` map treats each pair as one button.
 sit on the ring, what a short press and a held press do, what no button can do, and what to
 read when a press does nothing:
 
-| Press   | Does                                                                         |
-| ------- | ---------------------------------------------------------------------------- |
-| `W` `E` | Find the object you asked about                                              |
-| `A` `Q` | Describe the person in front                                                 |
-| `D` `C` | Faces and expressions                                                        |
-| `X` `Y` | A sentence about the scene                                                   |
-| `U` `F` | Read the text in front                                                       |
-| `H` `R` | Immediate danger                                                             |
-| `Z` `T` | Answer your standing question                                                |
-| `J` `N` | Start the app, or pause it                                                   |
-| `L` `V` | Pause the sentence, or start it again; held ends it and repeats the last one |
-| `O` `G` | Speak into the microphone, or send what you said — on the page               |
+| Press   | Does                                                                        |
+| ------- | --------------------------------------------------------------------------- |
+| `W` `E` | Immediate danger                                                            |
+| `A` `Q` | Describe the person in front                                                |
+| `D` `C` | Find the object you asked about                                             |
+| `X` `Y` | A sentence about the scene                                                  |
+| `U` `F` | Read the text in front                                                      |
+| `H` `R` | Faces and expressions                                                       |
+| `Z` `T` | Speak a question, or send it; the terminal answers your standing question   |
+| `J` `N` | Start the app, or pause it; held says the mode, running and fault           |
+| `L` `V` | Pause or continue the sentence, or describe now; held ends it or repeats it |
+| `O` `G` | Speak into the microphone, or send what you said — on the page              |
+
+A mode button says the mode name and looks at once.
 
 **/Live** and **/modes** draw their mode picker in these same positions — the gear's four
 directions, the four buttons of its top surface, the two on the front — all ten, so the
@@ -915,7 +922,7 @@ Root (workspace):
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | `pnpm dev`                                                               | watch mode for every package (turbo `--parallel`)                        |
 | `pnpm build`                                                             | compile core, history, settings, CLI, then `next build`                  |
-| `pnpm typecheck`                                                         | all packages, including tests and `next-env.d.ts`                        |
+| `pnpm typecheck`                                                         | all packages, including tests                                            |
 | `pnpm test`                                                              | vitest across the six packages                                           |
 | `pnpm lint` / `pnpm lint:fix`                                            | ESLint (flat config at the repo root) over the whole workspace           |
 | `pnpm format` / `pnpm format:check`                                      | Prettier write / check                                                   |
@@ -967,7 +974,7 @@ work is limited to the two small interfaces plus UI.
 | Web page shows "waiting for the first frame" forever       | check the Environment panel (auto-runs a health check) or `curl localhost:3000/api/state`; run `pnpm check`                                                                             |
 | Web captions appear but the browser is silent              | click **Voice on** — browsers block `speechSynthesis` until a user gesture                                                                                                              |
 | It speaks the wrong language, or stays silent              | no voice installed for that language: `privatic --language list` (web: the select's note), then `docs/SPEECH-LANGUAGES.md`                                                              |
-| Arabic comes out with few or no vowel marks                | `pnpm check` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-engine llm`                                                     |
+| Arabic comes out with few or no vowel marks                | `pnpm check` shows the voweller; install it with `pnpm --filter @web3web4/privatic-core add ichkil`, or use `--tashkeel-selection llm:llm`                                              |
 | An Arabic sentence loses a phrase                          | the model mixed two scripts in one sentence and the engine repaired it — `docs/SPEECH-LANGUAGES.md` §8                                                                                  |
 | Camera still held after `Ctrl-C` on `pnpm web`             | the server releases it via SIGTERM; check with `ps -eo pid,command \| grep ffmpeg` and kill the PID                                                                                     |
 | The next run hangs silently                                | an orphaned `ffmpeg` holds the camera: `ps -eo pid,etime,command \| grep ffmpeg` and kill the PID                                                                                       |

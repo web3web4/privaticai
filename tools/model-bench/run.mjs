@@ -6,7 +6,9 @@
  *
  * Writes `<job>.json` to --out (default: a folder under the system's temporary
  * one). Needs `pnpm build` and Ollama. `speech` needs macOS, which synthesizes
- * the audio; `tashkeel` downloads a public test set on first use.
+ * the audio; `tashkeel` downloads a public test set on first use. Its `--models`
+ * takes text model names and the engines `ichkil`, `catt`, `kuwain` and
+ * `consensus`, and reports how far the local ones agree with each other.
  */
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -16,14 +18,16 @@ import { parseArgs, promisify } from 'node:util';
 import {
   addTashkeel,
   checkTranslation,
-  closeTashkeelEngine,
+  closeTashkeelEngines,
   DemoSource,
+  isTashkeelEngine,
+  localVoweller,
   OllamaTranscriber,
   OllamaVision,
   resolvePrompt,
   systemPrompt,
   translateSystem,
-  warmTashkeelEngine,
+  vowellersFor,
 } from '../../packages/core/dist/index.js';
 import { chrF, wordErrors } from '../conference-eval/score.mjs';
 import { SENTENCES, VOICES } from './sentences.mjs';
@@ -248,17 +252,84 @@ async function tashkeelSet() {
     .slice(0, TASHKEEL_LINES);
 }
 
-/** Diacritic error rate: letters whose marks differ from the test set's. */
+const words = (text) => text.split(/\s+/u).filter(Boolean);
+const percent = (part, whole) =>
+  whole ? Math.round((1000 * part) / whole) / 10 : 0;
+
+/**
+ * How often each pair of local engines put the same marks on a letter, over the
+ * sentences both of them vowelled, and the words where they did not. Agreement
+ * is not correctness: the error rate against the test set is what says that.
+ */
+function agreement(inputs, answers) {
+  const names = Object.keys(answers);
+  const matrix = {};
+  for (const first of names) {
+    for (const second of names) {
+      if (first >= second) continue;
+      let same = 0;
+      let total = 0;
+      for (const [i, input] of inputs.entries()) {
+        const a = answers[first][i];
+        const b = answers[second][i];
+        if (a === input || b === input) continue;
+        const other = letters(b);
+        for (const [j, letter] of letters(a).entries()) {
+          total += 1;
+          if (other[j]?.marks === letter.marks) same += 1;
+        }
+      }
+      matrix[`${first}+${second}`] = {
+        agreePercent: percent(same, total),
+        letters: total,
+      };
+    }
+  }
+  const disagreements = [];
+  for (const [i, input] of inputs.entries()) {
+    const answered = names.filter((name) => answers[name][i] !== input);
+    if (answered.length < 2) continue;
+    for (const [j] of words(input).entries()) {
+      const readings = Object.fromEntries(
+        answered.map((name) => [name, words(answers[name][i])[j]]),
+      );
+      const distinct = new Set(
+        Object.values(readings).map((word) => JSON.stringify(letters(word))),
+      );
+      if (distinct.size > 1) disagreements.push(readings);
+    }
+  }
+  return { matrix, disagreements };
+}
+
+/**
+ * Diacritic error rate (letters whose marks differ from the test set's), what
+ * the pass left alone, and latency, for each engine or text model on its own.
+ */
 async function tashkeel(models) {
   const lines = await tashkeelSet();
+  const inputs = lines.map(bare);
   const results = {};
+  const localAnswers = {};
   for (const model of models) {
-    const local = model === 'ichkil';
-    // Without a warm local engine the pass has no fallback, so a model is
-    // scored on its own.
-    await closeTashkeelEngine();
-    if (local && !(await warmTashkeelEngine())) {
-      results[model] = { failed: 'the ichkil package is not installed' };
+    const engine =
+      model === 'consensus' || (isTashkeelEngine(model) && model !== 'llm')
+        ? model
+        : 'llm';
+    const local = engine !== 'llm';
+    const selection =
+      engine === 'consensus'
+        ? { engines: ['ichkil', 'catt', 'kuwain'], preferred: 'ichkil' }
+        : { engines: [engine], preferred: engine };
+    // Only the engine under test is loaded, so it is scored on its own.
+    await closeTashkeelEngines();
+    const needed = vowellersFor(selection);
+    const load = await timed(() =>
+      Promise.all(needed.map((name) => localVoweller(name).warm())),
+    );
+    if (local && !load.value.some(Boolean)) {
+      results[model] = { failed: `no engine of ${model} is installed` };
+      console.log(model, JSON.stringify(results[model]));
       continue;
     }
     const text = client(local ? 'none' : model);
@@ -273,32 +344,52 @@ async function tashkeel(models) {
     }
     const memory = local ? null : await loadedBytes(model);
     let wrong = 0;
+    let changed = 0;
     let total = 0;
-    let kept = 0;
+    let bareWords = 0;
+    let allWords = 0;
+    let plain = 0;
     const seconds = [];
-    for (const line of lines) {
-      const input = bare(line);
+    const given = [];
+    for (const [i, line] of lines.entries()) {
+      const input = inputs[i];
       const answer = await timed(() =>
-        addTashkeel(input, text, model, TIMEOUT_MS, local ? 'ichkil' : 'llm'),
+        addTashkeel(input, text, model, TIMEOUT_MS, selection),
       );
+      given.push(answer.value);
       seconds.push(answer.seconds);
-      if (answer.value === input) kept += 1;
+      if (answer.value === input) plain += 1;
+      for (const word of words(answer.value)) {
+        allWords += 1;
+        if (!MARK.test(word)) bareWords += 1;
+      }
       const want = letters(line);
       const got = letters(answer.value);
       total += want.length;
-      wrong += want.filter((w, i) => got[i]?.marks !== w.marks).length;
+      wrong += want.filter((w, j) => got[j]?.marks !== w.marks).length;
+      changed += want.filter((w, j) => got[j]?.letter !== w.letter).length;
     }
+    if (local && engine !== 'consensus') localAnswers[model] = given;
     results[model] = {
-      diacriticErrorPercent: Math.round((1000 * wrong) / total) / 10,
-      sentencesLeftPlain: kept,
+      diacriticErrorPercent: percent(wrong, total),
+      lettersChanged: changed,
+      bareWordPercent: percent(bareWords, allWords),
+      sentencesLeftPlain: plain,
       sentences: lines.length,
+      ...(needed.length ? { loadSeconds: load.seconds } : {}),
+      firstSentenceSeconds: seconds[0],
       secondsPerSentence: median(seconds),
       memoryBytes: memory,
     };
     console.log(model, JSON.stringify(results[model]));
     if (!local) await unload(model);
   }
-  await closeTashkeelEngine();
+  await closeTashkeelEngines();
+  if (Object.keys(localAnswers).length > 1) {
+    const compared = agreement(inputs, localAnswers);
+    results.agreement = compared;
+    console.log('agreement', JSON.stringify(compared.matrix));
+  }
   return results;
 }
 

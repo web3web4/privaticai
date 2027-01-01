@@ -20,6 +20,7 @@ const BROWSER = {
   quit: false,
   speechPause: true,
   mic: true,
+  spokenQuestion: true,
 } as const;
 const TERMINAL = {
   release: false,
@@ -27,6 +28,7 @@ const TERMINAL = {
   quit: true,
   speechPause: true,
   mic: false,
+  spokenQuestion: false,
 } as const;
 
 type Controller = ReturnType<typeof createRemoteController>;
@@ -63,13 +65,13 @@ function outcome(result: RemoteResult): RemoteCommand | string {
 describe('every button of the shipped keyboard map', () => {
   it('answers in either order, because the firmware decides which letter a press sends', () => {
     const expected: Record<string, RemoteCommand> = {
-      KeyW: { action: 'mode', mode: 'find' },
+      KeyW: { action: 'mode', mode: 'hazard' },
       KeyA: { action: 'mode', mode: 'person' },
-      KeyD: { action: 'mode', mode: 'social' },
+      KeyD: { action: 'mode', mode: 'find' },
       KeyX: { action: 'mode', mode: 'guide' },
       KeyU: { action: 'mode', mode: 'read' },
-      KeyH: { action: 'mode', mode: 'hazard' },
-      KeyZ: { action: 'mode', mode: 'ask' },
+      KeyH: { action: 'mode', mode: 'social' },
+      KeyZ: { action: 'listen-question' },
     };
     for (const [first, second] of KEYS.pairs) {
       const want = expected[first];
@@ -198,6 +200,22 @@ describe('the two buttons whose meaning follows the app', () => {
     });
   });
 
+  it('says the status when top D is held, and asks by typing in a terminal', () => {
+    const controller = createRemoteController({
+      profile: KEYS,
+      capabilities: TERMINAL,
+    });
+    controller.setState({ speech: 'idle', running: true });
+    controller.feed({ code: 'KeyJ', kind: 'press', at: 0 });
+    expect(
+      outcome(controller.feed({ code: 'KeyN', kind: 'press', at: 1_000 })),
+    ).toEqual({ action: 'status' });
+    expect(outcome(press(controller, 5_000, ['KeyZ', 'KeyT'], false))).toEqual({
+      action: 'mode',
+      mode: 'ask',
+    });
+  });
+
   it('gives a terminal the same answers as a page, with no release to help', () => {
     // A terminal never sees a letter let go, so a held press would be out of reach —
     // except that a paired button measures its own hold between its two letters.
@@ -208,7 +226,7 @@ describe('the two buttons whose meaning follows the app', () => {
     controller.setState({ speech: 'idle', running: true });
     expect(outcome(press(controller, 0, ['KeyE', 'KeyW'], false))).toEqual({
       action: 'mode',
-      mode: 'find',
+      mode: 'hazard',
     });
     expect(outcome(press(controller, 5_000, ['KeyN', 'KeyJ'], false))).toEqual({
       action: 'pause',

@@ -12,7 +12,15 @@
  */
 
 /* ----- contract ---------------------------------------------------------- */
-export { isAnalysisOutcome } from './types.js';
+export {
+  isAnalysisOutcome,
+  isTashkeelEngine,
+  isTashkeelSelection,
+  parseTashkeelSelection,
+  formatTashkeelSelection,
+  TASHKEEL_ENGINES,
+  vowellersFor,
+} from './types.js';
 export type {
   Frame,
   FrameSource,
@@ -25,7 +33,10 @@ export type {
   SpokenLanguage,
   SpeechLanguage,
   LanguageOption,
+  TashkeelSelection,
   TashkeelEngine,
+  TashkeelEngineStatus,
+  LocalVowellerName,
   ModelInfo,
   LoadedModel,
   PullProgress,
@@ -185,19 +196,22 @@ export {
 } from './vision/ollama.js';
 export {
   addTashkeel,
-  isTashkeelEngine,
   needsTashkeel,
-  TASHKEEL_ENGINES,
-  TASHKEEL_ENGINE,
+  TASHKEEL_SELECTION,
   TASHKEEL_MODEL,
   TASHKEEL_TIMEOUT_MS,
 } from './vision/tashkeel.js';
 export {
-  closeTashkeelEngine,
-  localTashkeelStatus,
-  warmTashkeelEngine,
-  type LocalTashkeelStatus,
-} from './vision/ichkilTashkeel.js';
+  closeTashkeelEngines,
+  localVoweller,
+  selectTashkeelEngine,
+  tashkeelStatuses,
+  type LocalVoweller,
+} from './vision/tashkeelEngines.js';
+export {
+  consensusVowelled,
+  type ConsensusReport,
+} from './vision/tashkeelConsensus.js';
 
 /* ----- capture ----------------------------------------------------------- */
 export { DemoSource, type DemoOptions } from './sources/demoSource.js';

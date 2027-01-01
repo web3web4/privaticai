@@ -77,6 +77,8 @@ export interface ModelSlot {
   follow?: string;
   /** The empty choice is a model this app runs, so it is listed with them. */
   followLocal?: boolean;
+  /** Fixed choices, instead of the models offered for this job. */
+  options?: readonly { value: string; label: string; disabled?: boolean }[];
   onChange: (model: string) => void;
 }
 
@@ -216,55 +218,70 @@ export function ModelSection({
               </label>
               <select
                 id={slot.id}
-                value={current?.name ?? value}
+                value={slot.options ? value : (current?.name ?? value)}
                 disabled={!hud.connected}
                 onChange={(event) => slot.onChange(event.target.value)}
               >
-                {!slot.followLocal && follow}
-                {value !== '' && !current && (
-                  <option value={value}>
-                    {value}
-                    {listed ? unusable(value) : ''}
-                  </option>
-                )}
-                {RUNNERS.map((runner) => {
-                  const own = (row: ModelRow) =>
-                    Boolean(row.local) === runner.local;
-                  const ready = offered.filter(own);
-                  const absent = sources.loading
-                    ? []
-                    : missing
-                        .filter(own)
-                        .filter((row) => !sameModel(row.name, value));
-                  const first = runner.local && slot.followLocal;
-                  if (!first && ready.length + absent.length === 0) return null;
-                  return (
-                    <optgroup
-                      key={runner.title}
-                      label={runner.title}
+                {slot.options &&
+                  slot.options.map((option) => (
+                    <option
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
                     >
-                      {first && follow}
-                      {ready.map((row) => (
-                        <option
-                          key={row.name}
-                          value={row.name}
+                      {option.label}
+                    </option>
+                  ))}
+                {!slot.options && (
+                  <>
+                    {!slot.followLocal && follow}
+                    {value !== '' && !current && (
+                      <option value={value}>
+                        {value}
+                        {listed ? unusable(value) : ''}
+                      </option>
+                    )}
+                    {RUNNERS.map((runner) => {
+                      const own = (row: ModelRow) =>
+                        Boolean(row.local) === runner.local;
+                      const ready = offered.filter(own);
+                      const absent = sources.loading
+                        ? []
+                        : missing
+                            .filter(own)
+                            .filter((row) => !sameModel(row.name, value));
+                      const first = runner.local && slot.followLocal;
+                      if (!first && ready.length + absent.length === 0)
+                        return null;
+                      return (
+                        <optgroup
+                          key={runner.title}
+                          label={runner.title}
                         >
-                          {optionText(row.name, row.facts)}
-                        </option>
-                      ))}
-                      {absent.map((row) => (
-                        <option
-                          key={row.name}
-                          value={row.name}
-                          disabled
-                        >
-                          {row.name}
-                          {unusable(row.name)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
+                          {first && follow}
+                          {ready.map((row) => (
+                            <option
+                              key={row.name}
+                              value={row.name}
+                            >
+                              {optionText(row.name, row.facts)}
+                            </option>
+                          ))}
+                          {absent.map((row) => (
+                            <option
+                              key={row.name}
+                              value={row.name}
+                              disabled
+                            >
+                              {row.name}
+                              {unusable(row.name)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </>
+                )}
               </select>
             </div>
           );

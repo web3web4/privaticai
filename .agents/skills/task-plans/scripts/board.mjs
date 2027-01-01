@@ -174,6 +174,11 @@ function routes(list, { wip }) {
 
 // Routes that read or write one repository; the rest answer about all of them.
 const ACROSS = new Set(["GET /api/repos", "GET /api/overview"]);
+// The endpoints whose answer the page feeds to `noteToken`. Every one of them must carry the verdict
+// for the request's token, or the page would flip its own token state back and forth between the
+// answers it reads. It tells the page whether its token was accepted, so a URL left over from an
+// earlier board never shows write buttons that the next POST is about to refuse.
+const REPORTS_TOKEN = new Set(["GET /api/board", "GET /api/repos", "GET /api/overview"]);
 
 /** A hash of the rule files, so two copies of the skill compare equal only when their rules do. */
 function libHash(dir) {
@@ -253,7 +258,8 @@ function send(res, status, payload, type = "application/json") {
 /**
  * The request handler. Only the machine may talk to it, and only a request carrying the token
  * may write: the token sits in the URL fragment, which another site cannot read, so a cross-site
- * request cannot forge the header. Reading needs no token, which makes the bare URL read-only.
+ * request cannot forge the header. Reading needs no token, which makes the bare URL read-only, and
+ * the token changes at every start, so a tab left open from an earlier board is read-only too.
  * The page names a repository by id only; a path from a request never chooses which tree is read.
  */
 export function createApp(roots, { token, wip = null, name = null } = {}) {
@@ -275,8 +281,17 @@ export function createApp(roots, { token, wip = null, name = null } = {}) {
     const key = `${req.method} ${url.pathname}`;
     const handler = table[key];
     if (!handler) return send(res, 404, { error: "Unknown endpoint." });
-    if (req.method === "POST" && (!token || req.headers["x-token"] !== token)) {
-      return send(res, 403, { error: "Read-only: this URL has no token. Open the URL the terminal printed." });
+    // The token is fresh every start, so "no token in this URL" and "a token from an earlier board"
+    // are different faults, and each says so.
+    const tokenOk = Boolean(token) && req.headers["x-token"] === token;
+    if (req.method === "POST" && !tokenOk) {
+      const header = req.headers["x-token"];
+      const error = !token
+        ? "Read-only: this board was started without a token."
+        : header === undefined || header === ""
+          ? "Read-only: this URL has no token. Open the URL the terminal printed."
+          : "Read-only: this URL's token is not the one this board printed. Open the URL the terminal printed.";
+      return send(res, 403, { error });
     }
     try {
       const input = req.method === "POST" ? await readBody(req) : url.searchParams;
@@ -287,7 +302,7 @@ export function createApp(roots, { token, wip = null, name = null } = {}) {
         const { writable, reason } = skillOf(repo.dir);
         if (!writable) throw new HttpError(403, `${repo.id} is read-only: ${reason}.`);
       }
-      return send(res, 200, handler(input, repo) ?? {});
+      return send(res, 200, { ...(handler(input, repo) ?? {}), ...(REPORTS_TOKEN.has(key) ? { tokenOk } : {}) });
     } catch (error) {
       if (error instanceof HttpError) return send(res, error.status, { error: error.message });
       const code = exitCodeOf(error);

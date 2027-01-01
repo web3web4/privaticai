@@ -71,7 +71,7 @@ a model the app runs, serve it as above and pass `--ollama http://127.0.0.1:8790
 ```sh
 node tools/model-bench/run.mjs speech --models gemma4:e4b,gemma4:12b
 node tools/model-bench/run.mjs translate --models gemma4:e4b
-node tools/model-bench/run.mjs tashkeel --models ichkil,gemma4:e4b
+node tools/model-bench/run.mjs tashkeel --models ichkil,catt,kuwain,consensus,gemma4:e4b
 node tools/model-bench/run.mjs vision --models qwen3-vl:2b-instruct
 ```
 

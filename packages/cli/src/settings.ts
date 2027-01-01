@@ -21,7 +21,8 @@ import {
 import {
   isAssistMode,
   isSpokenLanguage,
-  isTashkeelEngine,
+  parseTashkeelSelection,
+  formatTashkeelSelection,
 } from '@web3web4/privatic-core';
 import { HISTORY_LIMIT_MAX } from '@web3web4/privatic-settings/limits';
 import { finishConfig, SOURCES, type Config } from './config.js';
@@ -182,14 +183,15 @@ const STORED_MAP: StoredMapping[] = [
     },
   },
   {
-    key: 'tashkeelEngine',
-    field: 'tashkeelEngine',
+    key: 'tashkeelSelection',
+    field: 'tashkeelSelection',
     apply: (cfg, value, fromEnv) => {
-      if (!isTashkeelEngine(value)) return DROP;
-      cfg.tashkeelEngine = value;
-      return value === fromEnv.tashkeelEngine
+      const selection = parseTashkeelSelection(value);
+      if (!selection) return DROP;
+      cfg.tashkeelSelection = selection;
+      return value === formatTashkeelSelection(fromEnv.tashkeelSelection)
         ? SAME
-        : `tashkeel engine ${value}`;
+        : `tashkeel selection ${value}`;
     },
   },
   {

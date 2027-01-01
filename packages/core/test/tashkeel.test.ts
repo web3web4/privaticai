@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  addTashkeel,
+  addTashkeel as runTashkeel,
   needsTashkeel,
   TASHKEEL_TIMEOUT_MS,
   vowelWords,
@@ -31,6 +31,13 @@ function stubVision(answer: (prompt: string) => string | Promise<string>): {
 
 const PLAIN = 'على المكتب كوب أحمر';
 const VOWELED = 'عَلَى الْمَكْتَبِ كُوبٌ أَحْمَرُ';
+
+function addTashkeel(caption: string, vision: OllamaVision, model: string) {
+  return runTashkeel(caption, vision, model, undefined, {
+    engines: ['llm'],
+    preferred: 'llm',
+  });
+}
 
 describe('vowelWords', () => {
   it('keeps the voweled word when its letters are the same', () => {
@@ -150,7 +157,9 @@ describe('addTashkeel', () => {
     const half = 'الشخصُ فِي المَقْدِمَة';
     const full = 'الشَّخْصُ فِي المَقْدِّمَةِ';
     const { vision, prompts } = stubVision(() => full);
-    expect(await addTashkeel(half, vision, 'text-model')).toBe(full);
+    expect(
+      (await addTashkeel(half, vision, 'text-model')).normalize('NFD'),
+    ).toBe(full.normalize('NFD'));
     expect(prompts).toEqual([half]);
   });
 
@@ -159,9 +168,9 @@ describe('addTashkeel', () => {
     // word loses, while the words it only voweled are taken.
     const half = 'الشخصُ فِي المَقْدِمَة';
     const { vision } = stubVision(() => 'الشَّخْصُ فِي المَقَادِيمِ');
-    expect(await addTashkeel(half, vision, 'text-model')).toBe(
-      'الشَّخْصُ فِي المَقْدِمَة',
-    );
+    expect(
+      (await addTashkeel(half, vision, 'text-model')).normalize('NFD'),
+    ).toBe('الشَّخْصُ فِي المَقْدِمَة'.normalize('NFD'));
   });
 
   it('keeps a half-voweled caption when the answer strips its marks', async () => {
@@ -215,6 +224,17 @@ describe('addTashkeel', () => {
   it('drops a tatweel the model inserted', async () => {
     const { vision } = stubVision(() => 'عَلَى الْمَكْــتَبِ كُوبٌ أَحْمَرُ');
     expect(await addTashkeel(PLAIN, vision, 'text-model')).toBe(VOWELED);
+  });
+
+  it('keeps the caption spacing, digits and existing marks', async () => {
+    const { vision } = stubVision(() => 'عَلَى الْمَكْتَبِ: ٣ كُوبٌ');
+    expect(await addTashkeel('على  المكتب: 3 كوب', vision, 'text-model')).toBe(
+      'عَلَى  الْمَكْتَبِ: 3 كُوبٌ',
+    );
+    const conflicting = stubVision(() => 'كُتِبَ الْوَلَدُ').vision;
+    expect(await addTashkeel('كَتب الولد', conflicting, 'text-model')).toBe(
+      'كَتِبَ الْوَلَدُ',
+    );
   });
 });
 

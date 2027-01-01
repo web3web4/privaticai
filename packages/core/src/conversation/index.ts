@@ -19,7 +19,7 @@ import type {
   HeardTurn,
   SpokenLanguage,
   StepTiming,
-  TashkeelEngine,
+  TashkeelSelection,
 } from '../types.js';
 import { stepMeter } from '../timing.js';
 import type { OllamaTextClient } from '../vision/ollama.js';
@@ -79,8 +79,8 @@ export interface ConversationSettings {
   languageModel?: string;
   /** Model that adds the Arabic vowel marks to an Arabic answer. */
   tashkeelModel: string;
-  /** Which vowel engine is tried first for an Arabic answer. */
-  tashkeelEngine: TashkeelEngine;
+  /** Selected vowel engines and preferred engine for an Arabic answer. */
+  tashkeelSelection: TashkeelSelection;
   /**
    * Rules for the answer, in place of the built-in ones. A conference session uses
    * the same text, so one field covers both surfaces and one edit box on the

@@ -124,6 +124,9 @@ const CONTROL_TAG_NAMES: readonly string[] = [
 
 /** The code a key event carries, in the spelling a button map uses. */
 export function keyCode(event: KeyboardLike): string {
+  // A map names a letter by what is typed, as a terminal reads it. `event.code`
+  // names the key's position, so a German layout would swap `y` and `z`.
+  if (/^[a-z]$/i.test(event.key)) return `Key${event.key.toUpperCase()}`;
   const code = event.code.trim();
   if (code && code !== 'Unidentified') {
     const arrow = ARROW_CODE_BY_KEY[event.key];

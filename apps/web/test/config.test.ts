@@ -153,6 +153,23 @@ describe('readSettings: strings', () => {
     ).toBe('qwen3-vl:4b');
   });
 
+  it('reads and validates the selected vowel engines', () => {
+    expect(readSettings({}).tashkeelSelection).toEqual({
+      engines: ['ichkil'],
+      preferred: 'ichkil',
+    });
+    expect(
+      readSettings({ PRIVATIC_TASHKEEL_SELECTION: 'CATT,LLM:LLM' })
+        .tashkeelSelection,
+    ).toEqual({
+      engines: ['catt', 'llm'],
+      preferred: 'llm',
+    });
+    expect(() =>
+      readSettings({ PRIVATIC_TASHKEEL_SELECTION: 'catt:llm' }),
+    ).toThrow(/PRIVATIC_TASHKEEL_SELECTION/);
+  });
+
   it('reads only the names it documents', () => {
     // Anything else in the environment — a near-miss spelling, or configuration
     // belonging to another tool — must leave the settings untouched.

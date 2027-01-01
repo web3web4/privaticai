@@ -1,0 +1,8 @@
+onnxruntime==1.24.1
+numpy==2.4.1
+transformers==5.14.1
+torch==2.16.0
+huggingface-hub==1.33.0
+fastapi==0.128.0
+uvicorn==0.40.0
+certifi==2026.11.20

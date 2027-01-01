@@ -79,9 +79,12 @@ changing the thing.
   `hazard`, and a word still needs marks. So an English HUD, or a hazard alert,
   correctly shows unvoweled Arabic-looking text: checking the pass means setting
   the language to العربية first. Latency is the signal for which engine answered:
-  the local `ichkil` engine costs 3–5 ms, so a voweled caption that took a few
-  hundred ms was already marked; the `llm` engine costs about +1.2 s, and a
-  caption that comes back in a few hundred ms skipped or failed the pass.
+  the local `ichkil` engine costs 3–5 ms. CATT and Kuwain run in separate Python
+  sidecars in `~/.privatic/tashkeel-venv`; install them with
+  `pnpm tashkeel:setup`. The app runs the copy of `server.py` in that venv, so
+  after editing `tools/tashkeel-server/server.py` run the setup again, or copy
+  the file into `<venv>/tashkeel/`. A leftover sidecar shows up as
+  `server.py serve` in `ps`.
 
 ## CLI behaviour worth not breaking
 

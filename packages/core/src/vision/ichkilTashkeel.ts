@@ -10,43 +10,28 @@
  * It is also not part of the install. The core ships with one runtime
  * dependency so a phone port has almost nothing to carry, so the package —
  * and the ~185 MB ONNX Runtime it needs — is something a machine opts into.
- * Everything here therefore assumes the import can fail, and it does: when the
- * package or the model is missing, this module reports "unavailable" and the
- * caller falls back to the text model.
+ * When the package or model is missing, this module reports the failure and
+ * the caller uses the other selected engines, if any.
  *
  * Two rules keep this off the critical path:
  *
  * - The ONNX session is only ever created by {@link warmTashkeelEngine}, away
  *   from any caption. On this machine a warm load is ~50 ms, a first-ever load
- *   is the 22 MB model download. A caption never waits for either; it takes the
- *   text-model fallback while the session is still being built.
+ *   is the 22 MB model download. A caption never waits for either.
  * - Every call races a short ceiling. Inference measures 1–4 ms here, so a
  *   call that takes long enough to hit it is already abnormal, and a caption is
  *   worth more plain than late.
  */
 
 import { createLogger } from '../logger.js';
-import { writeArabic } from './prompts.js';
-import { isFaithful, vowelWords } from './tashkeelGuards.js';
+import { acceptVowelled, markCount } from './tashkeelGuards.js';
+import type { TashkeelEngineStatus } from '../types.js';
+import type { LocalVowellerResult } from './tashkeelEngines.js';
 
 /** Ceiling on one local vowelling call. Inference measures 1–4 ms. */
 const LOCAL_TIMEOUT_MS = 1_500;
 
 const log = createLogger('tashkeel:ichkil');
-
-/** What the module knows about the local engine, for the doctor and the UI. */
-export interface LocalTashkeelStatus {
-  /** The `ichkil` package can be imported. */
-  installed: boolean;
-  /** The ONNX session exists and answers. */
-  ready: boolean;
-  /** Load attempted and failed; `detail` says why. */
-  failed: boolean;
-  /** A load is in flight; `ready` turns true when it finishes. */
-  loading: boolean;
-  /** One line explaining `installed`/`failed`, `''` when both are healthy. */
-  detail: string;
-}
 
 interface IchkilLike {
   diacritize(text: string): Promise<string>;
@@ -62,6 +47,7 @@ let session: IchkilLike | null = null;
 /** Set when a host asks for the local engine; without it nothing is loaded. */
 let enabled = false;
 let pending: Promise<IchkilLike | null> | null = null;
+let generation = 0;
 let failed = '';
 let installedCache: boolean | null = null;
 
@@ -93,19 +79,22 @@ function packageInstalled(): boolean {
   return installedCache;
 }
 
-/** Import of a package the machine may not have. `null` when it is absent. */
+/** Import of a package the machine may not have. */
 async function loadPackage(): Promise<{
   Diacritizer: DiacritizerClass;
-} | null> {
+}> {
+  // A bare specifier on purpose: it must resolve from the host's install,
+  // not from a path core can predict.
+  return (await import('ichkil')) as unknown as {
+    Diacritizer: DiacritizerClass;
+  };
+}
+
+async function releaseSession(active: IchkilLike): Promise<void> {
   try {
-    // A bare specifier on purpose: it must resolve from the host's install,
-    // not from a path core can predict.
-    return (await import('ichkil')) as unknown as {
-      Diacritizer: DiacritizerClass;
-    };
+    await active.release();
   } catch (err) {
-    failed = err instanceof Error ? err.message : String(err);
-    return null;
+    log.debug(`release: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -120,23 +109,29 @@ export function warmTashkeelEngine(): Promise<boolean> {
   enabled = true;
   if (session) return Promise.resolve(true);
   if (pending) return pending.then((s) => s !== null);
+  const loadGeneration = generation;
   pending = (async (): Promise<IchkilLike | null> => {
-    const mod = await loadPackage();
-    if (!mod) {
-      log.debug(`not installed: ${failed}`);
-      return null;
-    }
+    let created: IchkilLike | null = null;
     try {
-      const created = await mod.Diacritizer.create();
+      const mod = await loadPackage();
+      if (loadGeneration !== generation) return null;
+      created = await mod.Diacritizer.create();
       // One vowelled word proves the model, not just the import.
       await created.diacritize('\u0631\u062C\u0644');
+      if (loadGeneration !== generation) {
+        await releaseSession(created);
+        return null;
+      }
       session = created;
       failed = '';
       log.info('local voweller ready');
       return created;
     } catch (err) {
-      failed = err instanceof Error ? err.message : String(err);
-      log.debug(`could not load: ${failed}`);
+      if (created) await releaseSession(created);
+      if (loadGeneration === generation) {
+        failed = err instanceof Error ? err.message : String(err);
+        log.debug(`could not load: ${failed}`);
+      }
       return null;
     }
   })();
@@ -150,7 +145,7 @@ export function warmTashkeelEngine(): Promise<boolean> {
  * one a host cannot guess: an engine that is not installed here at all, and one
  * that is installed and simply has not been needed yet.
  */
-export function localTashkeelStatus(): LocalTashkeelStatus {
+export function localTashkeelStatus(): TashkeelEngineStatus {
   return {
     installed: session !== null || packageInstalled(),
     ready: session !== null,
@@ -167,7 +162,8 @@ function withTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const ceiling = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error('local voweller timed out')),
+      () =>
+        reject(new DOMException('local voweller timed out', 'TimeoutError')),
       timeoutMs,
     );
   });
@@ -175,19 +171,20 @@ function withTimeout(
 }
 
 /**
- * Vowel a caption with the local model, or `null` when it cannot: the session
- * is missing or still loading (the caller falls back), the caption is longer
- * than the model's window, the call failed, or the answer is not the same
- * sentence. Returns the caption's own words with the model's marks, so no
- * punctuation or spacing from the model can leak in.
+ * Vowel a caption with the local model and report this attempt's outcome.
  */
-export async function vowelLocally(caption: string): Promise<string | null> {
+export async function vowelLocally(
+  caption: string,
+): Promise<LocalVowellerResult> {
   const active = session;
   if (!active) {
     // A language chosen at runtime arrives long after start-up: kick the load
     // so the next caption is local. Nothing here waits for the model.
     if (enabled && pending === null && failed === '') void warmTashkeelEngine();
-    return null;
+    const status = localTashkeelStatus();
+    if (!status.installed) return { outcome: 'not-installed' };
+    if (status.failed) return { outcome: 'load-failed' };
+    return { outcome: status.loading ? 'loading' : 'not-ready' };
   }
   // The model truncates past its window rather than failing, and a truncated
   // answer would drop the end of a sentence.
@@ -195,51 +192,50 @@ export async function vowelLocally(caption: string): Promise<string | null> {
     log.debug(
       `skipped: ${String(caption.length)} chars over the ${String(active.maxSeqLen)} window`,
     );
-    return null;
+    return { outcome: 'too-long' };
   }
   let answer: string;
   try {
     answer = await withTimeout(active.diacritize(caption), LOCAL_TIMEOUT_MS);
   } catch (err) {
     log.debug(`skipped: ${err instanceof Error ? err.message : String(err)}`);
-    return null;
+    return {
+      outcome:
+        err instanceof Error && err.name === 'TimeoutError'
+          ? 'timed-out'
+          : 'request-failed',
+    };
   }
-  const voweled = answer.replace(/[\r\n]+/gu, ' ').trim();
-  if (!voweled || !isFaithful(caption, voweled)) {
-    log.debug('answer changed the sentence; kept the original');
-    return null;
-  }
-  // Word by word, so the caption's own spacing and punctuation are what a voice
-  // reads, and a word rewritten by the model keeps its plain form.
-  const marks = vowelWords(caption.trim(), voweled);
-  if (marks.length === 0) return null;
-  return writeArabic(marks.join(' '));
+  const voweled = acceptVowelled(caption.trim(), answer);
+  if (!voweled) log.debug('answer changed the sentence; kept the original');
+  return voweled && markCount(voweled) > markCount(caption)
+    ? { outcome: 'contributed', text: voweled }
+    : { outcome: 'rejected' };
 }
 
 /** Frees the ONNX session so its threads do not hold the process open. */
 export async function closeTashkeelEngine(): Promise<void> {
+  generation++;
+  enabled = false;
   const inFlight = pending;
-  pending = null;
-  if (inFlight) await inFlight.catch(() => undefined);
   const active = session;
+  pending = null;
   session = null;
-  if (!active) return;
-  try {
-    await active.release();
-  } catch (err) {
-    log.debug(`release: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  if (active) await releaseSession(active);
+  if (inFlight) await inFlight;
 }
 
 /** Forgets a failed attempt so the next call tries again. Hosts do not need this. */
 export function resetTashkeelEngine(): void {
   if (session) return;
+  generation++;
   failed = '';
   pending = null;
 }
 
 /** For tests: back to the state a process that never asked for the engine has. */
 export function forgetTashkeelEngine(): void {
+  generation++;
   enabled = false;
   session = null;
   pending = null;

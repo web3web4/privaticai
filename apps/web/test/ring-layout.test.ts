@@ -147,7 +147,7 @@ describe('the letters a button shows', () => {
       {
         code: 'KeyZ',
         codes: ['KeyZ', 'KeyT'],
-        binding: { single: { action: 'mode', mode: 'find' } },
+        binding: { single: { action: 'mode', mode: 'hazard' } },
       },
     ];
     expect(ringLetters(keySending('W'), own)).toBe('Z then T');

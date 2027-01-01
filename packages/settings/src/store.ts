@@ -52,8 +52,8 @@ export interface Settings {
   tashkeel: string;
   /** text model that writes the Arabic with tashkeel */
   tashkeelModel: string;
-  /** engine that adds the Arabic vowel marks: 'ichkil' | 'llm' */
-  tashkeelEngine: string;
+  /** selected engines and preferred engine, as `ichkil,catt:catt` */
+  tashkeelSelection: string;
   /** assist mode key, e.g. 'guide' */
   mode: string;
   /** the question for the ask mode */
@@ -112,7 +112,7 @@ export const SETTINGS_KEYS = [
   'ollamaUrl',
   'tashkeel',
   'tashkeelModel',
-  'tashkeelEngine',
+  'tashkeelSelection',
   'mode',
   'question',
   'language',
@@ -247,12 +247,21 @@ const url: Parser = (raw) => {
   return /^https?:\/\/\S+$/.test(v) ? v : undefined;
 };
 
-const oneOf =
-  (...allowed: string[]): Parser =>
-  (raw) => {
-    const v = raw.trim();
-    return allowed.includes(v) ? v : undefined;
-  };
+const tashkeelSelection: Parser = (raw) => {
+  const parts = raw.trim().toLowerCase().split(':');
+  if (parts.length !== 2) return undefined;
+  const names = (parts[0] ?? '').split(',').map((name) => name.trim());
+  const preferred = (parts[1] ?? '').trim();
+  const valid = ['ichkil', 'catt', 'kuwain', 'llm'];
+  if (
+    !names.length ||
+    names.some((name) => !valid.includes(name)) ||
+    new Set(names).size !== names.length ||
+    !names.includes(preferred)
+  )
+    return undefined;
+  return `${names.join(',')}:${preferred}`;
+};
 
 const tag: Parser = (raw) => {
   const v = raw.trim();
@@ -270,7 +279,7 @@ const settingsSchema: Record<SettingsKey, Parser> = {
   ollamaUrl: url,
   tashkeel: bool,
   tashkeelModel: text(MAX_TOKEN),
-  tashkeelEngine: oneOf('ichkil', 'llm'),
+  tashkeelSelection,
   mode: text(MAX_TOKEN),
   question: text(MAX_QUESTION, { allowEmpty: true }),
   language: tag,

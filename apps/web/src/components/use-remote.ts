@@ -70,7 +70,10 @@ import { speechSupported } from './speech';
  * `quit` is the other way round — a page cannot close its own tab — so a button
  * bound to it is refused here and honoured in the terminal.
  */
-export function webRemoteCapabilities(canListen: boolean): RemoteCapabilities {
+export function webRemoteCapabilities(
+  canListen: boolean,
+  spokenQuestion = false,
+): RemoteCapabilities {
   return {
     release: true,
     mediaKeys: hasMediaSession(),
@@ -78,6 +81,7 @@ export function webRemoteCapabilities(canListen: boolean): RemoteCapabilities {
     // Every browser that speaks at all can hold a sentence and give it back.
     speechPause: speechSupported(),
     mic: canListen,
+    spokenQuestion,
   };
 }
 
@@ -158,6 +162,8 @@ export interface RemoteOptions {
    * a press that says it cannot.
    */
   mic: boolean;
+  /** Whether this page can record a question about the picture right now. */
+  spokenQuestion: boolean;
   /** Carry out one accepted command. */
   run: (command: RemoteRunCommand) => void;
 }
@@ -227,7 +233,7 @@ export function describeMapping(profile: RemoteProfile | null): string[] {
 }
 
 export function useRemote(options: RemoteOptions): RemoteBridge {
-  const { appState, isMuted, mic, run } = options;
+  const { appState, isMuted, mic, spokenQuestion, run } = options;
 
   /**
    * Read after mount, never during render: storage does not exist on the server,
@@ -252,7 +258,10 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
     cueRef.current = createCuePlayer({ isMuted: () => mutedRef.current() });
   }
 
-  const capabilities = useMemo(() => webRemoteCapabilities(mic), [mic]);
+  const capabilities = useMemo(
+    () => webRemoteCapabilities(mic, spokenQuestion),
+    [mic, spokenQuestion],
+  );
   /** Whether the setup on the Ring page is asking for one press right now. */
   const captureHeld = useKeyCaptureHeld();
   /** The media handlers are installed once and must still feed the current controller. */
@@ -474,12 +483,17 @@ export function useRemote(options: RemoteOptions): RemoteBridge {
     };
   }, [disarm]);
 
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   const update = useCallback((patch: Partial<RemoteSettings>): void => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveRemoteSettings(next);
-      return next;
-    });
+    // The store is written outside the state updater: an updater runs during
+    // render, and writing here tells every other reader to update while this
+    // component is rendering.
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    saveRemoteSettings(next);
+    setSettings(next);
   }, []);
 
   const clear = useCallback((): void => {

@@ -25,6 +25,7 @@
     "devices": "pnpm --filter privaticai devices",
     "web": "pnpm --filter @web3web4/privatic-web dev",
     "speech:setup": "python3 -m venv ~/.privatic/speech-venv && ~/.privatic/speech-venv/bin/pip install -r tools/speech-server/requirements.txt && ~/.privatic/speech-venv/bin/python tools/speech-server/server.py download",
+    "tashkeel:setup": "python3 -m venv ~/.privatic/tashkeel-venv && ~/.privatic/tashkeel-venv/bin/pip install -r tools/tashkeel-server/requirements.txt && mkdir -p ~/.privatic/tashkeel-venv/tashkeel && cp tools/tashkeel-server/server.py ~/.privatic/tashkeel-venv/tashkeel/server.py && ~/.privatic/tashkeel-venv/bin/python ~/.privatic/tashkeel-venv/tashkeel/server.py download --engine catt && ~/.privatic/tashkeel-venv/bin/python ~/.privatic/tashkeel-venv/tashkeel/server.py download --engine kuwain",
     "site": "pnpm --filter @web3web4/privatic-site dev",
     "board": "node .agents/skills/task-plans/scripts/board.mjs",
     "clean": "rm -rf .turbo packages/*/.turbo apps/*/.turbo packages/*/dist apps/*/.next apps/*/dist apps/*/out"

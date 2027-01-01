@@ -119,6 +119,8 @@ const ACTIONS: readonly RemoteCommand[] = [
   { action: 'describe' },
   { action: 'repeat-last' },
   { action: 'mute' },
+  { action: 'ask-aloud' },
+  { action: 'status' },
   { action: 'mode-next' },
   { action: 'mode-previous' },
   { action: 'run' },

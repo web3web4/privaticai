@@ -160,7 +160,7 @@ async function translate(model, inputs) {
       transcribeModel: 'fixed',
       translateModel: model,
       tashkeelModel: model,
-      tashkeelEngine: 'ichkil',
+      tashkeelSelection: { engines: ['ichkil'], preferred: 'ichkil' },
       tashkeel: !values['no-tashkeel'],
       glossary: run.glossary,
       translatePrompt,

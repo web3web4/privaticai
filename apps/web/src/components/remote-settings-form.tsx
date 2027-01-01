@@ -18,7 +18,7 @@
  */
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SpokenLanguage } from '@web3web4/privatic-core/types';
 import {
   isRemoteProfileId,
@@ -38,6 +38,7 @@ import {
 } from './remote-settings';
 import { workingMap } from './remote-learn';
 import { RemoteLearnForm } from './remote-learn-form';
+import { browserCanRecord } from './use-talk';
 import {
   describeMapping,
   resolveProfile,
@@ -91,13 +92,18 @@ export function RemoteSettingsForm({
   // text in the box again, so saving the box cannot undo a button already bound.
   useEffect(() => setDraft(settings.map), [settings.map]);
 
-  function update(patch: Partial<RemoteSettings>): void {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveRemoteSettings(next);
-      return next;
-    });
-  }
+  // Stored in a ref too, so an update written before React has rendered the last
+  // one still builds on it: the store is written outside the state updater, which
+  // runs during render, and writing there would tell the page's own remote hook to
+  // update while this component is rendering.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const update = useCallback((patch: Partial<RemoteSettings>): void => {
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    saveRemoteSettings(next);
+    setSettings(next);
+  }, []);
 
   /**
    * The text a named button is added to: the map this browser uses now.
@@ -126,9 +132,10 @@ export function RemoteSettingsForm({
     }
     return [
       ...reasons,
-      ...profileWarnings(profile, webRemoteCapabilities(canListen)).map(
-        (w) => w.message,
-      ),
+      ...profileWarnings(
+        profile,
+        webRemoteCapabilities(canListen, browserCanRecord()),
+      ).map((w) => w.message),
     ];
   }, [canListen, loaded, settings.map, settings.profile]);
 

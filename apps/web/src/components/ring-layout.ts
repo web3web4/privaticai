@@ -80,7 +80,7 @@ export const RING_GROUPS: readonly RingGroup[] = [
     rows: 3,
     keys: [
       {
-        cell: { kind: 'mode', mode: 'find' },
+        cell: { kind: 'mode', mode: 'hazard' },
         column: 2,
         row: 1,
         codes: ['KeyW', 'KeyE'],
@@ -92,7 +92,7 @@ export const RING_GROUPS: readonly RingGroup[] = [
         codes: ['KeyA', 'KeyQ'],
       },
       {
-        cell: { kind: 'mode', mode: 'social' },
+        cell: { kind: 'mode', mode: 'find' },
         column: 3,
         row: 2,
         codes: ['KeyD', 'KeyC'],
@@ -119,7 +119,7 @@ export const RING_GROUPS: readonly RingGroup[] = [
         codes: ['KeyU', 'KeyF'],
       },
       {
-        cell: { kind: 'mode', mode: 'hazard' },
+        cell: { kind: 'mode', mode: 'social' },
         column: 2,
         row: 1,
         codes: ['KeyH', 'KeyR'],
@@ -156,8 +156,11 @@ const CELL_ACTIONS: Record<'run' | 'sentence' | 'mic', readonly string[]> = {
 
 function binds(command: RemoteCommand | undefined, cell: RingCell): boolean {
   if (!command) return false;
-  if (cell.kind === 'mode')
+  if (cell.kind === 'mode') {
+    // The spoken question button is the way into the `ask` mode.
+    if (cell.mode === 'ask' && command.action === 'ask-aloud') return true;
     return command.action === 'mode' && command.mode === cell.mode;
+  }
   return CELL_ACTIONS[cell.kind].includes(command.action);
 }
 

@@ -35,10 +35,31 @@ const SHADDA = /\u0651/u;
 const ALEF = /\u0627|\u0671/u;
 
 /** One Arabic letter together with the marks that follow it. */
-const LETTER_AND_MARKS = /([\u0621-\u064A\u0671])([\u064B-\u0652\u0670]*)/gu;
+const LETTER_AND_MARKS =
+  /([\u0621-\u063F\u0641-\u064A\u0671])([\u064B-\u0652\u0670]*)/gu;
 
 export function markCount(text: string): number {
   return (text.match(TASHKEEL_MARKS_G) ?? []).length;
+}
+
+/**
+ * The marks on each letter of `text`, in order (`''` for a bare letter).
+ * Everything that is not a letter is skipped, so two renderings of the same
+ * words can be compared letter by letter.
+ */
+export function letterMarks(text: string): string[] {
+  return [...text.matchAll(LETTER_AND_MARKS)].map((groups) => groups[2] ?? '');
+}
+
+/** Rewrites each letter and its marks; all other characters stay as they are. */
+export function mapLetters(
+  text: string,
+  map: (letter: string, marks: string) => string,
+): string {
+  return text.replace(
+    LETTER_AND_MARKS,
+    (_match, letter: string, marks: string) => map(letter, marks),
+  );
 }
 
 const ARABIC_INDIGIT = /[٠-٩]/gu;
@@ -112,6 +133,31 @@ export function isFaithful(raw: string, voweled: string): boolean {
     markCount(voweled) > markCount(raw) &&
     !/[[\](){}]/u.test(voweled)
   );
+}
+
+/**
+ * The caption with an engine's marks, or `null` when the answer must not be
+ * used. Every engine's answer goes through here: the caption's own words,
+ * spacing and punctuation are what a voice reads.
+ */
+export function acceptVowelled(caption: string, answer: string): string | null {
+  const voweled = answer.replace(/[\r\n]+/gu, ' ').trim();
+  if (!voweled || !isFaithful(caption, voweled)) return null;
+  const marked = vowelWords(caption, voweled);
+  if (!marked.length) return null;
+  let wordIndex = 0;
+  return caption.replace(/\S+/gu, (word) => {
+    const marks = letterMarks(marked[wordIndex++] ?? '');
+    if (marks.length !== letterMarks(word).length) return word;
+    let letterIndex = 0;
+    return mapLetters(word, (letter, own) => {
+      const proposed = marks[letterIndex++] ?? '';
+      return (
+        letter +
+        ([...own].every((mark) => proposed.includes(mark)) ? proposed : own)
+      );
+    });
+  });
 }
 
 /**

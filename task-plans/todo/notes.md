@@ -254,12 +254,12 @@ its Outcome and its measurements inside.
   the app. Node's global `WebSocket` cannot stand in for the browser here: the dev socket
   rejects the handshake without the page's `Origin`.
 
-- **A `next build` while `next dev` runs makes generated types churn, and it is not a restart
+- **A `next build` while `next dev` runs rewrites the generated types, and it is not a restart
   cause.** `next dev` writes `apps/web/.next/dev/types/{routes,root-params,cache-life}.d.ts` and
-  `validator.ts`; `pnpm build` rewrites `apps/web/next-env.d.ts` from `./.next/types/routes.d.ts`
-  to `./.next/dev/types/routes.d.ts` and back. Both files are tracked, so the tree looks dirty
-  after any build. Do not read that churn as the bundler restarting: `next dev` watches source
-  and config, not its own generated types.
+  `validator.ts`, and `next build` writes the same names under `apps/web/.next/types`; each command
+  also rewrites `apps/web/next-env.d.ts` to import from the directory of whichever ran last. Both
+  are gitignored, so a build no longer dirties the tree. Do not read that rewriting as the bundler
+  restarting: `next dev` watches source and config, not its own generated types.
 
 ## 2026-12-18 — local voice libs worth a look before building another one
 
@@ -357,3 +357,4 @@ null)`, pass the server's `error` through or fall back to "Could not read X (HTT
 - [medium] mlx_audio 0.6.13 Whisper AlignAtt (generate_streaming) emits no partial text: should_emit() compares the most attended frame of the padded 30 s window against accumulated chunk frames, so the two sides are on different scales (measured distances -478 to -3). Any streaming Whisper work needs that fixed upstream first.
 - [low] A language added mid-session shows empty cells on older rows, which the page describes as still working
 - Vowel marks before translation are unmeasured: add .ref.txt files to kept Egyptian audio, then run tools/conference-eval/run.mjs with and without --no-tashkeel and compare scores.
+- `--once` in the CLI never loads the local Arabic voweller, because the engine warms it only in start(); the one caption always takes the text-model fallback

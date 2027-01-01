@@ -69,47 +69,49 @@ together. The small column at the left of a keycap is what the ring prints on th
 a letter on the top surface, a picture on the two front buttons, and nothing on the gear.
 
 ```text
-  GEAR — forward at the top, then left and right, back at the bottom
+  GEAR — about moving: forward at the top, then left and right, back at the bottom
 
         ┌───────────────┐
         │   W        E  │
         └───────────────┘
-               find
+             hazard
   ┌───────────────┐ ┌───────────────┐
   │   A        Q  │ │   D        C  │
   └───────────────┘ └───────────────┘
-       person            social
+       person             find
         ┌───────────────┐
         │   X        Y  │
         └───────────────┘
               guide
 
 
-  TOP SURFACE — four buttons, two by two
+  TOP SURFACE — about information: four buttons, two by two
 
   ┌───────────────┐ ┌───────────────┐
   │ A U        F  │ │ B H        R  │
   └───────────────┘ └───────────────┘
-        read              hazard
+        read              people
   ┌───────────────┐ ┌───────────────┐
   │ C Z        T  │ │ D J        N  │
   └───────────────┘ └───────────────┘
-         ask          start / pause
+     ask a question   start / pause, held: status
 
 
-  FRONT — two buttons, one above the other
+  FRONT — about the voice: two buttons, one above the other
 
   ┌───────────────┐
-  │   O        G  │  the empty circle is the microphone: press it to speak a
-  ├───────────────┤  sentence, press it again to send what you said. The return
-  │   L        V  │  arrow is the sentence: pause or continue, and held it ends
-  └───────────────┘  the sentence and says the last one again
+  │   O        G  │  the empty circle is the conversation microphone: press it to
+  ├───────────────┤  speak a sentence, press it again to send what you said. The
+  │   L        V  │  return arrow is the sentence: pause or continue, or describe
+  └───────────────┘  now when quiet. Held, it ends the sentence, or says the last
+                     one again when quiet
 ```
 
-The gear and the first three buttons of the top surface are the seven modes: one press
-selects the mode, and the next analysis answers in it. `J` `N` and `L` `V` follow what the
-app is doing, so what they mean depends on the moment, and so does `O` `G`: its meaning is
-whether a sentence is being recorded.
+The gear and the top-surface `A`, `B` and `C` are the seven modes. A press says the mode
+name and looks at once, also while the app is paused, so the wearer hears which button they
+found and gets an answer without a second press. **Hazards** is on gear forward because it
+is the direction of walking. `J` `N`, `L` `V`, `Z` `T` and `O` `G` follow what the app is
+doing, so what they mean depends on the moment.
 
 **Those ten are everything this app can use.** The gear can also be pressed, and the side
 `M` button can be held, and in keyboard mode neither sends a letter: neither appears in a
@@ -121,18 +123,24 @@ whichever letter arrives first. Hold the press for about half a second to get th
 action instead of the short one. The bold words are the labels the app shows on **/modes**
 and **/Live**; the diagrams use the shorter mode names, which are also what `--mode` takes.
 
-| Press   | On the ring         | Short press                                   | Held                                       |
-| ------- | ------------------- | --------------------------------------------- | ------------------------------------------ |
-| `W` `E` | gear, forward       | **Find door** — where is the doorway          | —                                          |
-| `A` `Q` | gear, left          | **Find person** — describe the person         | —                                          |
-| `D` `C` | gear, right         | **Read people** — faces and expressions       | —                                          |
-| `X` `Y` | gear, back          | **Describe scene** — a general sentence       | —                                          |
-| `U` `F` | top surface, `A`    | **Read text** — the text in front             | —                                          |
-| `H` `R` | top surface, `B`    | **Hazards** — what to watch out for           | —                                          |
-| `Z` `T` | top surface, `C`    | **Answer a question** — the standing question | —                                          |
-| `J` `N` | top surface, `D`    | Start the app, or pause it                    | —                                          |
-| `L` `V` | front, return arrow | Pause the sentence, or start it again         | End the sentence, then repeat the last one |
-| `O` `G` | front, empty circle | **Speak** — start recording, or send it       | —                                          |
+| Press   | On the ring         | Short press                                     | Held                                    |
+| ------- | ------------------- | ----------------------------------------------- | --------------------------------------- |
+| `W` `E` | gear, forward       | **Hazards** — what to watch out for             | —                                       |
+| `A` `Q` | gear, left          | **Find person** — describe the person           | —                                       |
+| `D` `C` | gear, right         | **Find door** — where is the doorway            | —                                       |
+| `X` `Y` | gear, back          | **Describe scene** — a general sentence         | —                                       |
+| `U` `F` | top surface, `A`    | **Read text** — the text in front               | —                                       |
+| `H` `R` | top surface, `B`    | **Read people** — faces and expressions         | —                                       |
+| `Z` `T` | top surface, `C`    | **Answer a question** — speak it, or send it    | —                                       |
+| `J` `N` | top surface, `D`    | Start the app, or pause it                      | Say the status: mode, running and fault |
+| `L` `V` | front, return arrow | Pause or continue the sentence; quiet: describe | End the sentence; quiet: repeat it      |
+| `O` `G` | front, empty circle | **Speak** — start recording, or send it         | —                                       |
+
+`Z` `T` records a question on the page: press, speak, and press again or stop talking. The
+app says the question back, keeps it as the standing question of **Answer a question**, and
+answers it. When no question is heard, the app says so and asks nothing. A terminal has no
+microphone, and neither does a page that may not record: there the press selects **Answer a
+question** with the question already set.
 
 `O` `G` opens the microphone on the page, where the two-language conversation lives
 ([README section 3](../README.md#a-conversation-in-two-languages)): the first press starts a recording, the
@@ -141,33 +149,38 @@ language. The button is the same in the terminal and is refused there with a rea
 because a recording needs a browser: the terminal prints why at startup, and a press
 answers with the refusal rather than silence.
 
-### Three buttons that follow what the app is doing
+The status is the mode, whether the app is running, and what stands between the wearer and
+an answer: the page is not reachable, or the model is not answering.
 
-`L` `V` and `J` `N` do not name one action; their meaning depends on the moment.
+### Buttons that follow what the app is doing
 
-| Right now            | `L` `V` short   | `L` `V` held | `J` `N` |
-| -------------------- | --------------- | ------------ | ------- |
-| A sentence is spoken | Pause it        | End it       | Pause   |
-| A sentence is paused | Continue it     | End it       | Start   |
-| Nothing is spoken    | Repeat the last | End it       | Start   |
-| The app is stopped   | —               | —            | Start   |
+`L` `V` follows the voice:
 
-Holding `L` `V` is the one button that interrupts speech: a sentence is never cut
+| Right now            | `L` `V` short | `L` `V` held    |
+| -------------------- | ------------- | --------------- |
+| A sentence is spoken | Pause it      | End it          |
+| A sentence is paused | Continue it   | End it          |
+| Nothing is spoken    | Describe now  | Repeat the last |
+
+`J` `N` follows the app: short press pauses a running app and starts a paused one.
+
+`L` `V` is the one button that interrupts speech: a sentence is never cut
 off by itself. A pause keeps the sentence where it is. Pausing is available where
 the speech can actually be stopped — the browser's own voice, and the terminal's
-`say` or `espeak-ng`. macOS `speech` cannot be held, so there the press is refused
-with a beep and the reason is logged.
+`say` or `espeak-ng`. Where the voice cannot be held, the short press ends the
+sentence instead.
 
-`O` `G` follows a different thing — the recording, not the voice:
+`O` `G` and `Z` `T` follow the recording:
 
-| Right now                        | `O` `G`                                      |
-| -------------------------------- | -------------------------------------------- |
-| Nothing is being recorded        | Open the microphone and listen               |
-| A sentence is being recorded     | End it and send what was heard               |
-| The conversation is switched off | Refused: the page says to switch it on first |
+| Right now                        | `O` `G`                                      | `Z` `T`                            |
+| -------------------------------- | -------------------------------------------- | ---------------------------------- |
+| Nothing is being recorded        | Open the conversation microphone             | Open the microphone for a question |
+| A sentence is being recorded     | End it and send what was heard               | End it and send what was heard     |
+| The conversation is switched off | Refused: the page says to switch it on first | Records the question               |
 
-A recording left open is thrown away by `L` `V` held, which is the app's "be quiet"
-press, and the microphone is never opened by a press of any other button.
+A server started with `PRIVATIC_TALK=0` opens no microphone for either button. A
+recording left open is thrown away by ending the sentence with a held `L` `V`, and the
+microphone is never opened by a press of any other button.
 
 ## What the ring declares
 
@@ -302,6 +315,11 @@ A press that reaches one host and not the other is a focus question, not a map q
 keystrokes go to the focused window only. On the web that is why the ring is chosen per
 browser rather than on the server.
 
+Both hosts name a button by the letter the keyboard layout types, so a layout that moves
+letters, such as German, needs no map of its own. A layout with no Latin letters, such as
+Arabic, leaves the page only the key's position. Switch to a Latin layout there: a button
+whose letter that layout would have moved does not answer.
+
 ## Change the map
 
 On **/ring**, press **Name a button**, press the ring, and say what that button
@@ -325,7 +343,7 @@ A map file takes one button per line, plus the pairings:
 
 ```text
 pair KeyW       KeyE
-KeyE            mode find
+KeyE            mode hazard
 KeyV            pause-or-resume
 KeyV            stop-or-repeat hold
 ```

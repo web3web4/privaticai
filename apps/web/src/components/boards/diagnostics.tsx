@@ -84,7 +84,7 @@ export function DiagnosticsBoard() {
             value={
               runtime
                 ? runtime.tashkeel
-                  ? runtime.tashkeelEngine
+                  ? runtime.tashkeelSelection.engines.join(', ')
                   : 'off'
                 : '—'
             }
